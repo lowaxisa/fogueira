@@ -103,7 +103,6 @@ impl Parser {
             return self.parse_function_decl();
         }
         match self.peek().tok.clone() {
-            Tok::Local => self.parse_local(),
             Tok::If => self.parse_if(),
             Tok::While => self.parse_while(),
             Tok::For => self.parse_for(),
@@ -142,23 +141,6 @@ impl Parser {
                     Ok(Stmt::Expr(expr))
                 }
             }
-        }
-    }
-
-    fn parse_local(&mut self) -> Result<Stmt, FogoError> {
-        self.advance();
-        if self.at(&Tok::Function) {
-            self.advance();
-            let name = self.expect_ident("nome de função")?;
-            let params = self.parse_params()?;
-            let body = self.parse_block()?;
-            self.expect(Tok::End, "'end'")?;
-            Ok(Stmt::FunctionDecl { name, params, body })
-        } else {
-            let name = self.expect_ident("nome de variável")?;
-            self.expect(Tok::Assign, "'='")?;
-            let value = self.parse_expr()?;
-            Ok(Stmt::Local { name, value })
         }
     }
 

@@ -5,15 +5,14 @@ use crate::app::{App, Message};
 use crate::ui::section;
 
 pub(crate) fn home_page(state: &App) -> Element<'_, Message> {
-    let mut col = column![section("Início")].spacing(10);
+    let mut col = column![section(state.tr("home.title"))].spacing(10);
     let account_line: Element<'_, Message> = match state.active_account() {
-        Some(account) => text(format!(
-            "Usuário: {} ({})",
-            account.username,
-            account.uuid()
+        Some(account) => text(state.tr_repl(
+            "home.user_line",
+            &[("name", account.username.clone()), ("uuid", account.uuid())],
         ))
         .into(),
-        None => text("Nenhum usuário. Crie um na página Conta.").into(),
+        None => text(state.tr("home.no_user")).into(),
     };
     col = col.push(account_line);
 
@@ -21,33 +20,40 @@ pub(crate) fn home_page(state: &App) -> Element<'_, Message> {
         Some(instance) => {
             let java = instance
                 .java_path
-                .as_deref()
-                .unwrap_or("java (padrão/gerenciado)");
+                .clone()
+                .unwrap_or_else(|| state.tr("home.java_default"));
             let memory = instance
                 .memory_max_mb
                 .unwrap_or(state.settings.memory_max_mb);
-            col = col
-                .push(text(format!(
-                    "Instância: {} (Minecraft {})",
-                    instance.name, instance.game_version
+            col =
+                col.push(text(state.tr_repl(
+                    "home.instance_line",
+                    &[
+                        ("name", instance.name.clone()),
+                        ("version", instance.game_version.clone()),
+                    ],
                 )))
-                .push(text(format!("Java da instância: {java}")))
-                .push(text(format!("Memória efetiva: {memory} MiB")));
+                .push(text(
+                    state.tr_repl("home.java_line", &[("java", java.to_string())]),
+                ))
+                .push(text(
+                    state.tr_repl("home.memory_line", &[("memory", memory.to_string())]),
+                ));
         }
         None => {
-            col = col.push(text(
-                "Nenhuma instância selecionada. Crie uma em Instâncias.",
-            ));
+            col = col.push(text(state.tr("home.no_instance")));
         }
     }
 
     col.push(
         row![
-            button(text("Jogar").size(18)).on_press(Message::Play),
-            button(text("Parar").size(18)).on_press(Message::Stop),
+            button(text(state.tr("home.play")).size(18)).on_press(Message::Play),
+            button(text(state.tr("home.play_safe")).size(18)).on_press(Message::PlaySafe),
+            button(text(state.tr("home.stop")).size(18)).on_press(Message::Stop),
         ]
         .spacing(10),
     )
-    .push(text("A saída do jogo aparece na página Console."))
+    .push(text(state.tr("home.hint_console")))
+    .push(text(state.tr("home.hint_safe")))
     .into()
 }

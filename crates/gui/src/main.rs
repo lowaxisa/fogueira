@@ -63,6 +63,11 @@ fn portable_bootstrap() -> bool {
     }
     for sub in [
         "users",
+        "sources",
+        "loaders",
+        "runtimes",
+        "games",
+        "languages",
         "java",
         "libraries",
         "assets",

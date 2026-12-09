@@ -88,7 +88,12 @@ fn flagscontains(flags: &[String], want: &str) -> bool {
 #[test]
 fn driver_temurin_parseia_candidatos() {
     let http: Rc<dyn HttpClient> = Rc::new(MockRuntimeHttp::new());
-    let runtime = FogoRuntime::temurin(http).expect("carrega driver temurin");
+    let root = std::env::temp_dir().join(format!("fogueira-runtime-driver-{}", std::process::id()));
+    let paths = Paths::with_root(&root);
+    fogueira_core::boot::ensure_defaults(&paths).expect("semeia defaults");
+    let registry =
+        fogueira_core::drivers::DriverRegistry::load(&paths, http).expect("carrega registro");
+    let runtime = FogoRuntime::new(registry.by_id("temurin").expect("driver temurin"));
     let candidates = runtime.versions("windows", "x64", 21).expect("versões");
     assert_eq!(candidates.len(), 1);
     let candidate = &candidates[0];

@@ -70,22 +70,52 @@ fn stamp_name() -> String {
 
 /// Teto total de logs em disco: ao exceder na abertura, tudo é limpo para
 /// recomeçar do zero.
-pub const LOG_LIMIT_BYTES: u64 = 50 * 1024 * 1024;
+pub const LOG_LIMIT_BYTES: u64 = 10 * 1024 * 1024;
 
-fn enforce_log_limit(dir: &Path, limit: u64) {
+/// Máximo de arquivos de sessão mantidos (os mais antigos são apagados;
+/// o espelho contínuo `fogueira.log` não conta nesse limite).
+pub const MAX_LOG_FILES: usize = 32;
+
+fn is_session_file(name: &str) -> bool {
+    name.starts_with("fogueira-") && name.ends_with(".log")
+}
+
+fn enforce_log_limits(dir: &Path, limit_bytes: u64, max_files: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf, String, u64)> = Vec::new();
     let mut total = 0u64;
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            if let Ok(metadata) = entry.metadata() {
-                total += metadata.len();
-            }
-        }
+    for entry in entries.flatten() {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        total += metadata.len();
+        let modified = metadata
+            .modified()
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        files.push((
+            modified,
+            entry.path(),
+            entry.file_name().to_string_lossy().into_owned(),
+            metadata.len(),
+        ));
     }
-    if total > limit
-        && let Ok(entries) = std::fs::read_dir(dir)
-    {
-        for entry in entries.flatten() {
-            let _ = std::fs::remove_file(entry.path());
+    if total > limit_bytes {
+        for (_, path, _, _) in &files {
+            let _ = std::fs::remove_file(path);
+        }
+        return;
+    }
+    let mut sessions: Vec<&(std::time::SystemTime, PathBuf, String, u64)> = files
+        .iter()
+        .filter(|(_, _, name, _)| is_session_file(name))
+        .collect();
+    if sessions.len() > max_files {
+        sessions.sort_by_key(|(modified, _, _, _)| *modified);
+        let excess = sessions.len() - max_files;
+        for (_, path, _, _) in sessions.iter().take(excess) {
+            let _ = std::fs::remove_file(path);
         }
     }
 }
@@ -95,7 +125,7 @@ fn enforce_log_limit(dir: &Path, limit: u64) {
 pub fn init(paths: &Paths) -> Result<PathBuf> {
     let dir = paths.logs();
     std::fs::create_dir_all(&dir).map_err(|e| FogueiraError::io(&dir, e))?;
-    enforce_log_limit(&dir, LOG_LIMIT_BYTES);
+    enforce_log_limits(&dir, LOG_LIMIT_BYTES, MAX_LOG_FILES);
 
     let base = dir.join(stamp_name());
     let mut path = base.clone();
@@ -193,9 +223,8 @@ mod tests {
         assert_eq!(current_path(), Some(file.clone()));
         let _ = std::fs::remove_dir_all(&root);
     }
-
     #[test]
-    fn limite_de_log_limpa_tudo() {
+    fn tamanho_acima_do_limite_limpa_tudo() {
         let root = std::env::temp_dir().join(format!("fogueira-log-limit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join("logs");
@@ -203,12 +232,47 @@ mod tests {
         std::fs::write(dir.join("a.log"), b"0123456789").expect("escreve a.log");
         std::fs::write(dir.join("b.log"), b"0123456789").expect("escreve b.log");
 
-        enforce_log_limit(&dir, 1_000);
+        enforce_log_limits(&dir, 1_000, 32);
         assert!(dir.join("a.log").exists(), "abaixo do limite mantém");
 
-        enforce_log_limit(&dir, 10);
+        enforce_log_limits(&dir, 10, 32);
         assert!(!dir.join("a.log").exists(), "acima do limite limpa tudo");
         assert!(!dir.join("b.log").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mantem_no_maximo_32_sessoes() {
+        let root = std::env::temp_dir().join(format!("fogueira-log-count-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("logs");
+        std::fs::create_dir_all(&dir).expect("cria pasta de logs");
+        std::fs::write(dir.join("fogueira.log"), b"continuo").expect("escreve estável");
+        for i in 1..=35 {
+            std::fs::write(dir.join(format!("fogueira-20261209-{i:06}.log")), b"x")
+                .expect("escreve sessão");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+
+        enforce_log_limits(&dir, u64::MAX, 32);
+
+        assert!(dir.join("fogueira.log").exists(), "espelho contínuo fica");
+        assert!(
+            !dir.join("fogueira-20261209-000001.log").exists(),
+            "mais antiga sai"
+        );
+        assert!(!dir.join("fogueira-20261209-000003.log").exists());
+        assert!(dir.join("fogueira-20261209-000004.log").exists());
+        assert!(
+            dir.join("fogueira-20261209-000035.log").exists(),
+            "mais nova fica"
+        );
+        let sessions = std::fs::read_dir(&dir)
+            .expect("lê pasta")
+            .flatten()
+            .filter(|entry| is_session_file(&entry.file_name().to_string_lossy()))
+            .count();
+        assert_eq!(sessions, 32);
         let _ = std::fs::remove_dir_all(&root);
     }
 

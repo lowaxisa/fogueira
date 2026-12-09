@@ -1,0 +1,437 @@
+use super::{App, ContentEvent};
+use fogueira_core::http::default_client;
+use fogueira_core::languages::{tr, tr_repl};
+use fogueira_core::sources::{ContentKind, FogoSource, ModSource};
+
+impl App {
+    pub(crate) fn spawn_content_install(&mut self, version_id: &str) {
+        if self.content_rx.is_some() {
+            let message = self.tr("msg.download_in_progress");
+            self.log(message);
+            return;
+        }
+        let Some(version) = self
+            .explore_versions
+            .iter()
+            .find(|version| version.id == version_id)
+            .cloned()
+        else {
+            let message = self.tr("msg.version_not_found");
+            self.log(message);
+            return;
+        };
+        let Some(instance) = self.selected_instance() else {
+            let message = self.tr("msg.select_instance_instances");
+            self.log(message);
+            return;
+        };
+        let kind = ContentKind::from_name(&self.explore_kind).unwrap_or_default();
+        let owner = self.active_user;
+        let record_source = self.explore_source.clone();
+        let record_project = self.explore_selected.clone();
+        let record_kind = self.explore_kind.clone();
+        let record_name = self
+            .explore_results
+            .iter()
+            .find(|hit| Some(hit.id.as_str()) == self.explore_selected.as_deref())
+            .map(|hit| hit.name.clone())
+            .unwrap_or_default();
+        let paths = self.paths.clone();
+        let dict = self.translations.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.content_rx = Some(rx);
+        std::thread::spawn(move || {
+            let progress = |message: String| {
+                let _ = tx.send(ContentEvent::Progress(message));
+            };
+            let fail = |message: String| {
+                let _ = tx.send(ContentEvent::Done(Err(message)));
+            };
+            let http = default_client();
+            let file = match version.primary_file().cloned() {
+                Some(file) => file,
+                None => {
+                    fail(tr(&dict, "msg.version_no_file"));
+                    return;
+                }
+            };
+            if kind == ContentKind::Modpack {
+                let Some(owner) = owner else {
+                    fail(tr(&dict, "msg.modpack_no_user"));
+                    return;
+                };
+                match fogueira_core::content::install_modpack(
+                    &paths,
+                    owner,
+                    &http,
+                    &file.url,
+                    file.sha1.as_deref(),
+                    &version.name,
+                    &progress,
+                ) {
+                    Ok(installed) => {
+                        let _ = tx.send(ContentEvent::Done(Ok(tr_repl(
+                            &dict,
+                            "msg.modpack_installed_instance",
+                            &[
+                                ("name", installed.name.clone()),
+                                ("version", installed.game_version.clone()),
+                            ],
+                        ))));
+                    }
+                    Err(err) => fail(tr_repl(
+                        &dict,
+                        "msg.install_modpack_failed",
+                        &[("error", err.to_string())],
+                    )),
+                }
+                return;
+            }
+            let registry = match fogueira_core::drivers::DriverRegistry::load(&paths, http.clone())
+            {
+                Ok(registry) => registry,
+                Err(err) => {
+                    fail(tr_repl(
+                        &dict,
+                        "msg.load_drivers_failed",
+                        &[("error", err.to_string())],
+                    ));
+                    return;
+                }
+            };
+            let driver = if instance.loader.is_vanilla() {
+                None
+            } else {
+                registry.by_id(&instance.loader.kind)
+            };
+            let loader = driver.map(fogueira_core::loaders::FogoLoader::new);
+            match fogueira_core::content::install_content_file(
+                &paths,
+                &instance,
+                &http,
+                loader.as_ref(),
+                kind,
+                &file,
+                &progress,
+            ) {
+                Ok(dest) => {
+                    if let Some(project_id) = &record_project {
+                        let _ = fogueira_core::content::index::record_install(
+                            &instance.dir(&paths),
+                            fogueira_core::content::index::ContentEntry {
+                                source: Some(record_source.clone()),
+                                project_id: Some(project_id.clone()),
+                                version_id: Some(version.id.clone()),
+                                filename: file.filename.clone(),
+                                sha1: file.sha1.clone(),
+                                enabled: true,
+                                kind: record_kind.clone(),
+                                name: record_name.clone(),
+                            },
+                        );
+                    }
+                    let _ = tx.send(ContentEvent::Done(Ok(tr_repl(
+                        &dict,
+                        "msg.content_installed",
+                        &[("path", dest.display().to_string())],
+                    ))));
+                }
+                Err(err) => fail(tr_repl(
+                    &dict,
+                    "msg.install_content_failed",
+                    &[("error", err.to_string())],
+                )),
+            }
+        });
+    }
+
+    pub(crate) fn drain_content(&mut self) {
+        let events: Vec<ContentEvent> = match &self.content_rx {
+            Some(rx) => rx.try_iter().collect(),
+            None => return,
+        };
+        if events.is_empty() {
+            return;
+        }
+        let mut done = false;
+        for event in events {
+            match event {
+                ContentEvent::Progress(message) => {
+                    self.status = message.clone();
+                    self.log(message);
+                }
+                ContentEvent::Done(Ok(message)) => {
+                    done = true;
+                    self.status = message.clone();
+                    self.log(message);
+                    self.reload_instances();
+                }
+                ContentEvent::Done(Err(message)) => {
+                    done = true;
+                    self.status = message.clone();
+                    self.log(message);
+                }
+            }
+        }
+        if done {
+            self.content_rx = None;
+        }
+    }
+
+    pub(crate) fn spawn_content_scan(&mut self) {
+        if self.content_scan_rx.is_some() {
+            return;
+        }
+        let Some(instance) = self.selected_instance() else {
+            let message = self.tr("msg.select_instance_for_content");
+            self.log(message);
+            return;
+        };
+        let paths = self.paths.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.content_scan_rx = Some(rx);
+        std::thread::spawn(move || {
+            let http = default_client();
+            let result =
+                (|| -> Result<Vec<fogueira_core::content::scan::InstalledContent>, String> {
+                    let registry = fogueira_core::drivers::DriverRegistry::load(&paths, http)
+                        .map_err(|err| err.to_string())?;
+                    let loader_paths = if instance.loader.is_vanilla() {
+                        fogueira_core::loaders::ContentPaths::default()
+                    } else {
+                        registry
+                            .by_id(&instance.loader.kind)
+                            .map(|driver| {
+                                fogueira_core::loaders::FogoLoader::new(driver).content_paths()
+                            })
+                            .unwrap_or_default()
+                    };
+                    fogueira_core::content::scan::scan_installed(&paths, &instance, &loader_paths)
+                        .map_err(|err| err.to_string())
+                })();
+            let _ = tx.send(result);
+        });
+    }
+
+    pub(crate) fn drain_content_scan(&mut self) {
+        let result = match &self.content_scan_rx {
+            Some(rx) => rx.try_recv().ok(),
+            None => None,
+        };
+        let Some(result) = result else {
+            return;
+        };
+        self.content_scan_rx = None;
+        match result {
+            Ok(list) => {
+                let count = list.len().to_string();
+                self.installed_content = list;
+                self.log(self.tr_repl("msg.content_loaded", &[("count", count)]));
+            }
+            Err(err) => {
+                self.log(self.tr_repl("msg.load_content_failed", &[("error", err)]));
+            }
+        }
+    }
+
+    pub(crate) fn toggle_content(&mut self, key: &str) {
+        let Some(item) = self
+            .installed_content
+            .iter()
+            .find(|item| item.key() == key)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(instance) = self.selected_instance() else {
+            return;
+        };
+        match fogueira_core::content::manage::toggle_content(&self.paths, &instance, &item) {
+            Ok(enabled) => {
+                let message = if enabled {
+                    self.tr_repl(
+                        "msg.content_activated",
+                        &[("name", item.display_name.clone())],
+                    )
+                } else {
+                    self.tr_repl(
+                        "msg.content_deactivated",
+                        &[("name", item.display_name.clone())],
+                    )
+                };
+                self.log(message);
+                self.spawn_content_scan();
+            }
+            Err(err) => {
+                self.log(self.tr_repl("msg.toggle_content_failed", &[("error", err.to_string())]));
+            }
+        }
+    }
+
+    pub(crate) fn delete_content(&mut self, key: &str) {
+        let Some(item) = self
+            .installed_content
+            .iter()
+            .find(|item| item.key() == key)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(instance) = self.selected_instance() else {
+            return;
+        };
+        match fogueira_core::content::manage::delete_content(&self.paths, &instance, &item) {
+            Ok(()) => {
+                self.log(self.tr_repl(
+                    "msg.content_deleted",
+                    &[("name", item.display_name.clone())],
+                ));
+                self.installed_content
+                    .retain(|existing| existing.key() != key);
+            }
+            Err(err) => {
+                self.log(self.tr_repl("msg.delete_content_failed", &[("error", err.to_string())]));
+            }
+        }
+    }
+
+    pub(crate) fn spawn_content_update(&mut self, key: &str) {
+        if self.content_rx.is_some() {
+            let message = self.tr("msg.download_in_progress");
+            self.log(message);
+            return;
+        }
+        let Some(item) = self
+            .installed_content
+            .iter()
+            .find(|item| item.key() == key)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(entry) = item.entry.clone() else {
+            let message = self.tr("msg.no_provenance");
+            self.log(message);
+            return;
+        };
+        let (Some(source_id), Some(project_id)) = (entry.source.clone(), entry.project_id.clone())
+        else {
+            let message = self.tr("msg.provenance_incomplete");
+            self.log(message);
+            return;
+        };
+        let Some(instance) = self.selected_instance() else {
+            let message = self.tr("msg.select_instance");
+            self.log(message);
+            return;
+        };
+        let kind = item.kind;
+        let paths = self.paths.clone();
+        let dict = self.translations.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.content_rx = Some(rx);
+        std::thread::spawn(move || {
+            let progress = |message: String| {
+                let _ = tx.send(ContentEvent::Progress(message));
+            };
+            let fail = |message: String| {
+                let _ = tx.send(ContentEvent::Done(Err(message)));
+            };
+            let http = default_client();
+            let registry = match fogueira_core::drivers::DriverRegistry::load(&paths, http.clone())
+            {
+                Ok(registry) => registry,
+                Err(err) => {
+                    fail(tr_repl(
+                        &dict,
+                        "msg.load_drivers_failed",
+                        &[("error", err.to_string())],
+                    ));
+                    return;
+                }
+            };
+            let Some(driver) = registry.by_id(&source_id) else {
+                fail(tr_repl(
+                    &dict,
+                    "msg.source_missing",
+                    &[("id", source_id.clone())],
+                ));
+                return;
+            };
+            let loader_name = if instance.loader.is_vanilla() {
+                None
+            } else {
+                Some(instance.loader.kind.as_str())
+            };
+            let versions = match FogoSource::new(driver).versions(
+                &project_id,
+                Some(&instance.game_version),
+                loader_name,
+            ) {
+                Ok(versions) => versions,
+                Err(err) => {
+                    fail(tr_repl(
+                        &dict,
+                        "msg.check_updates_failed",
+                        &[("error", err.to_string())],
+                    ));
+                    return;
+                }
+            };
+            let Some(new_version) = versions
+                .iter()
+                .find(|version| Some(version.id.as_str()) != entry.version_id.as_deref())
+                .cloned()
+            else {
+                let _ = tx.send(ContentEvent::Done(Ok(tr(&dict, "msg.already_latest"))));
+                return;
+            };
+            let Some(new_file) = new_version.primary_file().cloned() else {
+                fail(tr(&dict, "msg.new_version_no_file"));
+                return;
+            };
+            let loader_driver = if instance.loader.is_vanilla() {
+                None
+            } else {
+                registry
+                    .by_id(&instance.loader.kind)
+                    .map(fogueira_core::loaders::FogoLoader::new)
+            };
+            if let Err(err) = fogueira_core::content::install_content_file(
+                &paths,
+                &instance,
+                &http,
+                loader_driver.as_ref(),
+                kind,
+                &new_file,
+                &progress,
+            ) {
+                fail(tr_repl(
+                    &dict,
+                    "msg.install_update_failed",
+                    &[("error", err.to_string())],
+                ));
+                return;
+            }
+            let _ = fogueira_core::content::manage::delete_content(&paths, &instance, &item);
+            let _ = fogueira_core::content::index::record_install(
+                &instance.dir(&paths),
+                fogueira_core::content::index::ContentEntry {
+                    source: Some(source_id),
+                    project_id: Some(project_id),
+                    version_id: Some(new_version.id.clone()),
+                    filename: new_file.filename.clone(),
+                    sha1: new_file.sha1.clone(),
+                    enabled: true,
+                    kind: kind.as_str().to_string(),
+                    name: entry.name.clone(),
+                },
+            );
+            let _ = tx.send(ContentEvent::Done(Ok(tr_repl(
+                &dict,
+                "msg.content_updated",
+                &[("filename", new_file.filename.clone())],
+            ))));
+        });
+    }
+}

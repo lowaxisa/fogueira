@@ -24,21 +24,83 @@ use uuid::Uuid;
 use crate::error::{FogueiraError, Result};
 use crate::paths::Paths;
 
-/// Loader de mods associado à instância.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Loader {
-    /// Minecraft puro.
-    #[default]
-    Vanilla,
-    /// Fabric, com a versão do loader.
-    Fabric { version: String },
-    /// Quilt.
-    Quilt { version: String },
-    /// Forge.
-    Forge { version: String },
-    /// NeoForge.
-    NeoForge { version: String },
+/// Loader de mods associado à instância, como referência opaca
+/// (`kind:version`, ex.: `<driver>:<versão>`).
+///
+/// O núcleo **não conhece** nenhum loader pelo nome: `kind` é só o `id` do
+/// driver correspondente no registro; `vanilla` significa "sem driver".
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoaderRef {
+    /// Identificador do driver do loader (`vanilla` = nenhum).
+    #[serde(default = "default_loader_kind")]
+    pub kind: String,
+    /// Versão do loader, quando houver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+fn default_loader_kind() -> String {
+    "vanilla".to_string()
+}
+
+impl Default for LoaderRef {
+    fn default() -> Self {
+        Self {
+            kind: default_loader_kind(),
+            version: None,
+        }
+    }
+}
+
+impl LoaderRef {
+    pub fn vanilla() -> Self {
+        Self::default()
+    }
+
+    /// Interpreta texto como `<driver>:<versão>` (vazio ou `vanilla` = sem loader).
+    /// Qualquer `kind` é aceito — quem resolve é o registro de drivers.
+    pub fn parse(text: &str) -> Option<LoaderRef> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Some(LoaderRef::vanilla());
+        }
+        match text.split_once(':') {
+            Some((kind, version)) => {
+                let kind = kind.trim().to_lowercase();
+                let version = version.trim();
+                if kind.is_empty() || version.is_empty() {
+                    return None;
+                }
+                if kind == "vanilla" {
+                    return Some(LoaderRef::vanilla());
+                }
+                Some(LoaderRef {
+                    kind,
+                    version: Some(version.to_string()),
+                })
+            }
+            None => {
+                let kind = text.to_lowercase();
+                if kind == "vanilla" {
+                    Some(LoaderRef::vanilla())
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    pub fn is_vanilla(&self) -> bool {
+        self.kind.eq_ignore_ascii_case("vanilla")
+    }
+
+    /// Forma textual `kind:version` (ou só o kind quando vanilla).
+    pub fn label(&self) -> String {
+        match &self.version {
+            Some(version) => format!("{}:{version}", self.kind),
+            None => self.kind.clone(),
+        }
+    }
 }
 
 /// Metadados persistentes de uma instância.
@@ -52,7 +114,7 @@ pub struct Instance {
     pub game_version: String,
     /// Loader de mods.
     #[serde(default)]
-    pub loader: Loader,
+    pub loader: LoaderRef,
     /// Sobrescreve a memória máxima global, em MiB.
     #[serde(default)]
     pub memory_max_mb: Option<u32>,
@@ -74,7 +136,7 @@ impl Instance {
             id: Uuid::new_v4(),
             name: name.into(),
             game_version: game_version.into(),
-            loader: Loader::Vanilla,
+            loader: LoaderRef::vanilla(),
             memory_max_mb: None,
             java_major_override: None,
             owner,

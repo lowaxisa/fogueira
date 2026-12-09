@@ -1,15 +1,10 @@
 //! Driver de runtime (capacidade `runtime`): versões de JVM por provedor.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 
+use crate::drivers::Driver;
 use crate::error::{FogueiraError, Result};
-use crate::fogo::FogoModule;
 use crate::fogo::value::Value;
-use crate::http::HttpClient;
-
-pub const TEMURIN_DRIVER: &str = include_str!("../../assets/runtimes/temurin.f");
 
 #[derive(Debug, Clone)]
 pub struct RuntimeCandidate {
@@ -23,26 +18,13 @@ pub struct RuntimeCandidate {
     pub archive: String,
 }
 
-pub struct FogoRuntime {
-    module: RefCell<FogoModule>,
-    id: String,
+pub struct FogoRuntime<'a> {
+    driver: &'a Driver,
 }
 
-impl FogoRuntime {
-    pub fn load(id: &str, source: &str, http: Rc<dyn HttpClient>) -> Result<Self> {
-        let mut module = FogoModule::from_source(source, http)
-            .map_err(|e| FogueiraError::msg(format!("runtime '{id}': {e}")))?;
-        module
-            .call("meta", Vec::new())
-            .map_err(|e| FogueiraError::msg(format!("runtime '{id}': meta(): {e}")))?;
-        Ok(Self {
-            module: RefCell::new(module),
-            id: id.to_string(),
-        })
-    }
-
-    pub fn temurin(http: Rc<dyn HttpClient>) -> Result<Self> {
-        Self::load("temurin", TEMURIN_DRIVER, http)
+impl<'a> FogoRuntime<'a> {
+    pub fn new(driver: &'a Driver) -> Self {
+        Self { driver }
     }
 
     pub fn versions(&self, os: &str, arch: &str, major: u32) -> Result<Vec<RuntimeCandidate>> {
@@ -50,11 +32,7 @@ impl FogoRuntime {
         ctx.insert("os".to_string(), Value::str(os.to_string()));
         ctx.insert("arch".to_string(), Value::str(arch.to_string()));
         ctx.insert("major".to_string(), Value::Number(f64::from(major)));
-        let value = self
-            .module
-            .borrow_mut()
-            .call("runtime_versions", vec![Value::map(ctx)])
-            .map_err(|e| FogueiraError::msg(format!("runtime '{}': {e}", self.id)))?;
+        let value = self.driver.call("runtime_versions", Value::map(ctx))?;
         parse_candidates(&value)
     }
 }

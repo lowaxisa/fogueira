@@ -1,7 +1,11 @@
 # Fogueira — Plano do Projeto
 
 > Documento de referência para desenvolvimento em múltiplas sessões.
-> Última atualização: 2026-12-09 (Fogo implementado; modelo de drivers por capacidade).
+> Última atualização: 2026-12-09 (limpeza/coerência: sem nomes de drivers no
+> núcleo, i18n completa com seletor de idioma, docs centralizadas aqui).
+>
+> **Fonte única de status/roadmap/arquitetura.** O `AGENTS.md` só aponta
+> para cá; histórico narrado fica em `docs/SESSIONS/`.
 
 ## 1. Visão
 
@@ -109,104 +113,97 @@ fogueira/
 O core é uma biblioteca pura. A GUI é uma casca fina que envia comandos e
 recebe eventos do core. Uma futura CLI poderá reutilizar o core.
 
-### 3.2 Árvore de módulos planejada (`crates/core/src`)
+### 3.2 Árvore de módulos (`crates/core/src`) — estado atual
 
 ```
 lib.rs
-error.rs                 # FogueiraError + Result  (FEITO)
-paths.rs                 # layout de diretórios       (FEITO)
-settings.rs              # preferências globais       (FEITO)
-accounts.rs              # contas offline + UUID      (FEITO)
-instance.rs              # metadados de instância     (FEITO)
-http.rs                  # cliente HTTP, retry, cache, download com progresso
-util/
-  hash.rs                # verificação sha1/sha2
-  archive.rs             # zip/tar: extrair, ler arquivo de dentro
-  version_range.rs       # parser/avaliador de faixas Maven (ex.: [1.20,1.21))
-minecraft/
-  manifest.rs            # version_manifest_v2, VersionJson, AssetIndex
-  rules.rs               # avaliação de `rules` (os/arch/features)
-  library.rs             # coordenadas Maven -> caminho/URL
-  assets.rs              # índice de assets + objects
-  install.rs             # resolver + baixar client jar/libraries/assets
-  args.rs                # substituição de placeholders
-  launch.rs              # montar comando e spawnar processo
-java/
-  provider.rs            # provedores de JVM (migrável p/ driver `runtime`)
-  manager.rs             # selecionar/baixar/extrair/validar JVM
-  version.rs             # feature/major por versão do MC
-loaders/
-  mod.rs                 # dispatch por capacidade `loader`
-  plan.rs                # executa LoaderPlan (download, merge, processors)
-  install.rs             # aplica plano a uma versão/instância
-  # especificidades por loader vivem nos drivers .f (assets/loaders/*.f)
-content/
-  kind.rs                # Mod | ResourcePack | Shader | Modpack
-  metadata.rs            # fabric.mod.json, quilt.mod.json, mods.toml
-  scan.rs                # varrer diretórios da instância
-  manage.rs              # excluir / desativar / reativar
-  update.rs              # checar atualizações
-  compat.rs              # "inicialização compatível"
-  index.rs               # índice persistido (proveniência de cada arquivo)
-drivers/                 # (planejado) DriverRegistry por capacidade
-  mod.rs                 # carrega .f embutidos + usuário, indexa por id/capacidade
-  source.rs              # capacidade source  (hoje em sources/runtime.rs)
-  loader.rs              # capacidade loader  -> LoaderPlan
-  runtime.rs             # capacidade runtime -> RuntimePlan
-sources/
-  mod.rs                 # tipos normalizados + trait ModSource
-  runtime.rs             # FogoSource: adapta um módulo .f ao trait ModSource
-  # drivers de fonte embutidos: crates/core/assets/sources/*.f
-  # drivers do usuário/overrides: <root>/sources/*.f
-fogo/                    # sub-linguagem "Fogo" (FEITO; ver docs/FOGO.md)
+error.rs                 # FogueiraError + Result
+paths.rs                 # layout de diretórios (raiz portátil/ProjectDirs/FOGUEIRA_HOME)
+boot.rs                  # ensure_defaults: semeia drivers, idiomas e settings.json (só onde faltam)
+settings.rs              # preferências globais (settings.json)
+accounts.rs              # contas offline + UUID (OfflinePlayer:<nome>)
+instance.rs              # Instance + LoaderRef opaca (kind:version)
+logging.rs               # logs/fogueira-<sessão>.log + espelho fogueira.log (32 arqs/10 MB)
+util.rs                  # filter_version_ids (busca por trecho)
+drivers.rs               # DriverRegistry genérico (só lê do disco) + tabela de seed do boot
+languages.rs             # languages/*.json: load_language, available_languages, tr
+http/
+  mod.rs                 # trait HttpClient + helpers (get_text, sha1/sha256, download_file)
+  curl.rs                # CurlClient (padrão; curl do sistema via arquivos temp)
+  reqwest.rs             # ReqwestClient (feature `reqwest`)
+fogo/                    # sub-linguagem Fogo (ver docs/FOGO.md)
   mod.rs                 # FogoModule: carregar .f e chamar funções do contrato
-  lexer.rs               # tokens + linha/coluna
+  lexer.rs               # tokens + linha/coluna (tolera BOM)
   ast.rs                 # nós de expressão/statement
-  parser.rs              # recursive descent + Pratt
+  parser.rs              # recursive descent + precedência
   value.rs               # Value, truthiness, igualdade, conversões
   interp.rs              # avaliador tree-walking + escopos + limites
-  stdlib.rs              # http/json/env/str/log/...
+  stdlib.rs              # http/json/env/url/str/archive + utilidades
   error.rs               # FogoError com posição
-modpack/
-  mrpack.rs              # instalar .mrpack
-skins/
-  store.rs               # skins/capas locais por conta
-  server.rs              # servidor local de texturas (Yggdrasil-like)
-  injector.rs            # authlib-injector (download + -javaagent)
-auth/
-  offline.rs             # token/UUID offline para o launch
+sources/
+  mod.rs                 # tipos normalizados + trait ModSource + ContentKind
+  runtime.rs             # FogoSource: adapta driver `source` ao trait
+minecraft/
+  game.rs                # FogoGame (capacidade `game`) -> GamePlan; pack_format_max
+  install.rs             # executa plano: client/libraries/assets/natives (SHA-1, paralelo)
+  launch.rs              # classpath/args/spawn com streaming
+java/
+  runtime.rs             # FogoRuntime (capacidade `runtime`) -> candidatos
+  manager.rs             # selecionar/baixar/extrair/validar JVM (SHA-256) + flags Aikar
+loaders/
+  mod.rs                 # FogoLoader (capacidade `loader`) -> LoaderPlan, ContentPaths
+  plan.rs                # executor: libraries/files/processors (client), merge no launch
+content/
+  mod.rs                 # install_content_file + install_modpack (.mrpack)
+  metadata.rs            # metadados de formatos públicos (fabric/quilt/mods.toml/pack.mcmeta)
+  scan.rs                # varrer diretórios da instância
+  index.rs               # .fogueira-content.json (proveniência)
+  manage.rs              # toggle (.disabled) / excluir
+  compat.rs              # inicialização compatível (só via Jogar seguro)
+  version_range.rs       # faixas estilo Maven
+assets/                  # defaults SOMENTE para o boot semear em disco
+  sources/*.f  loaders/*.f  runtimes/*.f  games/*.f  languages/*.json
 ```
 
-### 3.3 Árvore da GUI (`crates/gui/src`)
+Futuro (não implementado): `skins/` (Fase 7), `auth/` online — ver roadmap.
+
+### 3.3 Árvore da GUI (`crates/gui/src`) — estado atual
 
 ```
-main.rs                  # bootstrap iced + ícone/portátil (FEITO)
-app.rs                   # estado raiz + abas
-runtime.rs               # runtime tokio + ponte de eventos -> UI
-theme.rs                 # cores/estilo
+main.rs                  # bootstrap iced, ícone procedural, exe único/portátil
+app/
+  mod.rs                 # App, Page, Message, Default, helpers (log/tr/say), subscription
+  manage.rs              # contas (criar/ativar/excluir) + instância (salvar/excluir)
+  play.rs                # pipeline Jogar/Jogar seguro em thread + dreno do console
+  fetch.rs               # jobs de listas/busca (versões do jogo/loader, search, versões do projeto)
+  content_jobs.rs        # jobs de conteúdo (instalar .mrpack/arquivo, scan, atualizar)
+  update.rs              # update() — roteamento de mensagens
+  view.rs                # view() — header, navegação lateral, rodapé
 ui/
-  sidebar.rs             # navegação (Início, Instâncias, Explorar, Skins, Config)
-  accounts.rs            # criar/selecionar conta offline
-  instances.rs           # lista/criar instâncias
-  instance_detail.rs     # detalhe da instância + botão Jogar + console/logs
-  browse.rs              # buscar/instalar mods/modpacks/texturas/shaders
-  content.rs             # conteúdo instalado: excluir/desativar/atualizar/compat
-  settings.rs            # memória, Java, pasta de dados, idioma
-  skin.rs                # editor de skin/capa + preview
-  widgets/
-    mod_card.rs
-    progress.rs
+  home.rs                # conta/instância ativa, Jogar / Jogar seguro / Parar
+  instances.rs           # criar/listar/editar instância (+ seletores)
+  account.rs             # contas offline
+  settings.rs            # idioma (seletor), provedor Java, memória global
+  explore.rs             # fontes/tipos do registro, busca, versões, instalar
+  content.rs             # conteúdo instalado: ativar/desativar, atualizar, excluir
+  console.rs             # console + arquivo de log (limpar / abrir pasta)
+  version_picker.rs      # escolher versão do jogo (busca ao digitar)
+  loader_picker.rs       # escolher versão do loader (drivers do registro)
 ```
+
+Jobs de rede/disco rodam em `std::thread` + `std::sync::mpsc`; a UI drena os
+canais no `Tick` (250 ms) da subscription. Nada de `tokio` na GUI por ora —
+o interpretador Fogo é `Rc` (não-`Send`), então cada job monta seu registro.
 
 ### 3.4 Modelo de concorrência
 
 - **UI (iced):** thread principal; re-renderiza por mensagens/tick (250 ms).
-- **Runtime tokio:** jobs de rede/disco (download, install, hash, scan).
-- **Comunicação:** canais (`tokio::sync::mpsc` ou `std::sync::mpsc`) enviando
-  `Event { job_id, progress, message }` para a UI; `ctx.request_repaint()`
-  após eventos para acordar a GUI.
-- **Comandos:** a UI dispara `Command` (ex.: `InstallVersion { .. }`,
-  `LaunchInstance { .. }`) para um `JobRunner` no core/GUI.
+- **Jobs:** `std::thread` + `std::sync::mpsc` por operação (instalar, buscar,
+  escanear...) — o Fogo é `Rc` (não-`Send`), então cada job monta seu
+  `DriverRegistry`. Paralelismo interno de downloads usa `thread::scope`.
+- **Comunicação:** canais `std::sync::mpsc` (`InstallEvent`/`ContentEvent`,
+  receivers vários) drenados a cada `Tick`; o núcleo recebe progresso como
+  `Fn(String)` já traduzido.
 
 ## 4. Layout de dados em disco
 
@@ -236,6 +233,11 @@ Raiz: `ProjectDirs` (Windows: `%APPDATA%\Fogueira\...`) ou `FOGUEIRA_HOME`.
   versions/<id>/           # cache global de versões vanilla (máx. 3 recentes)
   cache/                   # downloads temporários/metadados
   logs/
+  sources/                 # drivers .f de fontes (semeados no boot)
+  loaders/                 # drivers .f de loaders
+  runtimes/                # drivers .f de runtimes JVM
+  games/                   # drivers .f de jogo
+  languages/               # idiomas da UI (english.json padrão, pt-BR, ...)
 ```
 
 ## 5. Subsistemas
@@ -348,9 +350,10 @@ Operações por item:
 3. **Checar atualização** — consultar a fonte pela versão mais nova compatível
    (loader + versão do MC) e comparar; se houver, botão "Atualizar"
    (baixa nova, remove antiga, atualiza índice).
-4. **Inicialização compatível** ("compatible init") — antes de jogar, ler o
-   metadado de cada mod e desativar os incompatíveis com a versão/loader
-   atuais (e dependências ausentes). Reativar depois via UI.
+4. **Inicialização compatível** ("compatible init", **opt-in** pelo botão
+   "Jogar seguro" — nunca automática no jogar normal) — ler o metadado de
+   cada mod e desativar os incompatíveis com a versão/loader atuais (e
+   dependências ausentes). Reativar depois via UI.
 
 **Leitura de metadados (de dentro do jar/zip):**
 
@@ -387,12 +390,14 @@ Assim, mesmo um launcher antigo suporta fontes/instaladores novos só trocando o
 
 #### Onde ficam os drivers
 
-- **Embutidos (padrão):** `crates/core/assets/sources/*.f`
-  (`modrinth.f`, `curseforge.f`); futuros `assets/loaders/*.f`,
-  `assets/runtimes/*.f`. Incorporados com `include_str!`.
-- **Do usuário (extras/overrides):** `<root>/sources/*.f` (e futuros
-  `<root>/loaders/*.f`, ...). Um driver com o mesmo `id` (em `meta()`)
-  sobrescreve o embutido — corrigir/adicionar sem recompilar.
+- **Boot semeia (padrão):** o executável escreve os `.f` default daquela
+  versão do build em `<raiz>/sources/*.f` (+ `loaders/`, `runtimes/`,
+  `games/`, `languages/` e o `settings.json` padrão) só onde faltarem; o
+  runtime só lê do disco. Regra única: padrão/embutido = semeado no boot
+  (drivers, configurações padrão e idiomas).
+- **Do usuário (extras/overrides):** `<root>/sources/*.f` (e irmãos
+  `loaders/`, `runtimes/`, `games/`). Um driver com o mesmo `id` (em `meta()`)
+  sobrescreve o anterior — corrigir/adicionar sem recompilar.
 - **Segredos:** nunca no `.f`; usar `env.get("FOGUEIRA_...")` (só envs com esse
   prefixo são expostas).
 
@@ -409,12 +414,19 @@ function versions(ctx) -> [version] end
 function hash_lookup(ctx) -> version | nil end   -- opcional
 function download(ctx) -> { url, headers? } end  -- opcional
 
--- capacidade loader (contrato definido)
+-- capacidade loader (implementada)
 function loader_versions(ctx) -> [ { version_id, stable? } ] end
 function loader_plan(ctx) -> plan end            -- libs/files/processors/args
+function content_paths(ctx) -> pastas end        -- opcional
+function loader_dep_id(ctx) -> string end        -- opcional (compat init)
 
--- capacidade runtime (contrato definido)
+-- capacidade runtime (implementada)
 function runtime_versions(ctx) -> [ { id, version, url, os, arch, ... } ] end
+
+-- capacidade game (implementada)
+function game_versions(ctx) -> [ { id, type, url, sha1? } ] end
+function game_plan(ctx) -> plan end              -- client/libraries/assets/args
+function pack_format_max(ctx) -> number|nil end  -- opcional (compat init)
 ```
 
 `ctx` carrega entradas normalizadas por capacidade (source: query, kind,
@@ -438,17 +450,19 @@ pub trait ModSource {
     fn download(&self, version: &ProjectVersion) -> Result<Vec<u8>>; // opcional
 }
 
-// capacidades loader/runtime (planejadas)
-pub struct LoaderPlan { inherits_from, main_class?, version_json?, libraries, files, processors, args }
-pub struct RuntimePlan { id, version, os, arch, url, sha256?, size?, archive }
+// capacidades loader/runtime/game (implementadas)
+pub struct LoaderPlan { inherits_from, main_class?, version_json?, libraries, files, processors, jvm_args, game_args, data }
+pub struct RuntimeCandidate { id, version, os, arch, url, sha256?, size?, archive }
+pub struct GamePlan { version_id, main_class?, java_major?, jvm_args, game_args, client, libraries, asset_index }
 ```
 
-- `FogoSource` implementa `ModSource` chamando o `FogoModule` correspondente e
-  convertendo `Value` ↔ tipos normalizados (feito). `FogoLoader`/`FogoRuntime`
-  farão o mesmo devolvendo `LoaderPlan`/`RuntimePlan`.
-- `DriverRegistry` (planejado) carrega embutidos + `<root>/*/*.f`, remove
-  duplicados por `id` e indexa por **capacidade**. Hoje, `sources` carrega os
-  drivers de fonte.
+- Cada capacidade tem um adaptador fino sobre `&Driver` (`FogoSource`,
+  `FogoLoader`, `FogoRuntime`, `FogoGame`) que chama a função do contrato e
+  converte `Value` ↔ tipos normalizados/planos.
+- O `DriverRegistry` (`drivers.rs`) carrega os `.f` **do disco**
+  (`<raiz>/{sources,loaders,runtimes,games}/*.f`), remove duplicados por
+  `id` (o posterior sobrescreve) e indexa por **capacidade**. O boot semeia
+  os defaults antes; o registro nunca lê embutidos.
 
 #### Tipos normalizados (independentes de fonte)
 
@@ -466,8 +480,8 @@ via capability `download`) e salvar em `mods/`, `resourcepacks/`, etc.
 
 #### Linguagem Fogo (resumo; detalhes em `docs/FOGO.md`)
 
-- Lua-like: blocos `... end`, `nil`, `..`, `local`, `function`; Python-like:
-  listas/mapas, índices base 0, `and/or/not`.
+- Lua-like: blocos `... end`, `nil`, `..`, `function`; Python-like:
+  listas/mapas, índices base 0, `and/or/not`. (Sem `local`: atribuir declara.)
 - Valores: nil, bool, number(f64), string, list, map, function (closures).
 - Biblioteca: `http`, `json`, `env`, `url`, `str`, `len`, `type`, `push`,
   `keys`, `range`, `log`, `error`, `assert`.
@@ -478,17 +492,23 @@ via capability `download`) e salvar em `mods/`, `resourcepacks/`, etc.
 Alguns arquivos vêm com `downloadUrl` nulo (distribuição restrita) — tratar como
 erro amigável. Respeitar termos/rate limit.
 
-As capacidades (`ModSource`, futuros `Loader`/`Runtime`) são a única costura que o
-resto do código conhece.
+As capacidades (`ModSource`, `FogoLoader`, `FogoRuntime`, `FogoGame`) são a
+única costura que o resto do código conhece. **Proibido** ramificar no núcleo
+por nome de driver/fonte/loader: ids vêm dos dados (`meta()`/registro).
+Exceção consciente: nomes de *formatos públicos* em disco
+(`fabric.mod.json`, `mods.toml`, `pack.mcmeta`, `modrinth.index.json`,
+coordenadas Maven) — são specs de arquivo, não lógica de driver.
 
 ### 5.8 Modpacks
 
-- Formato **`.mrpack`** (Modrinth): zip com `modrinth.index.json`
+- Formato **`.mrpack`**: zip com `modrinth.index.json`
   (`files[]` com `path`, `downloads[]`, `hashes`, `env`) + `overrides/`.
-- Instalar: criar instância, ler `dependencies` (`minecraft`,
-  `fabric-loader`/`forge`/`neoforge`/`quilt-loader`) para definir loader,
-  instalar loader, baixar `files`, extrair `overrides` e `client-overrides`.
-- Instancias importadas mantêm link para atualização do modpack (futuro).
+- **Implementado** (`content/mod.rs::install_modpack` + página Explorar):
+  cria instância, deriva MC/loader das `dependencies` (genérico: tira o
+  sufixo `-loader` e confirma o driver `loader` no registro), baixa `files`
+  com SHA-1 e extrai `overrides`/`client-overrides`.
+- Futuro: manter link para atualizar a instância importada quando o pack
+  ganhar versão nova.
 
 ### 5.9 Skins e capas (contas offline)
 
@@ -507,23 +527,29 @@ offline exibirem skins/capas próprias:
   malha no iced; aplicar/remover por conta.
 - Fallback: se a injeção estiver desligada, o jogo roda sem skin custom.
 
-## 6. GUI / UX (inspirada no SKLauncher)
+## 6. GUI / UX (inspirada no SKLauncher) — estado atual
 
-- **Barra lateral:** Início, Instâncias, Explorar, Skins, Configurações.
-- **Início:** conta ativa, instância selecionada, botão **Jogar**, progresso.
-- **Instâncias:** cards; criar (nome, versão, loader); duplicar; abrir pasta.
-- **Detalhe da instância:** botão Jogar, RAM, versão/loader, abas de conteúdo
-  (Mods / Texturas / Shaders / Modpacks), console/logs, "inicialização
-  compatível", "checar atualizações".
-- **Explorar:** busca por tipo, filtros (loader, versão), instalar em qual
-  instância; cartões com ícone, descrição, botão instalar.
-- **Conteúdo instalado:** alternar ativo/desativado, excluir, atualizar;
-  estado visual de "desativado/incompatível".
-- **Configurações:** memória (min/max), provedor/versão de Java, pasta de
-  dados, idioma, fechar ao jogar, chave da CurseForge (opcional).
+- **Barra lateral:** Início, Instâncias, Conta, Configurações, Explorar,
+  Conteúdo, Console.
+- **Início:** conta ativa, instância selecionada (Java/memória efetivos),
+  botões **Jogar**, **Jogar seguro** (compat init opt-in) e **Parar**.
+- **Instâncias:** criar (nome, versão via seletor com busca, loader via
+  seletor de drivers), selecionar, editar (nome/versão/loader/memória/Java)
+  e excluir.
+- **Explorar:** fonte e tipos vindos do registro (`meta()`), busca filtrada
+  por MC+loader da instância; versões do projeto → instalar em background
+  (modpack cria instância nova).
+- **Conteúdo instalado:** escanear, ativar/desativar, excluir, atualizar
+  (pela proveniência no índice).
+- **Configurações:** idioma (seletor — vale ao salvar), provedor de Java,
+  memória global.
+- **Console:** saída do jogo + ações, caminho do log, limpar/abrir pasta.
+- **i18n:** toda string de UI e o progresso do núcleo passam pelos
+  dicionários `languages/*.json` (EN padrão + pt-BR); ver `languages.rs`.
 
-Estado de UI: struct raiz `FogueiraApp` guarda `Paths`, `Settings`,
-`AccountStore`, lista de `Instance`, jobs em andamento e fila de eventos.
+Estado de UI: struct raiz `App` (`crates/gui/src/app/mod.rs`) guarda `Paths`,
+`Settings`, contas/instâncias carregadas, seleções, canais dos jobs em
+andamento e as traduções do idioma ativo.
 
 ## 7. Dependências por fase
 
@@ -538,20 +564,14 @@ Ativar quando a fase começar (comentadas no `Cargo.toml`):
 - Fase 3 (loaders/modpacks): `zip`, `tar` já ativos.
 - Fase 4 (Fogo): **implementada**; transporte HTTP padrão é `curl` do sistema
   (`http::CurlClient`, sem build scripts), `reqwest` atrás da feature `reqwest`.
-- Sempre: `semver` para avaliação de ranges (ou implementar em
-  `util/version_range.rs`).
+- Sempre: ranges de versão próprios em `content/version_range.rs` (estilo Maven).
 
 ## 8. Roadmap (fases)
 
 > Princípio: tudo que **varia** (fontes, loaders, runtimes) é driver `.f`; o
-> núcleo Rust executa o que **não muda**.
-
-### Fase -1 — Extensão da linguagem Fogo (capacidades futuras)
-
-- [ ] Estender os contratos em `docs/FOGO.md` §6 (capacidades `source`, `loader`, `runtime`, `game`) para as que ainda faltam (ex.: shader, modpack, skins, provedores de JVM).
-- [ ] Estender a stdlib/biblioteca padrão do Fogo conforme a nova linguagem exigir.
-- [ ] Cada nova capacidade vira um driver `.f` + adaptador de costura no núcleo (mesmo padrão das existentes).
-- **DoD:** novas capacidades documentadas em `docs/FOGO.md` e expressáveis sem mudança no núcleo além da costura.
+> núcleo Rust executa o que **não muda**. A stdlib do Fogo cresce **sob demanda**
+> (funções novas quando um driver precisar), sem fase separada de evolução da
+> linguagem.
 
 ### Fase 0 — Esqueleto ✅
 - [x] Workspace core + gui.
@@ -560,16 +580,16 @@ Ativar quando a fase começar (comentadas no `Cargo.toml`):
 - [x] `AGENTS.md` + este plano.
 
 ### Fase 1 — Vanilla: instalar e jogar (offline)
-- [x] `http.rs` (cliente + download binário com verificação SHA-1).
-- [x] `minecraft/manifest.rs` + modelos serde (manifesto v2 e version JSON).
+- [x] `http/` (cliente + download binário com verificação SHA-1).
+- [x] Manifesto v2 e version JSON via driver `game` (`mojang.f`) → `GamePlan`.
 - [x] Libraries e assets (download com SHA-1).
 - [x] Avaliação de `rules` (os/arch/features).
 - [x] Extração de natives (classifiers) para a instância.
 - [x] Instalação (download client/libraries/assets) idempotente.
 - [x] `launch.rs`: classpath, args (jvm/game) e spawn com streaming de log.
 - [x] GUI: criar instância vanilla, botão Jogar, console.
-- **DoD:** abrir um mundo numa instância vanilla com conta offline
-  (validação end-to-end pendente).
+- **DoD:** abrir um mundo numa instância vanilla com conta offline ✅
+  (validado pelo usuário em 2026-12-09: mundo criado e jogo executado).
 
 ### Fase 2 — JVM automática (desempenho) ✅ (implementação)
 - [x] Driver `runtime` (`.f`): `temurin.f` com `runtime_versions` (Adoptium).
@@ -579,38 +599,51 @@ Ativar quando a fase começar (comentadas no `Cargo.toml`):
       (`java_path`, `java_major_override`, memória própria).
 - [x] Preferência de provedor (`settings.java_provider`); override manual
       (`settings.java_override` / `instance.java_path`).
-- **DoD:** usuário sem Java instalado joga com a JVM de maior desempenho
-  (validação end-to-end pendente).
+- **DoD:** usuário sem Java instalado joga com a JVM de maior desempenho ✅
+  (validado pelo usuário em 2026-12-09 junto à Fase 1).
 
 ### Fase 3 — Loaders (drivers `loader`)
-- [ ] `drivers/loader.rs`: `FogoLoader` → `LoaderPlan`.
-- [ ] `loaders/plan.rs`: merge (`inheritsFrom`), download, classpath, processors.
-- [ ] Drivers `.f`: `fabric.f`, `quilt.f`, `forge.f`, `neoforge.f`.
-- [ ] Executor de `processors` do Forge/NeoForge com a JVM gerenciada.
+- [x] `loaders/mod.rs`: `FogoLoader` → `LoaderPlan`.
+- [x] `loaders/plan.rs`: merge (`inheritsFrom`), download, classpath, processors.
+- [x] Drivers `.f`: `fabric.f`, `quilt.f`, `forge.f`, `neoforge.f`.
+- [x] Executor de `processors` do Forge/NeoForge com a JVM gerenciada.
 - **DoD:** instância Fabric/Forge inicia com loader, sem código por loader no
-  núcleo.
+  núcleo (código pronto; validação ao vivo pendente).
 
-### Fase 4 — Fontes e busca (Fogo) — núcleo ✅ / UI pendente
+### Fase 3.5 — Drivers de instalação (Minecraft "sabor" X)
+
+Drivers `.f` para as instalações diferentes do Minecraft vanilla
+(Fabric, Quilt, Forge, NeoForge), um por sabor, seguindo o contrato
+`loader` (§6.3) e o mesmo padrão dos demais drivers (descrevem, núcleo
+executa). A stdlib cresce sob demanda quando um driver precisar
+(ex.: `archive.json_at` para installers zip do Forge/NeoForge).
+
+- [x] `fabric.f` / `quilt.f`: versões + profile JSON → plano (libs filtradas).
+- [x] `forge.f` / `neoforge.f`: installer zip → plano (libs/processors/data).
+- [x] Seletor/campo de loader na GUI (criar/editar instância).
+
+### Fase 4 — Fontes e busca (Fogo) ✅
 - [x] `fogo/`: lexer, parser, AST, avaliador tree-walking, stdlib.
-- [x] `http.rs`: `CurlClient` (padrão) + `ReqwestClient` (feature).
+- [x] `http/`: `CurlClient` (padrão) + `ReqwestClient` (feature).
 - [x] `sources/runtime.rs`: `FogoSource` (adapta `.f` ao trait `ModSource`).
-- [x] `modrinth.f` (funcional) e `curseforge.f` (rascunho).
+- [x] `modrinth.f` (funcional) e `curseforge.f` (implementado; pede API key).
 - [x] Testes do interpretador + driver Modrinth (mock HTTP).
-- [ ] `DriverRegistry` (embutidos + `<root>/sources/*.f`).
-- [ ] GUI Explorar + instalar mod/resourcepack/shader em instância.
+- [x] `DriverRegistry` (só disco, após o boot semear `<root>/*/*.f`).
+- [x] GUI Explorar + instalar mod/resourcepack/shader/modpack em instância
+      (destino decidido pelo driver do loader via `content_paths`).
 - **DoD:** buscar/instalar mod do Modrinth sem código específico de fonte no Rust.
 
 ### Fase 5 — Gestão de conteúdo
-- [ ] `content/metadata.rs` (loader/versão via drivers).
-- [ ] `scan.rs` + `index.rs` (proveniência).
-- [ ] Excluir / desativar (`.disabled`) / reativar.
-- [ ] Checar atualizações.
-- [ ] "Inicialização compatível" (desativar incompatíveis).
+- [x] `content/metadata.rs` (loader/versão via drivers).
+- [x] `scan.rs` + `index.rs` (proveniência).
+- [x] Excluir / desativar (`.disabled`) / reativar.
+- [x] Checar atualizações.
+- [x] "Inicialização compatível" (desativar incompatíveis).
 - **DoD:** abas de conteúdo com todas as operações.
 
 ### Fase 6 — Modpacks
-- [ ] Importar `.mrpack` (loader + files + overrides).
-- [ ] Atualizar modpack (futuro).
+- [x] Importar `.mrpack` (loader + files + overrides) — `content::install_modpack`.
+- [ ] Atualizar instância importada quando o pack mudar (link de proveniência).
 - **DoD:** instalar um modpack do Modrinth e jogar.
 
 ### Fase 7 — Skins e capas
@@ -620,7 +653,8 @@ Ativar quando a fase começar (comentadas no `Cargo.toml`):
 - **DoD:** skin custom aparece no jogo offline.
 
 ### Fase 8 — Polimento
-- [ ] Temas/ícones, i18n, atalhos, empacotamento (instalador).
+- [x] i18n: UI e progresso do núcleo via `languages/*.json` + seletor de idioma.
+- [ ] Temas/ícones, atalhos, empacotamento (instalador).
 - [ ] Testes de integração headless (CLI interna só para testes).
 - [ ] Telemetria local de logs (básico feito: arquivo por sessão em
       `logs/`, espelho do console) e tratamento de erro amigável.
@@ -628,7 +662,13 @@ Ativar quando a fase começar (comentadas no `Cargo.toml`):
 ## 9. Convenções de código
 
 - Núcleo **sem** dependência de GUI.
-- Nomes de código em **inglês**; comentários/docs/UI em **português**.
+- Nomes de código em **inglês**; comentários/docs em **português**; strings de
+  UI/progresso **sempre** via chaves dos `languages/*.json` (nada hardcoded
+  em pt-BR na GUI nem nas mensagens de progresso do núcleo).
+- **O núcleo nunca conhece drivers pelo nome**: nenhuma ramificação por
+  id de fonte/loader/runtime/jogo fora dos `.f`/testes. Dados de formato
+  público (nomes de arquivo de metadados, coordenadas Maven) são specs,
+  não drivers — ver §5.7.
 - Erros: `thiserror` no core; `anyhow` só nas bordas (GUI/CLI).
 - Nunca `panic!`/`unwrap()` em caminho de dados do usuário no core; propagar
   `Result`. `expect` apenas para invariantes realmente impossíveis.

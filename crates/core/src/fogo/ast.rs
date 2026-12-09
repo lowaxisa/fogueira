@@ -86,12 +86,7 @@ pub enum ExprKind {
 /// Comando (statement).
 #[derive(Debug, Clone)]
 pub enum Stmt {
-    /// `local nome = expr`
-    Local {
-        name: String,
-        value: Expr,
-    },
-    /// `alvo = expr` (alvo é variável ou índice)
+    /// `alvo = expr` (atribuição declara no escopo atual se não existir)
     Assign {
         target: Expr,
         value: Expr,

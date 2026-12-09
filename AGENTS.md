@@ -1,115 +1,107 @@
 # AGENTS.md — Fogueira
 
-Guia para agentes/sessões do opencode que forem trabalhar neste repositório.
-Leia também [`docs/PLAN.md`](docs/PLAN.md) para o plano completo.
+Guia rápido para agentes/sessões que trabalham neste repositório.
+**Fonte única de status, arquitetura e roadmap: [`docs/PLAN.md`](docs/PLAN.md).**
+Este arquivo não duplica status — só convenções e armadilhas.
 
 ## O que é
 
 **Fogueira** é um launcher de Minecraft em Rust, focado em **contas offline**,
-com GUI leve (sem Electron), instâncias, gerenciamento de mods/modpacks/
-texturas/shaders, skins e capas. Inspirado no SKLauncher.
+GUI leve (`iced`, sem Electron/webview), instâncias isoladas, mods/texturas/
+shaders/modpacks, JVM gerenciada por desempenho. Inspirado no SKLauncher.
 
 ## Stack
 
-- **Linguagem:** Rust (edition 2024).
-- **GUI:** `iced` 0.13 (declarativa, puro Rust, tema escuro). Features
-  `image` (logo procedural) e `tokio` (tick da subscription p/ console).
-- **Núcleo sem GUI:** crate `fogueira-core` (testável headless).
-- **Rede:** transporte padrão via `curl` do sistema (`http::CurlClient`, sem
-  build scripts); `reqwest` bloqueante disponível pela feature `reqwest`.
-  Async com `tokio` em fases futuras.
-- Config: `serde` + JSON persistido em disco.
+- **Rust** (edition 2024), workspace com `fogueira-core` (sem GUI) + `fogueira` (binário iced 0.13).
+- **Rede:** `curl` do sistema por padrão (`http::CurlClient`); `reqwest` bloqueante atrás da feature `reqwest`.
+- **Config:** `serde` + JSON em disco. Jobs em `std::thread` + `mpsc` (tick de 250 ms na GUI).
 
-## Layout do workspace
+## Layout
 
 ```
-crates/core/   fogueira-core — lógica de domínio, SEM dependência de GUI
-crates/gui/    fogueira — binário do app (iced)
-docs/PLAN.md   plano detalhado, arquitetura e roadmap
-docs/FOGO.md   especificação da sub-linguagem Fogo (.f) + contrato de fonte
+crates/core/    núcleo de domínio (testável headless) — ver PLAN §3.2
+crates/gui/     casca iced (app/ + ui/) — ver PLAN §3.3
+docs/PLAN.md    arquitetura, subsistemas, roadmap e status (FONTE ÚNICA)
+docs/FOGO.md    índice da linguagem Fogo → detalhes em docs/FOGO/*.md
+docs/SESSIONS/   histórico por sessão de trabalho (não é fonte de status)
 ```
 
-Diretório de dados em runtime (por padrão `ProjectDirs`; sobrescreva com
-`FOGUEIRA_HOME`): `settings.json`, `accounts.json`, `users/<owner>/instances/`,
-`java/`, `libraries/`, `assets/`, `versions/`, `cache/`, `logs/`.
+Raiz de dados em runtime: `FOGUEIRA_HOME`, senão a pasta `fogueira/` do exe
+(portátil), senão `ProjectDirs`. Contém `settings.json`, `accounts.json`,
+`users/<owner>/instances/`, `java/`, `libraries/`, `assets/`, `versions/`,
+`cache/`, `logs/` e as pastas de drivers/idiomas semeadas no boot
+(`sources/`, `loaders/`, `runtimes/`, `games/`, `languages/`).
 
 ## Comandos
 
 ```powershell
-cargo check --workspace          # checagem rápida
-cargo test --workspace           # testes
-cargo run -p fogueira            # abre a GUI
+cargo check --workspace
+cargo test --workspace
+cargo run -p fogueira
 cargo clippy --workspace --all-targets
 cargo fmt --all
 ```
 
-## Convenções
+## Invariantes (não violar)
 
-- **Core não depende de GUI.** UI consome `fogueira-core`.
-- Identificadores de código em inglês; comentários/docs e UI em português.
-- Erros no core: `thiserror` + `Result<T>` de `error.rs`. Sem `panic!` no core.
-- Persistência: structs `serde` com `#[serde(default)]` para evoluir formatos.
-- Arquivos/estruturas novos seguem o layout planejado em `docs/PLAN.md`.
-- **Documentação sempre atualizada:** toda mudança de comportamento, estrutura
-  ou contrato deve atualizar, na mesma tarefa, `docs/PLAN.md` (roadmap/layout),
-  `docs/FOGO.md` (se envolver drivers/linguagem) e o “Status atual” abaixo.
-- Não adicionar Electron/webview. Manter tudo em Rust.
-- **Git/commits:** seguir [Conventional Commits](https://www.conventionalcommits.org):
-  mensagens em **inglês**, modo imperativo (`feat:`, `fix:`, `docs:`,
-  `refactor:`, `test:`, `chore:`), uma mudança lógica por commit.
+- **O driver `.f` descreve, o Rust executa.** Tudo que varia (fontes,
+  loaders, runtimes, jogo) é driver Fogo por **capacidade**; o núcleo só
+  conhece a API genérica de cada capacidade (`meta` + funções do contrato)
+  e tipos/planos normalizados. **Proibido** ramificar no Rust por nome de
+  driver/fonte/loader — ids vêm dos dados (`meta()`/registro).
+  Exceção consciente: nomes de *formatos públicos* em disco
+  (`fabric.mod.json`, `mods.toml`, `pack.mcmeta`, `modrinth.index.json`,
+  coordenadas Maven) são specs de arquivo, não lógica de driver.
+- **Nada vem embutido no runtime — tudo padrão é semeado no boot:** drivers
+  (`.f`), idiomas (JSONs) **e as configurações padrão (`settings.json`)** são
+  escritos na pasta de dados na primeira execução (`assets/` → `sources/`,
+  `loaders/`, `runtimes/`, `games/`, `languages/`), **só onde faltarem**;
+  depois disso tudo é lido do disco. A tabela de seed em `drivers.rs` é só
+  empacotamento — nenhuma lógica depende dos nomes dela.
+- **Core sem GUI**, sem `panic!` em caminho de dados; erros `thiserror` +
+  `Result` de `error.rs`. Identificadores em inglês; comentários/docs em
+  português. Persistência `serde` com `#[serde(default)]`.
+- **i18n:** nenhuma string de UI nem de progresso do núcleo hardcoded —
+  sempre chaves em `crates/core/assets/languages/*.json` (EN + pt-BR).
+  Idioma padrão (sem `settings.json`): inglês.
+- **Sem godfiles:** módulo novo ou responsabilidade nova = arquivo novo
+  (ver árvores em PLAN §3.2/§3.3).
 
-## ⚠️ Ícone, tema e exe único (GUI)
+## Documentação
+
+- Mudou comportamento/estrutura/contrato → na **mesma tarefa**: atualizar
+  `docs/PLAN.md` (status/roadmap/arquitetura), `docs/FOGO/*` (se envolver
+  drivers/linguagem) e registrar a sessão em `docs/SESSIONS/`.
+- Não duplicar status entre arquivos: PLAN manda; sessões são histórico.
+
+## ⚠️ GUI: ícone, tema e exe único
 
 - **Ícone procedural:** `fire_icon(size)` em `crates/gui/src/main.rs` gera os
-  pixels RGBA de uma chama (sem arquivo externo). Usado como ícone da janela
-  (`window::icon::from_rgba`) e como logo no cabeçalho (`image::Handle`).
-- **Tema:** `iced::Theme::Dark` via `application(...).theme(...)`; estado deve
-  implementar `Default`; atualizações periódicas (log do jogo) usam
-  `subscription` com `iced::time::every` (`Message::Tick` a cada 250 ms).
-- **Exe único/portátil:** ao iniciar fora de uma pasta `fogueira/`, o app cria
+  pixels RGBA da chama (ícone da janela + logo). Sem arquivo externo.
+- **Tema:** `iced::Theme::Dark`; estado implementa `Default`; atualizações
+  periódicas via `subscription` + `iced::time::every` (`Message::Tick`, 250 ms).
+- **Exe único/portátil:** fora de uma pasta `fogueira/`, o app cria
   `fogueira/` ao lado do exe (com `users/`, `java/`, `libraries/`, `assets/`,
-  `versions/`, `cache/`, `logs/`), copia a si mesmo para lá, reabre a cópia e
-  agenda a exclusão do exe original. `FOGUEIRA_NO_PORTABLE=1` desliga isso;
-  no core, `Paths::resolve` usa como raiz a pasta do exe quando ela se chama
-  `fogueira`.
+  `versions/`, `cache/`, `logs/`, pastas de drivers/idiomas), copia a si
+  mesmo, reabre a cópia e agenda a exclusão do original.
+  `FOGUEIRA_NO_PORTABLE=1` desliga.
 
-## Status atual
+## Git
 
-- **Fase 0 (esqueleto): concluída.** Workspace + core (`paths`, `error`,
-  `settings`, `accounts` com UUID offline, `instance`) + GUI mínima compilando.
-- **Fogo + driver Modrinth: implementados.** Interpretador tree-walking em
-  `crates/core/src/fogo` (lexer, parser, AST, valores, ambiente, stdlib),
-  transporte HTTP (`http.rs`) e camada de fontes (`sources/` com `ModSource`,
-  `FogoSource`, tipos normalizados). O driver `modrinth.f` roda de verdade
-  (`search`, `project`, `versions`, `hash_lookup`); há testes offline com HTTP
-  falso. `curseforge.f` também carrega.
-- **Fase 1 (vanilla): núcleo implementado.** `minecraft/` com manifesto v2,
-  version JSON, instalação idempotente (client jar, libraries, assets com
-  SHA-1), `rules`/natives via driver `game` (`mojang.f`), launch
-  (classpath/args/spawn) e GUI mínima (instâncias por usuário com configs
-  próprias, seletor de versão com busca, editar/excluir por item, Jogar,
-  console).
-- **Fase 2 (JVM): implementada.** Driver `runtime` Temurin (`.f`), download/
-  extração/validação (SHA-256) em `java/manager.rs` e flags de GC estilo
-  Aikar's no launch; provedor/override em `settings.json` e por instância.
-- **Log de saída (`logging.rs`):** cada execução grava
-  `logs/fogueira-<data-hora>.log` na raiz e também acrescenta em
-  `logs/fogueira.log` (espelho contínuo do console da GUI; linhas com prefixo
-  `ERRO` viram nível ERROR). A instalação emite progresso (libraries/assets)
-  no console e no log. Logs têm teto de 50 MB (ao exceder na abertura, tudo é
-  limpo). Use `fogueira.log` para depurar.
-- Próxima: ver roadmap em `docs/PLAN.md` (Fase 3: loaders).
+Conventional Commits em **inglês**, imperativo, uma mudança lógica por commit
+(`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
 
-## Pendências/ambiguidades conhecidas
+## Status e próximos passos
 
-- **Tudo que varia é driver na sub-linguagem Fogo (`.f`), sem hardcode.**
-  Ver [`docs/FOGO.md`](docs/FOGO.md): sintaxe, biblioteca padrão e o **contrato
-  por capacidades** (`meta`, `search`, `project`, `versions`, `hash_lookup`,
-  `download`, `loader_*`, `runtime_versions`). Drivers embutidos em
-  `crates/core/assets/sources/*.f`; usuário adiciona/sobrescreve em
-  `<root>/sources/*.f`. Interpretador tree-walking implementado em
-  `crates/core/src/fogo`.
-- **JVM:** prioridade é **desempenho máximo** (resolvido). Padrão
-  Temurin/HotSpot + flags de GC estilo Aikar's; OpenJ9/GraalVM como opção.
-- ***Forge* não é repositório de mods:** o driver `curseforge.f` cobre o
-  ecossistema Forge (API key via `FOGUEIRA_CURSEFORGE_API_KEY`).
+Ver **§8 Roadmap** e os DoD no [`docs/PLAN.md`](docs/PLAN.md). Resumo:
+Fases 0–6 (import) implementadas; pendentes: validação ao vivo de
+Forge/NeoForge (processors) e do Explorar contra APIs reais, atualização de
+instância importada de modpack, Fase 7 (skins/capas) e polimentos da Fase 8.
+
+## Pendências conhecidas
+
+- Tudo que varia é driver Fogo (`.f`) — ver [`docs/FOGO.md`](docs/FOGO.md).
+  Usuário adiciona/sobrescreve em `<root>/sources/*.f` (e irmãos).
+- **CurseForge** precisa de API key via `FOGUEIRA_CURSEFORGE_API_KEY`
+  (o ecossistema Forge é coberto por esse driver; Forge não é fonte).
+- **JVM:** desempenho máximo — Temurin/HotSpot + flags estilo Aikar's.

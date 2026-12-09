@@ -7,7 +7,7 @@ use crate::error::{FogueiraError, Result};
 use crate::http::{HttpClient, HttpRequest, sha256_hex};
 use crate::paths::Paths;
 
-use super::runtime::{FogoRuntime, RuntimeCandidate};
+use super::runtime::RuntimeCandidate;
 
 pub fn runtime_os() -> &'static str {
     if cfg!(target_os = "windows") {
@@ -185,7 +185,16 @@ pub fn ensure_java(
     if let Some(exe) = installed_java(paths, major, provider) {
         return Ok(exe);
     }
-    let runtime = FogoRuntime::temurin(http.clone())?;
+    let registry = crate::drivers::DriverRegistry::load(paths, http.clone())?;
+    let driver = match provider {
+        Some(id) => registry
+            .by_id(id)
+            .filter(|driver| driver.has_capability("runtime")),
+        None => None,
+    }
+    .or_else(|| registry.first_with_capability("runtime"))
+    .ok_or_else(|| FogueiraError::msg("nenhum driver de runtime disponível"))?;
+    let runtime = super::runtime::FogoRuntime::new(driver);
     let candidates = runtime.versions(runtime_os(), runtime_arch(), major)?;
     let candidate = candidates
         .iter()

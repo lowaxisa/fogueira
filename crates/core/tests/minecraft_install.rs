@@ -8,6 +8,7 @@ use fogueira_core::http::{HttpClient, HttpRequest, HttpResponse, sha1_file, sha1
 use fogueira_core::minecraft::game::platform;
 use fogueira_core::minecraft::{FogoGame, ensure_natives_installed, ensure_version_installed};
 use fogueira_core::paths::Paths;
+use fogueira_core::sources::{ContentKind, VersionFile};
 
 const CLIENT_BYTES: &[u8] = b"fake-client-jar-1.20.1";
 const LIB_BYTES: &[u8] = b"fake-library-bytes";
@@ -96,25 +97,17 @@ fn temp_paths(suffix: &str) -> Paths {
     let _ = std::fs::remove_dir_all(&root);
     let paths = Paths::with_root(root);
     paths.ensure_root().expect("cria raiz temporária");
+    fogueira_core::boot::ensure_defaults(&paths).expect("semeia defaults");
     paths
 }
 
 #[test]
 fn manifest_e_detalhes_parseiam() {
-    let mock = MockHttp::new();
-    let http: Rc<dyn HttpClient> = Rc::new(mock);
-    let manifest = fogueira_core::minecraft::fetch_version_manifest(&http).expect("manifesto");
-    assert_eq!(
-        manifest
-            .latest
-            .as_ref()
-            .and_then(|latest| latest.release.as_deref()),
-        Some("1.20.1"),
-        "latest guarda release/snapshot (objeto, nao string)"
-    );
-    let entry = manifest.find("1.20.1").expect("entrada 1.20.1");
-    assert_eq!(entry.kind, "release");
-    let game = FogoGame::mojang(http.clone()).expect("driver mojang");
+    let http: Rc<dyn HttpClient> = Rc::new(MockHttp::new());
+    let driver_paths = temp_paths("manifest-driver");
+    let registry = fogueira_core::drivers::DriverRegistry::load(&driver_paths, http)
+        .expect("carrega registro");
+    let game = FogoGame::new(registry.by_id("mojang").expect("driver mojang"));
     let plan = game.plan("1.20.1").expect("plano do driver");
     assert_eq!(plan.version_id, "1.20.1");
     assert_eq!(
@@ -187,6 +180,7 @@ fn launch_monta_args_e_classpath() {
         &instance,
         &account,
         &installed,
+        None,
         std::path::PathBuf::from("java"),
         2048,
     );
@@ -233,7 +227,11 @@ fn regras_filtram_libraries_e_args() {
     }
 
     let http: Rc<dyn HttpClient> = Rc::new(MockRules);
-    let game = FogoGame::mojang(http).expect("driver mojang");
+    let driver_paths = temp_paths("regras-driver");
+    fogueira_core::boot::ensure_defaults(&driver_paths).expect("semeia defaults");
+    let registry = fogueira_core::drivers::DriverRegistry::load(&driver_paths, http)
+        .expect("carrega registro");
+    let game = FogoGame::new(registry.by_id("mojang").expect("driver mojang"));
     let plan = game.plan("1.20.1").expect("plano do driver");
     let (os, _arch) = platform();
     let names: Vec<&str> = plan
@@ -383,5 +381,332 @@ fn natives_extraem_e_sao_idempotentes() {
         "natives baixados uma só vez"
     );
 
+    let _ = std::fs::remove_dir_all(paths.root());
+}
+
+struct MockContent {
+    mrpack_zip: Vec<u8>,
+}
+
+impl HttpClient for MockContent {
+    fn request(&self, _req: HttpRequest) -> Result<HttpResponse, String> {
+        Err("sem rede nos testes de conteúdo".to_string())
+    }
+
+    fn download(&self, req: HttpRequest) -> Result<Vec<u8>, String> {
+        if req.url.contains("pack.mrpack") {
+            Ok(self.mrpack_zip.clone())
+        } else if req.url.contains("a.jar") {
+            Ok(b"jar-bytes".to_vec())
+        } else if req.url.contains("mod.jar") {
+            Ok(b"mod-bytes".to_vec())
+        } else {
+            Err(format!("URL inesperada: {}", req.url))
+        }
+    }
+}
+
+#[test]
+fn conteudo_vai_para_a_pasta_do_loader() {
+    let paths = temp_paths("content-loader");
+    let loaders_dir = paths.root().join("loaders");
+    std::fs::create_dir_all(&loaders_dir).expect("cria loaders");
+    std::fs::write(
+        loaders_dir.join("custom-test.f"),
+        r#"
+function meta()
+  return { api = 1, id = "custom-test", name = "Custom Test",
+           capabilities = ["loader"] }
+end
+
+function content_paths(ctx)
+  return { mod = "custom-mods", resourcepack = "packs",
+           shader = "shaders", datapack = "datapacks" }
+end
+"#,
+    )
+    .expect("escreve driver customizado");
+
+    let http: Rc<dyn HttpClient> = Rc::new(MockContent {
+        mrpack_zip: Vec::new(),
+    });
+    let registry = fogueira_core::drivers::DriverRegistry::load(&paths, http.clone())
+        .expect("carrega registro");
+    let driver = registry.by_id("custom-test").expect("driver customizado");
+    let loader = fogueira_core::loaders::FogoLoader::new(driver);
+    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", uuid::Uuid::nil());
+    let file = VersionFile {
+        url: "https://example.test/mod.jar".to_string(),
+        filename: "mod.jar".to_string(),
+        sha1: Some(sha1_hex(b"mod-bytes")),
+        sha512: None,
+        size: 9,
+        primary: true,
+    };
+    let dest = fogueira_core::content::install_content_file(
+        &paths,
+        &instance,
+        &http,
+        Some(&loader),
+        ContentKind::Mod,
+        &file,
+        &|_| {},
+    )
+    .expect("instala mod");
+    assert!(
+        dest.ends_with("custom-mods/mod.jar"),
+        "destino do loader: {dest:?}"
+    );
+    assert_eq!(std::fs::read(&dest).expect("lê mod"), b"mod-bytes");
+    let _ = std::fs::remove_dir_all(paths.root());
+}
+
+#[test]
+fn modpack_instala_arquivos_e_overrides() {
+    let jar_bytes: &[u8] = b"jar-bytes";
+    let jar_hash = sha1_hex(jar_bytes);
+    let index_json = format!(
+        r#"{{"name":"Pack Teste","dependencies":{{"minecraft":"1.20.1","fabric-loader":"0.16.0"}},"files":[{{"path":"mods/a.jar","hashes":{{"sha1":"{jar_hash}"}},"downloads":["https://example.test/a.jar"],"fileSize":9}}]}}"#
+    );
+    let mrpack_zip = make_zip(&[
+        ("modrinth.index.json", index_json.as_bytes()),
+        ("overrides/config/x.cfg", b"cfg-bytes"),
+    ]);
+    let mrpack_hash = sha1_hex(&mrpack_zip);
+
+    let paths = temp_paths("modpack");
+    let http: Rc<dyn HttpClient> = Rc::new(MockContent { mrpack_zip });
+    let instance = fogueira_core::content::install_modpack(
+        &paths,
+        uuid::Uuid::nil(),
+        &http,
+        "https://example.test/pack.mrpack",
+        Some(&mrpack_hash),
+        "Pack",
+        &|_| {},
+    )
+    .expect("instala modpack");
+    assert_eq!(instance.game_version, "1.20.1");
+    assert_eq!(instance.loader.kind, "fabric");
+    assert_eq!(instance.loader.version.as_deref(), Some("0.16.0"));
+    let game_dir = instance.game_dir(&paths);
+    assert_eq!(
+        std::fs::read(game_dir.join("mods/a.jar")).expect("lê jar do pack"),
+        jar_bytes
+    );
+    assert_eq!(
+        std::fs::read(game_dir.join("config/x.cfg")).expect("lê override"),
+        b"cfg-bytes"
+    );
+    let _ = std::fs::remove_dir_all(paths.root());
+}
+
+#[test]
+fn driver_fabric_monta_plano() {
+    struct MockFabric;
+
+    impl HttpClient for MockFabric {
+        fn request(&self, req: HttpRequest) -> Result<HttpResponse, String> {
+            let body = if req.url.contains("/profile/json") {
+                r#"{"id":"1.20.1","inheritsFrom":"1.20.1","mainClass":"net.fabricmc.loader.impl.launch.knot.KnotClient","libraries":[{"name":"net.fabricmc:fabric-loader:0.16.0","downloads":{"artifact":{"url":"https://example.test/loader.jar","sha1":"abc","path":"net/fabricmc/fabric-loader/0.16.0/fabric-loader-0.16.0.jar"}}},{"name":"org.ow2.asm:asm:9.10.1","url":"https://example.test/maven/","sha1":"def"},{"name":"g:maconly:1","rules":[{"action":"allow","os":{"name":"osx"}}],"downloads":{"artifact":{"url":"https://example.test/no.jar","sha1":"x","path":"g/no.jar"}}}],"arguments":{"jvm":[],"game":[]}}"#
+            } else if req.url.contains("meta.fabricmc.net/v2/versions/loader") {
+                r#"[{"version":"0.16.0","stable":true},{"version":"0.15.0","stable":false}]"#
+            } else {
+                return Err(format!("URL inesperada: {}", req.url));
+            };
+            Ok(HttpResponse {
+                status: 200,
+                headers: Vec::new(),
+                body: body.to_string(),
+            })
+        }
+
+        fn download(&self, _req: HttpRequest) -> Result<Vec<u8>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    let http: Rc<dyn HttpClient> = Rc::new(MockFabric);
+    let driver_paths = temp_paths("fabric-driver");
+    fogueira_core::boot::ensure_defaults(&driver_paths).expect("semeia defaults");
+    let registry = fogueira_core::drivers::DriverRegistry::load(&driver_paths, http)
+        .expect("carrega registro");
+    let driver =
+        fogueira_core::loaders::FogoLoader::new(registry.by_id("fabric").expect("driver fabric"));
+    let versions = driver.versions("1.20.1").expect("versões do loader");
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].version_id, "0.16.0");
+    assert!(versions[0].stable);
+    let plan = driver.plan("1.20.1", "0.16.0").expect("plano fabric");
+    assert_eq!(
+        plan.main_class.as_deref(),
+        Some("net.fabricmc.loader.impl.launch.knot.KnotClient")
+    );
+    assert!(
+        plan.libraries
+            .iter()
+            .any(|library| library.name == "net.fabricmc:fabric-loader:0.16.0")
+    );
+    let asm = plan
+        .libraries
+        .iter()
+        .find(|library| library.name == "org.ow2.asm:asm:9.10.1")
+        .expect("library plana convertida");
+    assert_eq!(
+        asm.url,
+        "https://example.test/maven/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar"
+    );
+    if platform().0 != "osx" {
+        assert!(
+            !plan
+                .libraries
+                .iter()
+                .any(|library| library.name == "g:maconly:1"),
+            "rules filtram lib de outro SO"
+        );
+    }
+}
+
+#[test]
+fn driver_forge_monta_plano() {
+    let installer_zip = make_zip(&[
+        (
+            "install_profile.json",
+            br#"{"processors":[{"jar":"net.minecraftforge:forge:1.20.1-47.2.0:installer","classpath":["org.ow2.asm:asm:9.7"],"args":["--arg","{minecraft}"],"sides":["client"],"outputs":{}}],"data":{"{minecraft}":{"client":"libraries/net/minecraftforge/forge/1.20.1-47.2.0/forge-1.20.1-47.2.0-client.jar"}}}"#,
+        ),
+        (
+            "version.json",
+            br#"{"id":"1.20.1","mainClass":"cpw.mods.bootstraplauncher.BootstrapLauncher","javaVersion":{"majorVersion":17},"downloads":{},"arguments":{"jvm":[],"game":[]},"libraries":[{"name":"net.minecraftforge:forge:1.20.1-47.2.0","downloads":{"artifact":{"url":"https://example.test/forge.jar","sha1":"abc","path":"net/minecraftforge/forge/1.20.1-47.2.0/forge-1.20.1-47.2.0.jar"}}}]}"#,
+        ),
+    ]);
+
+    struct MockForge {
+        installer_zip: Vec<u8>,
+    }
+
+    impl HttpClient for MockForge {
+        fn request(&self, req: HttpRequest) -> Result<HttpResponse, String> {
+            if !req.url.contains("promotions_slim") {
+                return Err(format!("URL inesperada: {}", req.url));
+            }
+            Ok(HttpResponse {
+                status: 200,
+                headers: Vec::new(),
+                body: r#"{"promos":{"1.20.1-latest":"47.2.0","1.20.1-recommended":"47.2.0"}}"#
+                    .to_string(),
+            })
+        }
+
+        fn download(&self, req: HttpRequest) -> Result<Vec<u8>, String> {
+            if req.url.contains("-installer.jar") {
+                Ok(self.installer_zip.clone())
+            } else {
+                Err(format!("URL inesperada: {}", req.url))
+            }
+        }
+    }
+
+    let http: Rc<dyn HttpClient> = Rc::new(MockForge { installer_zip });
+    let driver_paths = temp_paths("forge-driver");
+    fogueira_core::boot::ensure_defaults(&driver_paths).expect("semeia defaults");
+    let registry = fogueira_core::drivers::DriverRegistry::load(&driver_paths, http)
+        .expect("carrega registro");
+    let driver =
+        fogueira_core::loaders::FogoLoader::new(registry.by_id("forge").expect("driver forge"));
+    let versions = driver.versions("1.20.1").expect("versões do loader");
+    assert_eq!(versions.len(), 2);
+    assert!(versions.iter().any(|version| version.stable));
+    let plan = driver.plan("1.20.1", "47.2.0").expect("plano forge");
+    assert_eq!(
+        plan.main_class.as_deref(),
+        Some("cpw.mods.bootstraplauncher.BootstrapLauncher")
+    );
+    assert_eq!(plan.libraries.len(), 1);
+    assert_eq!(plan.processors.len(), 1);
+    assert!(plan.processors[0].main.ends_with("installer.jar"));
+    assert_eq!(plan.processors[0].sides, vec!["client".to_string()]);
+    assert!(
+        plan.files
+            .iter()
+            .any(|file| file.path.ends_with("installer.jar"))
+    );
+}
+
+#[test]
+fn launch_com_loader_mescla_classpath_e_args() {
+    let paths = temp_paths("merge");
+    let http: Rc<dyn HttpClient> = Rc::new(MockHttp::new());
+    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", uuid::Uuid::nil());
+    let installed =
+        ensure_version_installed(&paths, &instance, &http, "1.20.1", &|_| {}).expect("instala");
+    let account = fogueira_core::accounts::Account::offline("Steve").expect("conta");
+    let loader = fogueira_core::loaders::LoaderPlan {
+        main_class: Some("net.fabricmc.loader.impl.launch.knot.KnotClient".to_string()),
+        libraries: vec![fogueira_core::loaders::LoaderLibrary {
+            name: "net.fabricmc:fabric-loader:0.16.0".to_string(),
+            url: "https://example.test/loader.jar".to_string(),
+            sha1: None,
+            path: None,
+        }],
+        game_args: vec!["--fabric".to_string()],
+        ..Default::default()
+    };
+    let spec = fogueira_core::minecraft::build_launch(
+        &paths,
+        &instance,
+        &account,
+        &installed,
+        Some(&loader),
+        std::path::PathBuf::from("java"),
+        2048,
+    );
+    assert!(
+        spec.classpath
+            .iter()
+            .any(|path| path.to_string_lossy().contains("fabric-loader-0.16.0.jar")),
+        "classpath inclui a library do loader: {:?}",
+        spec.classpath
+    );
+    assert!(
+        spec.args
+            .iter()
+            .any(|arg| arg == "net.fabricmc.loader.impl.launch.knot.KnotClient")
+    );
+    assert!(spec.args.iter().any(|arg| arg == "--fabric"));
+    let _ = std::fs::remove_dir_all(paths.root());
+}
+
+#[test]
+fn drivers_declaram_limites_e_ids_de_dependencia() {
+    let paths = temp_paths("driver-metadata");
+    let http: Rc<dyn HttpClient> = Rc::new(MockHttp::new());
+    let registry =
+        fogueira_core::drivers::DriverRegistry::load(&paths, http).expect("carrega registro");
+
+    let game_driver = registry.by_id("mojang").expect("driver do jogo");
+    assert_eq!(
+        fogueira_core::minecraft::game::pack_format_max(game_driver, "1.20.1"),
+        Some(15)
+    );
+    assert_eq!(
+        fogueira_core::minecraft::game::pack_format_max(game_driver, "9.9.9"),
+        None
+    );
+
+    for (kind, dep_id) in [
+        ("fabric", "fabricloader"),
+        ("quilt", "quilt_loader"),
+        ("forge", "forge"),
+        ("neoforge", "neoforge"),
+    ] {
+        let driver = registry.by_id(kind).expect("driver do loader");
+        assert_eq!(
+            fogueira_core::loaders::FogoLoader::new(driver)
+                .loader_dep_id()
+                .as_deref(),
+            Some(dep_id),
+            "loader_dep_id de {kind}"
+        );
+    }
     let _ = std::fs::remove_dir_all(paths.root());
 }

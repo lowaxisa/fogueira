@@ -1,57 +1,44 @@
-//! Implementação de [`ModSource`] sobre um módulo Fogo carregado.
+//! Implementação de [`ModSource`] sobre um driver do registro (capacidade `source`).
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 
+use crate::drivers::Driver;
 use crate::error::{FogueiraError, Result};
-use crate::fogo::FogoModule;
 use crate::fogo::value::Value;
-use crate::http::HttpClient;
 
 use super::{
-    CURSEFORGE_DRIVER, ContentKind, MODRINTH_DRIVER, ModSource, Project, ProjectVersion, SearchHit,
-    SearchQuery, SearchResults, SourceMeta, VersionDependency, VersionFile,
+    ContentKind, ModSource, Project, ProjectVersion, SearchHit, SearchQuery, SearchResults,
+    SourceMeta, VersionDependency, VersionFile,
 };
 
-/// Fonte cujo comportamento vem de um driver Fogo.
-pub struct FogoSource {
-    module: RefCell<FogoModule>,
+/// Fonte: adaptador fino sobre um driver do registro (contrato `source`).
+pub struct FogoSource<'a> {
+    driver: &'a Driver,
     meta: SourceMeta,
 }
 
-impl FogoSource {
-    /// Carrega um driver a partir do código-fonte.
-    pub fn load(id: &str, source: &str, http: Rc<dyn HttpClient>) -> Result<Self> {
-        let mut module = FogoModule::from_source(source, http)
-            .map_err(|e| FogueiraError::msg(format!("driver '{id}': {e}")))?;
-        let value = module
-            .call("meta", Vec::new())
-            .map_err(|e| FogueiraError::msg(format!("driver '{id}': meta(): {e}")))?;
-        let meta = parse_meta(id, &value)?;
-        Ok(Self {
-            module: RefCell::new(module),
-            meta,
-        })
-    }
-
-    /// Carrega o driver Modrinth embutido.
-    pub fn modrinth(http: Rc<dyn HttpClient>) -> Result<Self> {
-        Self::load("modrinth", MODRINTH_DRIVER, http)
-    }
-
-    /// Carrega o driver CurseForge embutido.
-    pub fn curseforge(http: Rc<dyn HttpClient>) -> Result<Self> {
-        Self::load("curseforge", CURSEFORGE_DRIVER, http)
+impl<'a> FogoSource<'a> {
+    pub fn new(driver: &'a Driver) -> Self {
+        let meta = SourceMeta {
+            api: driver.api,
+            id: driver.id.clone(),
+            name: driver.name.clone(),
+            kinds: driver
+                .kinds
+                .iter()
+                .filter_map(|kind| ContentKind::from_name(kind))
+                .collect(),
+            capabilities: driver.capabilities.clone(),
+        };
+        Self { driver, meta }
     }
 
     fn invoke(&self, function: &str, ctx: Value) -> Result<Value> {
-        let result = self.module.borrow_mut().call(function, vec![ctx]);
-        result.map_err(|e| FogueiraError::msg(format!("fonte '{}' {function}: {e}", self.meta.id)))
+        self.driver.call(function, ctx)
     }
 }
 
-impl ModSource for FogoSource {
+impl ModSource for FogoSource<'_> {
     fn meta(&self) -> &SourceMeta {
         &self.meta
     }
@@ -158,28 +145,6 @@ fn list(value: &Value) -> Vec<Value> {
 
 fn string_list(value: &Value) -> Vec<String> {
     list(value).iter().filter_map(text).collect()
-}
-
-fn parse_meta(fallback_id: &str, value: &Value) -> Result<SourceMeta> {
-    let id = opt_str(value, "id").unwrap_or_else(|| fallback_id.to_string());
-    let name = opt_str(value, "name").unwrap_or_else(|| id.clone());
-    let api = get(value, "api").as_ref().and_then(num).unwrap_or(1.0) as u32;
-    let kinds = get(value, "kinds")
-        .map(|v| string_list(&v))
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|name| ContentKind::from_name(name))
-        .collect();
-    let capabilities = get(value, "capabilities")
-        .map(|v| string_list(&v))
-        .unwrap_or_default();
-    Ok(SourceMeta {
-        api,
-        id,
-        name,
-        kinds,
-        capabilities,
-    })
 }
 
 fn parse_search(value: &Value) -> Result<SearchResults> {

@@ -46,7 +46,8 @@ pub fn env_define(env: &Env, name: &str, value: Value) {
     env.borrow_mut().vars.insert(name.to_string(), value);
 }
 
-/// Atribui a uma variável existente; se não existir, cria no escopo global.
+/// Atribui a uma variável existente (no escopo mais próximo que a tiver);
+/// se não existir, cria no escopo atual.
 fn env_assign(env: &Env, name: &str, value: Value) {
     let mut cur = Some(env.clone());
     while let Some(scope) = cur {
@@ -60,15 +61,7 @@ fn env_assign(env: &Env, name: &str, value: Value) {
         }
         cur = next;
     }
-    let mut root = env.clone();
-    loop {
-        let parent = root.borrow().parent.clone();
-        match parent {
-            Some(p) => root = p,
-            None => break,
-        }
-    }
-    root.borrow_mut().vars.insert(name.to_string(), value);
+    env.borrow_mut().vars.insert(name.to_string(), value);
 }
 
 /// Resultado do fluxo de controle de um bloco.
@@ -147,11 +140,6 @@ impl Interpreter {
 
     fn exec(&mut self, env: &Env, stmt: &Stmt) -> Result<Flow, FogoError> {
         match stmt {
-            Stmt::Local { name, value } => {
-                let value = self.eval(env, value)?;
-                env_define(env, name, value);
-                Ok(Flow::Normal)
-            }
             Stmt::Assign { target, value } => {
                 let value = self.eval(env, value)?;
                 match &target.kind {

@@ -1,0 +1,27 @@
+# Sessões de trabalho (SESSIONS)
+
+A documentação do projeto vive em `docs/`:
+
+- `PLAN.md` — plano, arquitetura e roadmap (fonte única de status);
+- `FOGO.md` — índice da linguagem Fogo → `FOGO/*.md`;
+- `SESSIONS/` — **este diretório**: um arquivo por sessão de trabalho
+  (histórico narrado, não é fonte de status).
+
+## Convenção
+
+- Um arquivo por sessão: `AAAA-MM-DD-<slug-curto-em-ingles>.md`
+  (ex.: `2026-12-09-phase-1-vanilla.md`).
+- Cada arquivo registra: objetivo, o que foi feito, decisões importantes e
+  próximos passos.
+- Ao concluir uma sessão/fase, criar ou atualizar o arquivo da sessão **na
+  mesma tarefa** do código (ver regra no `AGENTS.md`).
+- Roadmap e checkboxes continuam no `PLAN.md`; aqui é o histórico narrado.
+
+## Índice
+
+- [2026-12-09 — Fundação, Fogo e drivers de fonte](2026-12-09-foundation-and-fogo.md)
+- [2026-12-09 — Fases 1–2: vanilla, JVM e driver `game`](2026-12-09-phase-1-2-vanilla-jvm.md)
+- [2026-12-09 — GUI Iced, logs, cache e git](2026-12-09-iced-gui-and-fixes.md)
+- [2026-12-09 — Fase 3.5: drivers Fabric/Forge/Quilt/NeoForge](2026-12-09-phase-3-5-loaders.md)
+- [2026-12-09 — Fase 4: conteúdo, registro de drivers e seletor](2026-12-09-phase-4-content-and-architecture.md)
+- [2026-12-09 — Limpeza e coerência](2026-12-09-cleanup-and-coherence.md)

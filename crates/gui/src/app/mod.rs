@@ -1,0 +1,448 @@
+use std::time::Duration;
+
+use iced::Subscription;
+use iced::widget::image;
+use uuid::Uuid;
+
+use fogueira_core::accounts::{Account, AccountStore};
+use fogueira_core::http::default_client;
+use fogueira_core::instance::Instance;
+use fogueira_core::minecraft::launch::LaunchHandle;
+use fogueira_core::paths::Paths;
+use fogueira_core::settings::Settings;
+
+use crate::fire_icon;
+
+fn load_instances(paths: &Paths, owner: Uuid) -> Vec<Instance> {
+    let mut out = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(paths.user_instances(owner)) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Ok(id) = Uuid::parse_str(&name)
+                && let Ok(instance) = Instance::load(paths, owner, id)
+            {
+                out.push(instance);
+            }
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Page {
+    Home,
+    Instances,
+    Account,
+    Settings,
+    Explore,
+    Content,
+    Console,
+}
+
+impl Page {
+    fn key(self) -> &'static str {
+        match self {
+            Page::Home => "nav.home",
+            Page::Instances => "nav.instances",
+            Page::Account => "nav.account",
+            Page::Settings => "nav.settings",
+            Page::Explore => "nav.explore",
+            Page::Content => "nav.content",
+            Page::Console => "nav.console",
+        }
+    }
+
+    const ALL: [Page; 7] = [
+        Page::Home,
+        Page::Instances,
+        Page::Account,
+        Page::Settings,
+        Page::Explore,
+        Page::Content,
+        Page::Console,
+    ];
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Message {
+    Navigate(Page),
+    PlayerNameChanged(String),
+    ProviderChanged(String),
+    InstanceNameChanged(String),
+    OpenLoaderPicker,
+    CloseLoaderPicker,
+    LoaderSearchChanged(String),
+    LoaderKindSelected(String),
+    PickLoaderVersion(String),
+    ExploreQueryChanged(String),
+    ExploreKindChanged(String),
+    ExploreSourceChanged(String),
+    SearchClicked,
+    ProjectSelected(String),
+    InstallContentVersion(String),
+    RefreshContent,
+    ToggleContent(String),
+    DeleteContent(String),
+    UpdateContent(String),
+    OpenVersionPicker,
+    CloseVersionPicker,
+    VersionSearchChanged(String),
+    PickVersion(String),
+    EditNameChanged(String),
+    EditMemoryChanged(String),
+    EditJavaMajorChanged(String),
+    EditJavaPathChanged(String),
+    MemoryChanged(f32),
+    CreateUser,
+    ActivateUser(Uuid),
+    DeleteUser(Uuid),
+    CreateInstance,
+    SelectInstance(Uuid),
+    SaveInstanceConfig,
+    DeleteInstance(Uuid),
+    EditInstance(Uuid),
+    CloseEditor,
+    Play,
+    PlaySafe,
+    Stop,
+    SaveSettings,
+    LanguageSelected(String),
+    ClearConsole,
+    OpenLogs,
+    Tick,
+    Quit,
+}
+
+pub(crate) enum InstallEvent {
+    Progress(String),
+    Done(Result<fogueira_core::minecraft::LaunchSpec, String>),
+}
+
+/// Canal da lista de versões do jogo: `(ids, última release)`.
+pub(crate) type VersionsResult = Result<(Vec<String>, Option<String>), String>;
+
+pub(crate) enum ContentEvent {
+    Progress(String),
+    Done(Result<String, String>),
+}
+
+pub(crate) struct App {
+    pub(crate) paths: Paths,
+    pub(crate) settings: Settings,
+    pub(crate) status: String,
+    pub(crate) page: Page,
+    pub(crate) accounts: Vec<Account>,
+    pub(crate) active_user: Option<Uuid>,
+    pub(crate) player_name: String,
+    pub(crate) java_provider: String,
+    pub(crate) new_name: String,
+    pub(crate) new_version: String,
+    pub(crate) new_loader: String,
+    pub(crate) edit_loader: String,
+    pub(crate) version_picker_open: bool,
+    pub(crate) version_search: String,
+    pub(crate) available_versions: Vec<String>,
+    pub(crate) versions_loaded: bool,
+    pub(crate) loader_picker_open: bool,
+    pub(crate) loader_search: String,
+    pub(crate) loader_kind: String,
+    pub(crate) available_loader_versions: Vec<String>,
+    pub(crate) loader_versions_loaded_key: String,
+    pub(crate) loader_versions_rx: Option<std::sync::mpsc::Receiver<Result<Vec<String>, String>>>,
+    pub(crate) explore_query: String,
+    pub(crate) explore_kind: String,
+    pub(crate) explore_source: String,
+    pub(crate) explore_results: Vec<fogueira_core::sources::SearchHit>,
+    pub(crate) explore_selected: Option<String>,
+    pub(crate) explore_versions: Vec<fogueira_core::sources::ProjectVersion>,
+    pub(crate) search_rx:
+        Option<std::sync::mpsc::Receiver<Result<fogueira_core::sources::SearchResults, String>>>,
+    pub(crate) project_versions_rx: Option<
+        std::sync::mpsc::Receiver<Result<Vec<fogueira_core::sources::ProjectVersion>, String>>,
+    >,
+    pub(crate) content_rx: Option<std::sync::mpsc::Receiver<ContentEvent>>,
+    pub(crate) installed_content: Vec<fogueira_core::content::scan::InstalledContent>,
+    pub(crate) content_scan_rx: Option<
+        std::sync::mpsc::Receiver<
+            Result<Vec<fogueira_core::content::scan::InstalledContent>, String>,
+        >,
+    >,
+    pub(crate) driver_infos: Vec<fogueira_core::drivers::DriverInfo>,
+    pub(crate) translations: std::collections::BTreeMap<String, String>,
+    pub(crate) languages: Vec<String>,
+    pub(crate) selected_language: String,
+    pub(crate) last_console_line: Option<String>,
+    pub(crate) repeat_count: usize,
+    pub(crate) instances: Vec<Instance>,
+    pub(crate) selected: Option<usize>,
+    pub(crate) loaded_instance: Option<Uuid>,
+    pub(crate) edit_name: String,
+    pub(crate) edit_version: String,
+    pub(crate) editing: Option<Uuid>,
+    pub(crate) edit_memory: String,
+    pub(crate) edit_java_major: String,
+    pub(crate) edit_java_path: String,
+    pub(crate) console: Vec<String>,
+    pub(crate) handle: Option<LaunchHandle>,
+    pub(crate) install_rx: Option<std::sync::mpsc::Receiver<InstallEvent>>,
+    pub(crate) versions_rx: Option<std::sync::mpsc::Receiver<VersionsResult>>,
+    pub(crate) logo: image::Handle,
+}
+
+impl Default for App {
+    fn default() -> Self {
+        let paths = Paths::resolve().unwrap_or_else(|_| Paths::with_root("."));
+        let _ = fogueira_core::logging::init(&paths);
+        let _ = fogueira_core::boot::ensure_defaults(&paths);
+        let settings = Settings::load(&paths).unwrap_or_default();
+        let translations = fogueira_core::languages::load_language(&paths, &settings.language);
+        let store = AccountStore::load(&paths).unwrap_or_default();
+        let active_user = store.active;
+        let instances = match active_user {
+            Some(owner) => load_instances(&paths, owner),
+            None => Vec::new(),
+        };
+        let selected = if instances.is_empty() { None } else { Some(0) };
+        let java_provider = settings.java_provider.clone().unwrap_or_default();
+        let driver_infos = fogueira_core::drivers::DriverRegistry::load(&paths, default_client())
+            .map(|registry| registry.infos())
+            .unwrap_or_default();
+        let ready_status = translations
+            .get("status.ready")
+            .cloned()
+            .unwrap_or_else(|| "Ready.".to_string());
+        let (pixels, size) = fire_icon(64);
+        let languages = fogueira_core::languages::available_languages(&paths);
+        let selected_language = fogueira_core::languages::normalize_language(&settings.language);
+        let default_loader_kind = driver_infos
+            .iter()
+            .find(|info| info.capabilities.iter().any(|cap| cap == "loader"))
+            .map(|info| info.id.clone())
+            .unwrap_or_default();
+        let mut app = Self {
+            paths,
+            settings,
+            status: ready_status,
+            page: Page::Home,
+            accounts: store.accounts,
+            active_user,
+            player_name: "Player".to_string(),
+            java_provider,
+            new_name: "Vanilla".to_string(),
+            new_version: String::new(),
+            new_loader: String::new(),
+            edit_loader: String::new(),
+            version_picker_open: false,
+            version_search: String::new(),
+            available_versions: Vec::new(),
+            versions_loaded: false,
+            loader_picker_open: false,
+            loader_search: String::new(),
+            loader_kind: default_loader_kind,
+            available_loader_versions: Vec::new(),
+            loader_versions_loaded_key: String::new(),
+            loader_versions_rx: None,
+            explore_query: String::new(),
+            explore_kind: "mod".to_string(),
+            explore_source: String::new(),
+            explore_results: Vec::new(),
+            explore_selected: None,
+            explore_versions: Vec::new(),
+            search_rx: None,
+            project_versions_rx: None,
+            content_rx: None,
+            installed_content: Vec::new(),
+            content_scan_rx: None,
+            driver_infos,
+            translations,
+            languages,
+            selected_language,
+            last_console_line: None,
+            repeat_count: 0,
+            instances,
+            selected,
+            loaded_instance: None,
+            edit_name: String::new(),
+            edit_version: String::new(),
+            editing: None,
+            edit_memory: String::new(),
+            edit_java_major: String::new(),
+            edit_java_path: String::new(),
+            console: Vec::new(),
+            handle: None,
+            install_rx: None,
+            versions_rx: None,
+            logo: image::Handle::from_rgba(size, size, pixels),
+        };
+        if let Some(first) = app.driver_infos.iter().find(|info| {
+            info.capabilities
+                .iter()
+                .any(|capability| capability == "source")
+        }) {
+            app.explore_source = first.id.clone();
+        }
+        app.sync_edit_fields();
+        app.spawn_game_versions();
+        app.log(app.tr("app.starting"));
+        app.log(app.tr_repl(
+            "app.data_root",
+            &[("path", app.paths.root().display().to_string())],
+        ));
+        match &app.active_account() {
+            Some(account) => app.log(app.tr_repl(
+                "app.user_active",
+                &[("name", account.username.clone()), ("uuid", account.uuid())],
+            )),
+            None => app.log(app.tr("app.no_user")),
+        }
+        app.log(app.tr_repl(
+            "app.instances_loaded",
+            &[("count", app.instances.len().to_string())],
+        ));
+        app.log(app.tr_repl(
+            "app.drivers_loaded",
+            &[("count", app.driver_infos.len().to_string())],
+        ));
+        app
+    }
+}
+
+impl App {
+    fn log(&mut self, line: impl Into<String>) {
+        let line = line.into();
+        if line.starts_with("ERRO") || line.starts_with("ERROR") {
+            fogueira_core::logging::error(line.clone());
+        } else {
+            fogueira_core::logging::info(line.clone());
+        }
+        if self.last_console_line.as_deref() == Some(line.as_str()) {
+            self.repeat_count += 1;
+            if self.repeat_count >= 50 {
+                let note =
+                    self.tr_repl("log.repeated", &[("count", self.repeat_count.to_string())]);
+                self.console.push(note.clone());
+                self.last_console_line = Some(note);
+                self.repeat_count = 0;
+                self.trim_console();
+            }
+            return;
+        }
+        self.last_console_line = Some(line.clone());
+        self.repeat_count = 0;
+        self.console.push(line);
+        self.trim_console();
+    }
+    /// Define a mensagem de status e grava a mesma linha no console/log.
+    fn say(&mut self, message: String) {
+        self.status = message.clone();
+        self.log(message);
+    }
+
+    fn trim_console(&mut self) {
+        if self.console.len() > 500 {
+            let excess = self.console.len() - 500;
+            self.console.drain(..excess);
+        }
+    }
+    pub(crate) fn active_account(&self) -> Option<Account> {
+        let id = self.active_user?;
+        self.accounts
+            .iter()
+            .find(|account| account.id == id)
+            .cloned()
+    }
+    fn refresh_accounts(&mut self) {
+        let store = AccountStore::load(&self.paths).unwrap_or_default();
+        self.accounts = store.accounts;
+        self.active_user = store.active;
+        self.reload_instances();
+    }
+    fn reload_instances(&mut self) {
+        self.instances = match self.active_user {
+            Some(owner) => load_instances(&self.paths, owner),
+            None => Vec::new(),
+        };
+        self.selected = if self.instances.is_empty() {
+            None
+        } else {
+            Some(0)
+        };
+        self.loaded_instance = None;
+        self.sync_edit_fields();
+    }
+    fn selected_instance(&self) -> Option<Instance> {
+        self.selected
+            .and_then(|index| self.instances.get(index))
+            .cloned()
+    }
+    fn sync_edit_fields(&mut self) {
+        let selected_id = self
+            .selected
+            .and_then(|index| self.instances.get(index))
+            .map(|instance| instance.id);
+        if selected_id == self.loaded_instance {
+            return;
+        }
+        self.loaded_instance = selected_id;
+        match self
+            .instances
+            .iter()
+            .find(|instance| Some(instance.id) == selected_id)
+        {
+            Some(instance) => {
+                self.edit_loader = if instance.loader.is_vanilla() {
+                    String::new()
+                } else {
+                    instance.loader.label()
+                };
+                self.edit_name = instance.name.clone();
+                self.edit_version = instance.game_version.clone();
+                self.edit_memory = instance
+                    .memory_max_mb
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                self.edit_java_major = instance
+                    .java_major_override
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                self.edit_java_path = instance.java_path.clone().unwrap_or_default();
+            }
+            None => {
+                self.edit_loader.clear();
+                self.edit_name.clear();
+                self.edit_version.clear();
+                self.edit_memory.clear();
+                self.edit_java_major.clear();
+                self.edit_java_path.clear();
+            }
+        }
+    }
+    pub(crate) fn tr(&self, key: &str) -> String {
+        self.translations
+            .get(key)
+            .cloned()
+            .unwrap_or_else(|| key.to_string())
+    }
+    pub(crate) fn tr_repl(&self, key: &str, pairs: &[(&str, String)]) -> String {
+        let mut text = self.tr(key);
+        for (token, value) in pairs {
+            text = text.replace(&format!("{{{token}}}"), value);
+        }
+        text
+    }
+}
+
+pub(crate) fn subscription(_state: &App) -> Subscription<Message> {
+    iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick)
+}
+
+mod content_jobs;
+mod fetch;
+mod manage;
+mod play;
+mod update;
+mod view;
+
+pub(crate) use update::update;
+pub(crate) use view::view;

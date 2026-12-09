@@ -1,9 +1,9 @@
 //! Sub-linguagem **Fogo** (`.f`): lexer, parser e interpretador tree-walking.
 //!
-//! Cada driver de fonte (`modrinth.f`, `curseforge.f`, ...) é um módulo Fogo que
-//! expõe funções de um contrato fixo (`meta`, `search`, `project`, `versions`,
-//! ...). O Rust apenas carrega o módulo, injeta o transporte HTTP e chama as
-//! funções — nunca conhece endpoints específicos.
+//! Cada driver (`*.f`) é um módulo Fogo que expõe funções de um contrato
+//! fixo por capacidade (`meta`, `search`, `loader_plan`, ...). O Rust apenas
+//! carrega o módulo, injeta o transporte HTTP e chama as funções — nunca
+//! conhece endpoints específicos.
 
 pub mod ast;
 pub mod error;
@@ -31,6 +31,7 @@ impl FogoModule {
     /// Compila e executa o código de inicialização, expondo a biblioteca padrão
     /// com o transporte HTTP informado.
     pub fn from_source(source: &str, http: Rc<dyn HttpClient>) -> Result<Self, FogoError> {
+        let source = source.strip_prefix('\u{feff}').unwrap_or(source);
         let tokens = lexer::tokenize(source)?;
         let stmts = parser::parse(tokens)?;
         let globals = new_env(None);
@@ -94,7 +95,7 @@ mod tests {
     #[test]
     fn aritmetica_e_chamadas() {
         let mut module = module(
-            "local function soma(a, b)\n  return a + b\nend\nfunction dobro(x)\n  return soma(x, x)\nend\n",
+            "function soma(a, b)\n  return a + b\nend\nfunction dobro(x)\n  return soma(x, x)\nend\n",
         );
         let value = module
             .call("dobro", vec![Value::Number(21.0)])
@@ -106,9 +107,28 @@ mod tests {
     }
 
     #[test]
+    fn if_elif_else() {
+        let mut module = module(
+            "function sinal(x)\n  if x < 0 then\n    return \"neg\"\n  elseif x == 0 then\n    return \"zero\"\n  else\n    return \"pos\"\n  end\nend\n",
+        );
+        for (input, expected) in [(-1.0, "neg"), (0.0, "zero"), (7.0, "pos")] {
+            let value = module
+                .call("sinal", vec![Value::Number(input)])
+                .expect("chama sinal");
+            match value {
+                Value::Str(text) => assert_eq!(text.as_ref(), expected, "sinal({input})"),
+                other => panic!(
+                    "sinal({input}): esperado string, veio {}",
+                    other.type_name()
+                ),
+            }
+        }
+    }
+
+    #[test]
     fn for_em_lista_e_mapa() {
         let mut module = module(
-            "function total(items)\n  local sum = 0\n  for _, n in items do\n    sum = sum + n\n  end\n  return sum\nend\nfunction pares(m)\n  local out = []\n  for k, v in m do\n    push(out, k .. \"=\" .. tostring(v))\n  end\n  return out\nend\n",
+            "function total(items)\n  sum = 0\n  for _, n in items do\n    sum = sum + n\n  end\n  return sum\nend\nfunction pares(m)\n  out = []\n  for k, v in m do\n    push(out, k .. \"=\" .. tostring(v))\n  end\n  return out\nend\n",
         );
         let list = Value::list(vec![
             Value::Number(1.0),

@@ -1,9 +1,9 @@
 // Driver de fonte: Modrinth (Fogo).
 // Contrato: docs/FOGO.md §6. Base da API: https://docs.modrinth.com/api
 
-local BASE = "https://api.modrinth.com/v2"
+BASE = "https://api.modrinth.com/v2"
 
-local function headers()
+function headers()
   return {
     "User-Agent" = "fogueira (Fogueira launcher)",
     Accept = "application/json",
@@ -20,7 +20,7 @@ function meta()
   }
 end
 
-local function map_file(f)
+function map_file(f)
   return {
     url = f.url,
     filename = f.filename,
@@ -31,8 +31,8 @@ local function map_file(f)
   }
 end
 
-local function map_deps(deps)
-  local out = []
+function map_deps(deps)
+  out = []
   if deps == nil then
     return out
   end
@@ -46,8 +46,8 @@ local function map_deps(deps)
   return out
 end
 
-local function map_version(v)
-  local files = []
+function map_version(v)
+  files = []
   for _, f in v.files do
     push(files, map_file(f))
   end
@@ -63,7 +63,7 @@ local function map_version(v)
 end
 
 function search(ctx)
-  local facets = []
+  facets = []
   if ctx.kind != nil then
     push(facets, ["project_type:" .. ctx.kind])
   end
@@ -74,7 +74,7 @@ function search(ctx)
     push(facets, ["categories:" .. ctx.loader])
   end
 
-  local res = http.request({
+  res = http.request({
     method = "GET",
     url = BASE .. "/search",
     headers = headers(),
@@ -90,8 +90,8 @@ function search(ctx)
     error("modrinth search: HTTP " .. tostring(res.status))
   end
 
-  local data = json.parse(res.body)
-  local items = []
+  data = json.parse(res.body)
+  items = []
   for _, h in data.hits do
     push(items, {
       id = h.project_id,
@@ -108,7 +108,7 @@ function search(ctx)
 end
 
 function project(ctx)
-  local res = http.request({
+  res = http.request({
     method = "GET",
     url = BASE .. "/project/" .. ctx.project_id,
     headers = headers(),
@@ -116,7 +116,7 @@ function project(ctx)
   if res.status != 200 then
     error("modrinth project: HTTP " .. tostring(res.status))
   end
-  local p = json.parse(res.body)
+  p = json.parse(res.body)
   return {
     id = p.id,
     slug = p.slug,
@@ -128,7 +128,7 @@ function project(ctx)
 end
 
 function versions(ctx)
-  local query = {}
+  query = {}
   if ctx.game_version != nil then
     query["game_versions"] = json.encode([ctx.game_version])
   end
@@ -136,7 +136,7 @@ function versions(ctx)
     query["loaders"] = json.encode([ctx.loader])
   end
 
-  local res = http.request({
+  res = http.request({
     method = "GET",
     url = BASE .. "/project/" .. ctx.project_id .. "/version",
     headers = headers(),
@@ -146,8 +146,8 @@ function versions(ctx)
     error("modrinth versions: HTTP " .. tostring(res.status))
   end
 
-  local data = json.parse(res.body)
-  local out = []
+  data = json.parse(res.body)
+  out = []
   for _, v in data do
     push(out, map_version(v))
   end
@@ -155,7 +155,7 @@ function versions(ctx)
 end
 
 function hash_lookup(ctx)
-  local res = http.request({
+  res = http.request({
     method = "GET",
     url = BASE .. "/version_file/" .. ctx.sha1,
     headers = headers(),

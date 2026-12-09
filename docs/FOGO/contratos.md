@@ -1,0 +1,211 @@
+## 6. Contratos de API dos drivers (por capacidade)
+
+`meta()` é obrigatória. Ela declara **quais capacidades** o driver implementa; o
+host instala um adaptador Rust para cada uma e valida os retornos.
+
+**Regra de ouro:** o driver **descreve**, o Rust **executa**. O `.f` só faz
+HTTP/JSON e devolve dados ou um **plano**; nunca escreve em disco, extrai arquivos
+nem roda processos.
+
+| Capacidade | Funções |
+|------------|---------|
+| `source`   | `search`, `project`, `versions` (obrig.); `hash_lookup`, `download` (opc.) |
+| `loader`   | `loader_versions`, `loader_plan`; `content_paths`, `loader_dep_id` (opc.) |
+| `runtime`  | `runtime_versions` |
+| `game`     | `game_versions`, `game_plan`; `pack_format_max` (opc.) |
+
+### 6.1 `meta()` (obrigatória)
+
+```lua
+return {
+  api = 1,                        -- versão do contrato
+  id = "modrinth",                -- único, minúsculo
+  name = "Modrinth",              -- exibição
+  capabilities = ["source"],      -- source | loader | runtime | game
+  kinds = ["mod", "resourcepack", "shader", "modpack", "datapack"], -- só source
+}
+```
+
+- `capabilities`: categorias implementadas. Por compatibilidade, os nomes
+  granulares de source (`search`, `project`, `versions`, `hash_lookup`,
+  `download`) também são aceitos e **implicam** `source`.
+- `kinds`: só para `source`; subconjunto de `mod`, `resourcepack`, `shader`,
+  `modpack`, `datapack`, `world`.
+- Um driver pode ter mais de uma capacidade (ex.: uma fonte que também instala
+  um loader).
+
+### 6.2 Capacidade `source` (conteúdo)
+
+Funções que recebem `ctx` (mapa) e devolvem formatos normalizados.
+
+#### 6.2.1 `search(ctx)`
+
+`ctx`:
+- `query: string`
+- `kind?: string` (um dos `kinds`)
+- `game_version?: string` (ex.: `"1.20.1"`)
+- `loader?: string` (`"fabric"`, `"forge"`, `"quilt"`, `"neoforge"`, ...)
+- `sort?: string` (`"relevance"`, `"downloads"`, `"newest"`, ...)
+- `limit: number`, `offset: number`
+
+Retorno:
+```lua
+{
+  total = 123,
+  items = [
+    { id = "...", slug = "?", name = "...", description = "?",
+      icon = "?", downloads = 0, author = "?", kind = "mod" },
+  ],
+}
+```
+Campos com `?` são opcionais.
+
+#### 6.2.2 `project(ctx)`
+
+`ctx`: `project_id: string`.
+Retorno: `{ id, slug?, name, description?, icon?, downloads? }`.
+
+#### 6.2.3 `versions(ctx)`
+
+`ctx`: `project_id: string`, `game_version?: string`, `loader?: string`.
+Retorno: lista de **version**:
+```lua
+{
+  version_id = "...",
+  name = "?",
+  game_versions = ["1.20.1"],
+  loaders = ["fabric"],
+  release_type = "release",         -- "release" | "beta" | "alpha"
+  dependencies = [ { project_id = "?", version_id = "?", kind = "required" } ],
+  files = [
+    { url = "https://...", filename = "mod.jar",
+      sha1 = "?", sha512 = "?", size = 123, primary = true },
+  ],
+}
+```
+
+#### 6.2.4 `hash_lookup(ctx)` (opcional)
+
+`ctx`: `sha1: string`.
+Retorno: um **version** (como acima) ou `nil` se não encontrado. Usado para
+identificar mods adicionados manualmente.
+
+#### 6.2.5 `download(ctx)` (opcional)
+
+`ctx`: `file: file`, `project_id?: string`.
+Retorno: `{ url = "https://...", headers? = { ... } }`. Usado quando a URL final
+não vem pronta em `files` (ex.: CDN que exige resolução).
+
+### 6.3 Capacidade `loader` (instaladores)
+
+Descreve como obter versões do loader e como montar a instalação, **sem executar
+nada**.
+
+```lua
+function loader_versions(ctx) -> [version] end   -- obrigatória
+function loader_plan(ctx) -> plan end             -- obrigatória
+```
+
+`loader_versions(ctx)`:
+- `ctx`: `game_version: string`.
+- Retorno: `[ { version_id = "...", stable = true } ]` (ordem do driver; o host
+  pode ordenar/filtrar).
+
+`loader_plan(ctx)`:
+- `ctx`: `game_version: string`, `loader_version: string`, mais
+  `os`/`arch`/`features` do host (para o driver filtrar `rules`).
+- Retorno (plano declarativo consumido pelo núcleo estável):
+
+```lua
+{
+  inherits_from = "1.20.1",        -- versão base cujo JSON será mesclado
+  main_class = "?",                -- opcional: substitui Main-Class
+  version_json = "?",              -- opcional: JSON de versão pronto (mapa)
+  libraries = [                    -- entram no classpath
+    { name = "grupo:arte:versao", url = "https://...", sha1 = "?", path = "?" },
+  ],
+  files = [                        -- arquivos brutos que o host baixa
+    { url = "https://...", path = "libraries/...", sha1 = "?", size = 0 },
+  ],
+  processors = [                   -- opcional (Forge/NeoForge): o host executa
+    { classpath = ["..."], args = ["..."], inputs = {}, outputs = {} },
+  ],
+  args = { jvm = [], game = [] },  -- argumentos extras
+}
+```
+
+Execução no núcleo (mecânica estável): baixar `files`/`libraries` (verificando
+hashes) → mesclar `version_json`/`inherits_from` sobre o JSON base → aplicar
+`main_class`/`args`/classpath → rodar `processors` com a JVM gerenciada → lançar.
+
+Estratégias (no `.f`):
+- **Fabric/Quilt:** `loader_plan` devolve o `version_json` do endpoint de profile
+  (já contém `inheritsFrom`); `files`/`processors` vazios.
+- **Forge/NeoForge:** `loader_plan` lê `install_profile.json`/`version.json` e
+  devolve `libraries`, `processors` e `data` como dados; o host executa.
+- **Conteúdo:** `content_paths(ctx)` (opcional) devolve
+  `{ mod = "mods", resourcepack = "resourcepacks", shader = "shaderpacks", datapack = "datapacks" }`
+  — os subdiretórios do game dir onde cada tipo deve ser instalado **nesta**
+  instalação. Quem sabe onde colocar cada coisa é o driver do loader da
+  instância; a fonte só sabe buscar/baixar. Sem a função, valem esses padrões.
+- **Compatibilidade:** `loader_dep_id(ctx)` (opcional) devolve o id com que
+  este loader aparece nas dependências dos metadados de mods (ex.: o do
+  Fabric é `fabricloader`). O núcleo usa isso na inicialização compatível
+  para validar a versão do loader — sem conhecer o nome de nenhum loader.
+
+### 6.4 Capacidade `runtime` (JVM)
+
+```lua
+function runtime_versions(ctx) -> [runtime] end  -- obrigatória
+```
+
+- `ctx`: `os: string` (`windows`/`linux`/`macos`), `arch: string`,
+  `major: number`.
+- Retorno:
+  `[ { id, version, os, arch, url, sha256?, size?, archive = "zip"|"tar.gz" } ]`.
+- O host baixa, verifica, extrai e escolhe o `java` resultante. O driver não
+  executa nada.
+
+### 6.5 Capacidade `game` (manifesto e plano de instalação)
+
+O driver sabe **como instalar** a versão: onde fica o manifesto, como achar a
+versão e como montar o plano normalizado. O núcleo só executa a mecânica
+estável (download, hash, extração, classpath, launch).
+
+```lua
+function game_versions(ctx) -> [ { id, type, url, sha1? } ] end  -- obrigatória
+function game_plan(ctx) -> plan end                              -- obrigatória
+```
+
+- `ctx` de `game_plan`: `{ version_id, os, arch, features }` (`os` nos nomes
+  da origem, ex.: `windows`/`osx`/`linux`).
+- `plan` retornado:
+
+```json
+{
+  "version_id": "26.4",
+  "main_class": "net.minecraft.client.main.Main",
+  "java_major": 21,
+  "jvm_args": ["..."],
+  "game_args": ["..."],
+  "client": {"url": "...", "sha1": "...", "size": 123},
+  "libraries": [
+    {"name": "g:a:1", "artifact": {"path": "...", "url": "...", "sha1": "..."},
+     "classifiers": {"natives-windows": {"path": "...", "url": "..."}},
+     "natives": {"windows": "natives-windows"}}
+  ],
+  "asset_index": {"id": "26.4", "url": "...",
+                  "objects_url": "https://.../{prefix}/{hash}"}
+}
+```
+
+- O driver já filtra `rules` (libraries/args inaplicáveis não entram no plano)
+  e achata args (strings e `{rules, value}`). O host substitui placeholders
+  (`${classpath}`, `${auth_player_name}` etc.), baixa/verifica tudo, extrai
+  natives do classifier do SO e lança. A URL de cada objeto de asset é
+  montada do modelo `objects_url` do plano (`{prefix}`/`{hash}`).
+- `pack_format_max(ctx)` (opcional): `ctx.game_version` → maior
+  `pack_format` de resource pack aceito (ou `nil` se desconhecido). Usado só
+  pela inicialização compatível; o núcleo nunca desativa pack por versão
+  desconhecida.
+

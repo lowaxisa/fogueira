@@ -19,7 +19,7 @@ pub struct Settings {
     pub memory_max_mb: u32,
     /// Caminho de Java escolhido manualmente. `None` = JVM gerenciada.
     pub java_override: Option<String>,
-    /// Provedor de JVM preferido para a JVM gerenciada (ex.: `temurin`).
+    /// Provedor de JVM preferido para a JVM gerenciada (id do driver `runtime`).
     pub java_provider: Option<String>,
     /// Idioma da interface (ex.: `pt-BR`, `en-US`).
     pub language: String,
@@ -34,7 +34,7 @@ impl Default for Settings {
             memory_max_mb: 2048,
             java_override: None,
             java_provider: None,
-            language: "pt-BR".to_string(),
+            language: "english".to_string(),
             close_launcher_on_play: false,
         }
     }

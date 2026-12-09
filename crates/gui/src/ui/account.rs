@@ -1,27 +1,28 @@
 use iced::widget::{button, column, row, scrollable, text, text_input};
-use iced::{Element, Length};
+use iced::{Alignment, Element, Length};
 
 use crate::app::{App, Message};
 use crate::ui::section;
 
 pub(crate) fn account_page(state: &App) -> Element<'_, Message> {
-    let mut col = column![section("Conta (usuário)")].spacing(10);
+    let name_ph = state.tr("account.name_ph");
+    let mut col = column![section(state.tr("account.title"))].spacing(10);
     col = col.push(
         row![
-            text("Novo usuário:"),
-            text_input("Nome de jogador", &state.player_name)
+            text(state.tr("account.new_user")),
+            text_input(&name_ph, &state.player_name)
                 .on_input(Message::PlayerNameChanged)
                 .width(Length::Fixed(220.0)),
-            button(text("Criar usuário")).on_press(Message::CreateUser),
+            button(text(state.tr("account.create"))).on_press(Message::CreateUser),
         ]
         .spacing(10)
-        .align_y(iced::Alignment::Center),
+        .align_y(Alignment::Center),
     );
 
-    col = col.push(text("Usuários existentes (clique em um nome para ativar):"));
+    col = col.push(text(state.tr("account.existing")));
     let mut list = column![].spacing(6);
     if state.accounts.is_empty() {
-        list = list.push(text("Nenhum usuário ainda."));
+        list = list.push(text(state.tr("account.none")));
     }
     for account in &state.accounts {
         let active = state.active_user == Some(account.id);
@@ -35,24 +36,23 @@ pub(crate) fn account_page(state: &App) -> Element<'_, Message> {
                 )))
                 .on_press(Message::ActivateUser(account.id))
                 .width(Length::Fixed(420.0)),
-                button(text("Excluir")).on_press(Message::DeleteUser(account.id)),
+                button(text(state.tr("common.delete"))).on_press(Message::DeleteUser(account.id)),
             ]
             .spacing(8)
-            .align_y(iced::Alignment::Center),
+            .align_y(Alignment::Center),
         );
     }
     col = col.push(scrollable(list).height(Length::Fixed(220.0)));
 
     match state.active_account() {
         Some(account) => {
-            col = col.push(text(format!(
-                "Ativo: {} ({})",
-                account.username,
-                account.uuid()
+            col = col.push(text(state.tr_repl(
+                "account.active_line",
+                &[("name", account.username.clone()), ("uuid", account.uuid())],
             )));
         }
         None => {
-            col = col.push(text("Nenhum usuário ativo."));
+            col = col.push(text(state.tr("account.none_active")));
         }
     }
     col.into()

@@ -61,6 +61,65 @@ fn load_cached_plan(path: &std::path::Path) -> Option<GamePlan> {
     serde_json::from_str(&text).ok()
 }
 
+/// Baixa vários arquivos em paralelo (8 workers), verificando SHA-1 e
+/// reportando progresso agregado a cada `step` itens.
+#[allow(clippy::too_many_arguments)]
+fn download_many(
+    http: &dyn HttpClient,
+    items: &[(String, PathBuf, Option<String>)],
+    already_done: usize,
+    total: usize,
+    step: usize,
+    progress_key: &str,
+    dict: &std::collections::BTreeMap<String, String>,
+    progress: &(dyn Fn(String) + Sync),
+) -> Result<()> {
+    let done = AtomicUsize::new(already_done);
+    let next = AtomicUsize::new(0);
+    let first_err: Mutex<Option<String>> = Mutex::new(None);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    if i >= items.len() {
+                        break;
+                    }
+                    let (url, dest, sha1) = &items[i];
+                    if let Err(err) = download_file(http, url, dest, sha1.as_deref())
+                        && let Ok(mut slot) = first_err.lock()
+                        && slot.is_none()
+                    {
+                        *slot = Some(err);
+                        return;
+                    }
+                    let done_now = done.fetch_add(1, Ordering::SeqCst) + 1;
+                    if step > 0 && done_now.is_multiple_of(step) || done_now == total {
+                        progress(crate::languages::tr_repl(
+                            dict,
+                            progress_key,
+                            &[("done", done_now.to_string()), ("total", total.to_string())],
+                        ));
+                    }
+                }
+            });
+        }
+    });
+    if let Ok(slot) = first_err.lock()
+        && let Some(err) = slot.as_ref()
+    {
+        return Err(FogueiraError::msg(err.clone()));
+    }
+    if total > 0 {
+        progress(crate::languages::tr_repl(
+            dict,
+            progress_key,
+            &[("done", total.to_string()), ("total", total.to_string())],
+        ));
+    }
+    Ok(())
+}
+
 fn copy_file_if_different(src: &Path, dest: &Path) -> Result<()> {
     let same = match (std::fs::read(src), std::fs::read(dest)) {
         (Ok(a), Ok(b)) => a == b,
@@ -119,18 +178,33 @@ pub fn ensure_version_installed(
     version_id: &str,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<InstalledVersion> {
+    let dict = crate::languages::current_dictionary(paths);
     let cache_dir = paths.versions().join(version_id);
     std::fs::create_dir_all(&cache_dir).map_err(|e| FogueiraError::io(&cache_dir, e))?;
     let versions_dir = instance.dir(paths).join("versions").join(version_id);
     std::fs::create_dir_all(&versions_dir).map_err(|e| FogueiraError::io(&versions_dir, e))?;
 
     let cache_json = cache_dir.join(format!("{version_id}.json"));
-    let plan = match load_cached_plan(&cache_json) {
+    // Plano em cache antigo (sem o modelo de URL dos objetos) é refeito.
+    let cached = load_cached_plan(&cache_json).filter(|plan| {
+        plan.asset_index
+            .as_ref()
+            .map(|index| index.url.is_none() || index.objects_url.is_some())
+            .unwrap_or(true)
+    });
+    let plan = match cached {
         Some(plan) => plan,
         None => {
-            progress(format!("Preparando instalação de {version_id}…"));
-            let game = FogoGame::mojang(http.clone())?;
-            let plan = game.plan(version_id)?;
+            progress(crate::languages::tr_repl(
+                &dict,
+                "core.install.preparing",
+                &[("version", version_id.to_string())],
+            ));
+            let registry = crate::drivers::DriverRegistry::load(paths, http.clone())?;
+            let driver = registry
+                .first_with_capability("game")
+                .ok_or_else(|| FogueiraError::msg("nenhum driver de jogo disponível"))?;
+            let plan = FogoGame::new(driver).plan(version_id)?;
             let text = serde_json::to_string_pretty(&plan)?;
             std::fs::write(&cache_json, text).map_err(|e| FogueiraError::io(&cache_json, e))?;
             plan
@@ -142,7 +216,7 @@ pub fn ensure_version_installed(
     if let Some(client) = &plan.client {
         let cache_jar = cache_dir.join(format!("{version_id}.jar"));
         if !ensure_sha1_file(&cache_jar, client.sha1.as_deref()) {
-            progress("Baixando client jar (cache)…".to_string());
+            progress(crate::languages::tr(&dict, "core.install.client_cache"));
             download_file(
                 http.as_ref(),
                 &client.url,
@@ -150,12 +224,12 @@ pub fn ensure_version_installed(
                 client.sha1.as_deref(),
             )
             .map_err(FogueiraError::msg)?;
-            progress("Client jar no cache.".to_string());
+            progress(crate::languages::tr(&dict, "core.install.client_cached"));
         }
         enforce_version_cache_limit(paths, version_id);
         let dest = versions_dir.join(format!("{version_id}.jar"));
         if !ensure_sha1_file(&dest, client.sha1.as_deref()) {
-            progress("Copiando versão do cache para a instância…".to_string());
+            progress(crate::languages::tr(&dict, "core.install.copy_to_instance"));
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| FogueiraError::io(parent, e))?;
             }
@@ -186,42 +260,16 @@ pub fn ensure_version_installed(
         .iter()
         .filter(|library| library.artifact.is_some())
         .count();
-    let done_libs = AtomicUsize::new(total_libs - needed_libs.len());
-    let next_lib = AtomicUsize::new(0);
-    let first_lib_err: Mutex<Option<String>> = Mutex::new(None);
-    let http_ref = http.as_ref();
-    std::thread::scope(|scope| {
-        for _ in 0..8 {
-            scope.spawn(|| {
-                loop {
-                    let i = next_lib.fetch_add(1, Ordering::SeqCst);
-                    if i >= needed_libs.len() {
-                        break;
-                    }
-                    let (url, dest, sha1) = &needed_libs[i];
-                    if let Err(err) = download_file(http_ref, url, dest, sha1.as_deref())
-                        && let Ok(mut slot) = first_lib_err.lock()
-                        && slot.is_none()
-                    {
-                        *slot = Some(err);
-                        return;
-                    }
-                    let done_now = done_libs.fetch_add(1, Ordering::SeqCst) + 1;
-                    if done_now.is_multiple_of(10) || done_now == total_libs {
-                        progress(format!("Libraries: {done_now}/{total_libs}"));
-                    }
-                }
-            });
-        }
-    });
-    if let Ok(slot) = first_lib_err.lock()
-        && let Some(err) = slot.as_ref()
-    {
-        return Err(FogueiraError::msg(err.clone()));
-    }
-    if total_libs > 0 {
-        progress(format!("Libraries: {total_libs}/{total_libs}"));
-    }
+    download_many(
+        http.as_ref(),
+        &needed_libs,
+        total_libs - needed_libs.len(),
+        total_libs,
+        10,
+        "core.progress.libraries",
+        &dict,
+        progress,
+    )?;
 
     if let Some(index) = &plan.asset_index
         && let Some(url) = &index.url
@@ -230,14 +278,20 @@ pub fn ensure_version_installed(
         std::fs::create_dir_all(&indexes_dir).map_err(|e| FogueiraError::io(&indexes_dir, e))?;
         let index_path = indexes_dir.join(format!("{}.json", index.id));
         if !index_path.exists() {
-            progress("Baixando índice de assets…".to_string());
+            progress(crate::languages::tr(&dict, "core.install.assets_index"));
             download_file(http.as_ref(), url, &index_path, None).map_err(FogueiraError::msg)?;
         }
         let text =
             std::fs::read_to_string(&index_path).map_err(|e| FogueiraError::io(&index_path, e))?;
         let parsed: AssetIndexFile = serde_json::from_str(&text)?;
+        let objects_template = index.objects_url.as_deref().ok_or_else(|| {
+            FogueiraError::msg(format!(
+                "plano da versão {} sem modelo de URL dos objetos de assets",
+                plan.version_id
+            ))
+        })?;
         let objects_dir = paths.assets().join("objects");
-        let mut needed_assets: Vec<(String, PathBuf, String)> = Vec::new();
+        let mut needed_assets: Vec<(String, PathBuf, Option<String>)> = Vec::new();
         let mut total_assets = 0usize;
         for obj in parsed.objects.values() {
             if obj.hash.len() < 2 {
@@ -247,48 +301,22 @@ pub fn ensure_version_installed(
             let prefix = &obj.hash[..2];
             let dest = objects_dir.join(prefix).join(&obj.hash);
             if !dest.exists() {
-                let url = format!(
-                    "https://resources.download.minecraft.net/{prefix}/{}",
-                    obj.hash
-                );
-                needed_assets.push((url, dest, obj.hash.clone()));
+                let url = objects_template
+                    .replace("{prefix}", prefix)
+                    .replace("{hash}", &obj.hash);
+                needed_assets.push((url, dest, Some(obj.hash.clone())));
             }
         }
-        let done_assets = AtomicUsize::new(total_assets - needed_assets.len());
-        let next_asset = AtomicUsize::new(0);
-        let first_asset_err: Mutex<Option<String>> = Mutex::new(None);
-        std::thread::scope(|scope| {
-            for _ in 0..8 {
-                scope.spawn(|| {
-                    loop {
-                        let i = next_asset.fetch_add(1, Ordering::SeqCst);
-                        if i >= needed_assets.len() {
-                            break;
-                        }
-                        let (url, dest, hash) = &needed_assets[i];
-                        if let Err(err) = download_file(http_ref, url, dest, Some(hash))
-                            && let Ok(mut slot) = first_asset_err.lock()
-                            && slot.is_none()
-                        {
-                            *slot = Some(err);
-                            return;
-                        }
-                        let done_now = done_assets.fetch_add(1, Ordering::SeqCst) + 1;
-                        if done_now.is_multiple_of(50) || done_now == total_assets {
-                            progress(format!("Assets: {done_now}/{total_assets}"));
-                        }
-                    }
-                });
-            }
-        });
-        if let Ok(slot) = first_asset_err.lock()
-            && let Some(err) = slot.as_ref()
-        {
-            return Err(FogueiraError::msg(err.clone()));
-        }
-        if total_assets > 0 {
-            progress(format!("Assets: {total_assets}/{total_assets}"));
-        }
+        download_many(
+            http.as_ref(),
+            &needed_assets,
+            total_assets - needed_assets.len(),
+            total_assets,
+            50,
+            "core.progress.assets",
+            &dict,
+            progress,
+        )?;
     }
 
     Ok(InstalledVersion {
@@ -314,6 +342,7 @@ pub fn ensure_natives_installed(
     http: &Rc<dyn HttpClient>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<PathBuf> {
+    let dict = crate::languages::current_dictionary(paths);
     let (os, _arch) = platform();
     let natives_dir = instance.game_dir(paths).join("natives");
     std::fs::create_dir_all(&natives_dir).map_err(|e| FogueiraError::io(&natives_dir, e))?;
@@ -343,7 +372,11 @@ pub fn ensure_natives_installed(
             continue;
         }
 
-        progress(format!("Natives: {}…", lib.name));
+        progress(crate::languages::tr_repl(
+            &dict,
+            "core.natives",
+            &[("name", lib.name.clone())],
+        ));
         let req = crate::http::HttpRequest {
             method: "GET".to_string(),
             url: artifact.url.clone(),

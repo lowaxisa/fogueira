@@ -7,20 +7,20 @@ use crate::ui::section;
 pub(crate) fn console_page(state: &App) -> Element<'_, Message> {
     let mut lines = column![].spacing(2);
     if state.console.is_empty() {
-        lines = lines.push(text("(sem saída ainda)"));
+        lines = lines.push(text(state.tr("console.empty")));
     }
     for line in &state.console {
         lines = lines.push(text(line.clone()).size(14));
     }
     let log_path = fogueira_core::logging::current_path()
         .map(|path| path.display().to_string())
-        .unwrap_or_else(|| "(log não iniciado)".to_string());
+        .unwrap_or_else(|| state.tr("console.no_log"));
     column![
-        section("Console"),
-        text(format!("Arquivo de log: {log_path}")),
+        section(state.tr("console.title")),
+        text(state.tr_repl("console.log_file", &[("path", log_path)])),
         row![
-            button(text("Limpar")).on_press(Message::ClearConsole),
-            button(text("Abrir pasta de logs")).on_press(Message::OpenLogs),
+            button(text(state.tr("console.clear"))).on_press(Message::ClearConsole),
+            button(text(state.tr("console.open_logs"))).on_press(Message::OpenLogs),
         ]
         .spacing(8),
         scrollable(lines).height(Length::Fill),

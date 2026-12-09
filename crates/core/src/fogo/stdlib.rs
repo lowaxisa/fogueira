@@ -225,6 +225,38 @@ fn from_json(json: serde_json::Value) -> Value {
     }
 }
 
+fn archive_json_at(client: &Rc<dyn HttpClient>, args: Vec<Value>) -> Result<Value, FogoError> {
+    use std::io::Read as _;
+
+    let url = as_string(arg(&args, 0, "archive.json_at")?, "archive.json_at: url")?;
+    let entry_name = as_string(
+        arg(&args, 1, "archive.json_at")?,
+        "archive.json_at: entrada",
+    )?;
+    let req = HttpRequest {
+        method: "GET".to_string(),
+        url: url.clone(),
+        headers: Vec::new(),
+        body: None,
+    };
+    let bytes = client
+        .download(req)
+        .map_err(|e| err(format!("archive.json_at: download de {url}: {e}")))?;
+    let cursor = std::io::Cursor::new(bytes);
+    let mut archive = zip::ZipArchive::new(cursor)
+        .map_err(|e| err(format!("archive.json_at: zip inválido em {url}: {e}")))?;
+    let mut entry = archive
+        .by_name(&entry_name)
+        .map_err(|e| err(format!("archive.json_at: entrada '{entry_name}': {e}")))?;
+    let mut text = String::new();
+    entry
+        .read_to_string(&mut text)
+        .map_err(|e| err(format!("archive.json_at: ler '{entry_name}': {e}")))?;
+    let json = serde_json::from_str(&text)
+        .map_err(|e| err(format!("archive.json_at: json inválido: {e}")))?;
+    Ok(from_json(json))
+}
+
 fn tostring(value: &Value) -> String {
     match value {
         Value::Nil => "nil".to_string(),
@@ -484,6 +516,7 @@ pub fn install(globals: &Env, http: Rc<dyn HttpClient>) {
     ]);
     env_define(globals, "log", log_ns);
 
+    let archive_client = http.clone();
     let http_ns = {
         let mut map = HashMap::new();
         let client = http.clone();
@@ -499,4 +532,14 @@ pub fn install(globals: &Env, http: Rc<dyn HttpClient>) {
         Value::map(map)
     };
     env_define(globals, "http", http_ns);
+
+    let archive_ns = {
+        let mut map = HashMap::new();
+        map.insert(
+            "json_at".to_string(),
+            native(move |args| archive_json_at(&archive_client, args)),
+        );
+        Value::map(map)
+    };
+    env_define(globals, "archive", archive_ns);
 }

@@ -8,7 +8,6 @@ pub enum Tok {
     Number(f64),
     Str(String),
     Ident(String),
-    Local,
     Function,
     If,
     Then,
@@ -192,7 +191,6 @@ impl Lexer {
             text.push(self.bump().unwrap());
         }
         match text.as_str() {
-            "local" => Tok::Local,
             "function" => Tok::Function,
             "if" => Tok::If,
             "then" => Tok::Then,

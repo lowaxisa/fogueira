@@ -1,18 +1,13 @@
 //! Driver de jogo (capacidade `game`): o driver sabe como instalar; aqui só
 //! executamos o plano normalizado que ele devolve.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
-use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::drivers::Driver;
 use crate::error::{FogueiraError, Result};
-use crate::fogo::FogoModule;
 use crate::fogo::value::Value;
-use crate::http::HttpClient;
-
-pub const MOJANG_DRIVER: &str = include_str!("../../assets/games/mojang.f");
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PlanFile {
@@ -41,6 +36,10 @@ pub struct PlanAssetIndex {
     pub id: String,
     #[serde(default)]
     pub url: Option<String>,
+    /// Modelo de URL dos objetos (`{prefix}` = 2 primeiros hex do hash,
+    /// `{hash}` = hash completo), descrito pelo driver do jogo.
+    #[serde(default)]
+    pub objects_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -94,34 +93,19 @@ pub fn platform() -> (String, String) {
     (os, arch)
 }
 
-pub struct FogoGame {
-    module: RefCell<FogoModule>,
-    id: String,
+pub struct FogoGame<'a> {
+    driver: &'a Driver,
 }
 
-impl FogoGame {
-    pub fn load(id: &str, source: &str, http: Rc<dyn HttpClient>) -> Result<Self> {
-        let mut module = FogoModule::from_source(source, http)
-            .map_err(|e| FogueiraError::msg(format!("game '{id}': {e}")))?;
-        module
-            .call("meta", Vec::new())
-            .map_err(|e| FogueiraError::msg(format!("game '{id}': meta(): {e}")))?;
-        Ok(Self {
-            module: RefCell::new(module),
-            id: id.to_string(),
-        })
-    }
-
-    pub fn mojang(http: Rc<dyn HttpClient>) -> Result<Self> {
-        Self::load("mojang", MOJANG_DRIVER, http)
+impl<'a> FogoGame<'a> {
+    pub fn new(driver: &'a Driver) -> Self {
+        Self { driver }
     }
 
     pub fn versions(&self) -> Result<Vec<GameVersion>> {
         let value = self
-            .module
-            .borrow_mut()
-            .call("game_versions", vec![Value::map(HashMap::new())])
-            .map_err(|e| FogueiraError::msg(format!("game '{}': {e}", self.id)))?;
+            .driver
+            .call("game_versions", Value::map(HashMap::new()))?;
         let Value::List(items) = &value else {
             return Err(FogueiraError::msg("game_versions deve retornar uma lista"));
         };
@@ -144,12 +128,23 @@ impl FogoGame {
         ctx.insert("os".to_string(), Value::str(os));
         ctx.insert("arch".to_string(), Value::str(arch));
         ctx.insert("features".to_string(), Value::map(HashMap::new()));
-        let value = self
-            .module
-            .borrow_mut()
-            .call("game_plan", vec![Value::map(ctx)])
-            .map_err(|e| FogueiraError::msg(format!("game '{}': {e}", self.id)))?;
+        let value = self.driver.call("game_plan", Value::map(ctx))?;
         parse_plan(&value)
+    }
+}
+
+/// Pergunta (opcional) ao driver do jogo o maior `pack_format` de resource
+/// pack suportado por `game_version`. `None` = driver não sabe / sem limite.
+pub fn pack_format_max(driver: &Driver, game_version: &str) -> Option<u32> {
+    let mut ctx = HashMap::new();
+    ctx.insert(
+        "game_version".to_string(),
+        Value::str(game_version.to_string()),
+    );
+    let value = driver.call("pack_format_max", Value::map(ctx)).ok()?;
+    match value {
+        Value::Number(number) if number >= 0.0 => Some(number as u32),
+        _ => None,
     }
 }
 
@@ -248,6 +243,7 @@ fn parse_plan(value: &Value) -> Result<GamePlan> {
             Some(PlanAssetIndex {
                 id: opt_string(&index, "id").unwrap_or_default(),
                 url: opt_string(&index, "url"),
+                objects_url: opt_string(&index, "objects_url"),
             })
         } else {
             None

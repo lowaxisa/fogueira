@@ -10,11 +10,6 @@ pub use runtime::FogoSource;
 
 use crate::error::{FogueiraError, Result};
 
-/// Driver Modrinth embutido.
-pub const MODRINTH_DRIVER: &str = include_str!("../../assets/sources/modrinth.f");
-/// Driver CurseForge (ecossistema Forge) embutido.
-pub const CURSEFORGE_DRIVER: &str = include_str!("../../assets/sources/curseforge.f");
-
 /// Tipo de conteúdo gerenciável.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ContentKind {
@@ -53,17 +48,6 @@ impl ContentKind {
             "datapack" => ContentKind::Datapack,
             _ => return None,
         })
-    }
-
-    /// Subpasta dentro da instância onde o conteúdo é instalado.
-    pub fn asset_dir(self) -> &'static str {
-        match self {
-            ContentKind::Mod => "mods",
-            ContentKind::Modpack => "modpacks",
-            ContentKind::Resourcepack => "resourcepacks",
-            ContentKind::Shader => "shaderpacks",
-            ContentKind::Datapack => "datapacks",
-        }
     }
 }
 

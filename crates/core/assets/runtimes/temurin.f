@@ -7,8 +7,8 @@ function meta()
 end
 
 function runtime_versions(ctx)
-  local major = tostring(ctx.major)
-  local res = http.request({
+  major = tostring(ctx.major)
+  res = http.request({
     method = "GET",
     url = "https://api.adoptium.net/v3/assets/feature_releases/" .. major .. "/ga",
     query = {
@@ -20,13 +20,13 @@ function runtime_versions(ctx)
   })
   if res.status != 200 then error("HTTP " .. tostring(res.status)) end
 
-  local data = json.parse(res.body)
-  local out = []
+  data = json.parse(res.body)
+  out = []
   for _, rel in data do
     for _, bin in rel.binaries do
-      local pkg = bin.package
+      pkg = bin.package
       if pkg != nil and pkg.link != nil then
-        local archive = "tar.gz"
+        archive = "tar.gz"
         if ctx.os == "windows" then archive = "zip" end
         push(out, {
           id = "temurin-" .. tostring(rel.version_data.semver),

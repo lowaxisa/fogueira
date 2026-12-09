@@ -32,8 +32,15 @@ impl HttpClient for MockHttp {
     }
 }
 
-fn source() -> FogoSource {
-    FogoSource::modrinth(Rc::new(MockHttp)).expect("carrega driver modrinth")
+fn source() -> FogoSource<'static> {
+    let root = std::env::temp_dir().join(format!("fogueira-modrinth-test-{}", std::process::id()));
+    let paths = fogueira_core::paths::Paths::with_root(root);
+    fogueira_core::boot::ensure_defaults(&paths).expect("semeia defaults");
+    let registry = Box::leak(Box::new(
+        fogueira_core::drivers::DriverRegistry::load(&paths, Rc::new(MockHttp))
+            .expect("carrega registro"),
+    ));
+    FogoSource::new(registry.by_id("modrinth").expect("driver modrinth"))
 }
 
 #[test]
@@ -100,7 +107,11 @@ fn projeto_e_hash_lookup() {
 #[test]
 #[ignore = "rede real: usa a API do Modrinth via curl"]
 fn live_search_modrinth() {
-    let source = FogoSource::modrinth(default_client()).expect("carrega driver");
+    let paths = fogueira_core::paths::Paths::with_root(".");
+    fogueira_core::boot::ensure_defaults(&paths).expect("semeia defaults");
+    let registry = fogueira_core::drivers::DriverRegistry::load(&paths, default_client())
+        .expect("carrega registro");
+    let source = FogoSource::new(registry.by_id("modrinth").expect("driver modrinth"));
     let results = source
         .search(&SearchQuery {
             text: "sodium".to_string(),

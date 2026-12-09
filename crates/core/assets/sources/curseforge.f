@@ -2,9 +2,9 @@
 // Contrato: docs/FOGO.md §6. API: https://docs.curseforge.com
 // Requer FOGUEIRA_CURSEFORGE_API_KEY (ver docs/FOGO.md §5).
 
-local BASE = "https://api.curseforge.com"
+BASE = "https://api.curseforge.com"
 
-local KIND_ID = {
+KIND_ID = {
   mod = 6,
   modpack = 4471,
   resourcepack = 12,
@@ -12,14 +12,14 @@ local KIND_ID = {
   world = 17,
 }
 
-local LOADER_ID = {
+LOADER_ID = {
   forge = 1,
   fabric = 4,
   quilt = 5,
   neoforge = 6,
 }
 
-local function headers()
+function headers()
   return {
     Accept = "application/json",
     "x-api-key" = env.get("FOGUEIRA_CURSEFORGE_API_KEY") or "",
@@ -37,7 +37,7 @@ function meta()
 end
 
 function search(ctx)
-  local query = {
+  query = {
     gameId = "432",
     searchFilter = ctx.query or "",
     pageSize = tostring(ctx.limit or 20),
@@ -54,7 +54,7 @@ function search(ctx)
     query["modLoaderType"] = tostring(LOADER_ID[ctx.loader])
   end
 
-  local res = http.request({
+  res = http.request({
     method = "GET",
     url = BASE .. "/v1/mods/search",
     headers = headers(),
@@ -64,14 +64,14 @@ function search(ctx)
     error("curseforge search: HTTP " .. tostring(res.status))
   end
 
-  local data = json.parse(res.body)
-  local items = []
+  data = json.parse(res.body)
+  items = []
   for _, m in data.data do
-    local author = nil
+    author = nil
     if m.authors != nil and len(m.authors) > 0 then
       author = m.authors[0].name
     end
-    local icon = nil
+    icon = nil
     if m.logo != nil then
       icon = m.logo.thumbnailUrl
     end
@@ -90,7 +90,7 @@ function search(ctx)
 end
 
 function project(ctx)
-  local res = http.request({
+  res = http.request({
     method = "GET",
     url = BASE .. "/v1/mods/" .. ctx.project_id,
     headers = headers(),
@@ -98,7 +98,7 @@ function project(ctx)
   if res.status != 200 then
     error("curseforge project: HTTP " .. tostring(res.status))
   end
-  local p = json.parse(res.body).data
+  p = json.parse(res.body).data
   return {
     id = tostring(p.id),
     slug = p.slug,
@@ -109,7 +109,7 @@ function project(ctx)
   }
 end
 
-local function sha1_of(file)
+function sha1_of(file)
   if file.hashes == nil then
     return nil
   end
@@ -121,7 +121,7 @@ local function sha1_of(file)
   return nil
 end
 
-local function map_file(f)
+function map_file(f)
   return {
     url = f.downloadUrl,
     filename = f.fileName,
@@ -131,7 +131,7 @@ local function map_file(f)
 end
 
 function versions(ctx)
-  local query = {}
+  query = {}
   if ctx.game_version != nil then
     query["gameVersion"] = ctx.game_version
   end
@@ -139,7 +139,7 @@ function versions(ctx)
     query["modLoaderType"] = tostring(LOADER_ID[ctx.loader])
   end
 
-  local res = http.request({
+  res = http.request({
     method = "GET",
     url = BASE .. "/v1/mods/" .. ctx.project_id .. "/files",
     headers = headers(),
@@ -149,8 +149,8 @@ function versions(ctx)
     error("curseforge versions: HTTP " .. tostring(res.status))
   end
 
-  local data = json.parse(res.body).data
-  local out = []
+  data = json.parse(res.body).data
+  out = []
   for _, f in data do
     push(out, {
       version_id = tostring(f.id),

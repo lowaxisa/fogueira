@@ -57,7 +57,11 @@ pub fn classpath_separator() -> &'static str {
     }
 }
 
-pub fn build_classpath(paths: &Paths, installed: &InstalledVersion) -> Vec<PathBuf> {
+pub fn build_classpath(
+    paths: &Paths,
+    installed: &InstalledVersion,
+    loader: Option<&crate::loaders::LoaderPlan>,
+) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(jar) = &installed.client_jar {
         out.push(jar.clone());
@@ -71,6 +75,11 @@ pub fn build_classpath(paths: &Paths, installed: &InstalledVersion) -> Vec<PathB
             .clone()
             .unwrap_or_else(|| maven_path_from_name(&lib.name));
         out.push(paths.libraries().join(rel));
+    }
+    if let Some(loader) = loader {
+        for library in crate::loaders::plan::all_loader_libraries(loader, paths) {
+            out.push(crate::loaders::plan::library_dest(paths, &library));
+        }
     }
     out
 }
@@ -88,26 +97,37 @@ pub fn build_launch(
     instance: &Instance,
     account: &Account,
     installed: &InstalledVersion,
+    loader: Option<&crate::loaders::LoaderPlan>,
     java: PathBuf,
     memory_mb: u32,
 ) -> LaunchSpec {
     let plan = &installed.plan;
     let game_dir = instance.game_dir(paths);
     let natives_dir = game_dir.join("natives");
-    let classpath = build_classpath(paths, installed);
+    let classpath = build_classpath(paths, installed, loader);
     let classpath_joined = classpath
         .iter()
         .map(|path| path.to_string_lossy().into_owned())
         .collect::<Vec<_>>()
         .join(classpath_separator());
 
-    let main_class = plan
-        .main_class
-        .clone()
-        .unwrap_or_else(|| "net.minecraft.client.main.Main".to_string());
+    let main_class = loader
+        .and_then(|loader| {
+            loader.main_class.clone().or_else(|| {
+                loader
+                    .version_json
+                    .as_ref()
+                    .and_then(crate::loaders::plan::version_json_main_class)
+            })
+        })
+        .or_else(|| plan.main_class.clone())
+        .unwrap_or_default();
 
     let mut args: Vec<String> = Vec::new();
-    for arg in &plan.jvm_args {
+    let loader_jvm: &[String] = loader
+        .map(|loader| loader.jvm_args.as_slice())
+        .unwrap_or(&[]);
+    for arg in plan.jvm_args.iter().chain(loader_jvm.iter()) {
         args.push(substitute(
             arg,
             &[
@@ -134,7 +154,10 @@ pub fn build_launch(
         .as_ref()
         .map(|index| index.id.clone())
         .unwrap_or_else(|| plan.version_id.clone());
-    for arg in &plan.game_args {
+    let loader_game: &[String] = loader
+        .map(|loader| loader.game_args.as_slice())
+        .unwrap_or(&[]);
+    for arg in plan.game_args.iter().chain(loader_game.iter()) {
         args.push(substitute(
             arg,
             &[

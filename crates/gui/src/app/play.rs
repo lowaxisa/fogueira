@@ -1,0 +1,291 @@
+use std::path::PathBuf;
+
+use super::{App, InstallEvent};
+use fogueira_core::http::default_client;
+use fogueira_core::languages::{tr, tr_repl};
+use fogueira_core::minecraft::launch::default_java;
+use fogueira_core::minecraft::{
+    build_launch, ensure_natives_installed, ensure_version_installed, spawn,
+};
+
+impl App {
+    pub(crate) fn play_selected(&mut self, safe: bool) {
+        if self.handle.is_some() {
+            let message = self.tr("msg.game_running");
+            self.say(message);
+            return;
+        }
+        if self.install_rx.is_some() {
+            let message = self.tr("msg.install_in_progress");
+            self.say(message);
+            return;
+        }
+        let Some(instance) = self.selected_instance() else {
+            let message = self.tr("msg.select_instance");
+            self.say(message);
+            return;
+        };
+        let Some(account) = self.ensure_account() else {
+            let message = self.tr("msg.no_user_to_play");
+            self.say(message);
+            return;
+        };
+        let paths = self.paths.clone();
+        let dict = self.translations.clone();
+        let java_override = self.settings.java_override.clone();
+        let java_provider = self.settings.java_provider.clone();
+        let global_memory = self.settings.memory_max_mb;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.install_rx = Some(rx);
+        self.status = self.tr_repl(
+            "app.play.installing_version",
+            &[("version", instance.game_version.clone())],
+        );
+        std::thread::spawn(move || {
+            let progress = |message: String| {
+                let _ = tx.send(InstallEvent::Progress(message));
+            };
+            let fail = |message: String| {
+                let _ = tx.send(InstallEvent::Done(Err(message)));
+            };
+            let http = default_client();
+            progress(tr_repl(
+                &dict,
+                "app.play.installing_version",
+                &[("version", instance.game_version.clone())],
+            ));
+            let installed = match ensure_version_installed(
+                &paths,
+                &instance,
+                &http,
+                &instance.game_version,
+                &progress,
+            ) {
+                Ok(installed) => installed,
+                Err(err) => {
+                    fail(tr_repl(
+                        &dict,
+                        "msg.install_version_failed",
+                        &[("error", err.to_string())],
+                    ));
+                    return;
+                }
+            };
+            progress(tr(&dict, "msg.version_installed"));
+            if let Err(err) =
+                ensure_natives_installed(&paths, &instance, &installed, &http, &progress)
+            {
+                fail(tr_repl(
+                    &dict,
+                    "msg.install_natives_failed",
+                    &[("error", err.to_string())],
+                ));
+                return;
+            }
+            progress(tr(&dict, "msg.natives_installed"));
+            let java = match &instance.java_path {
+                Some(path) => PathBuf::from(path),
+                None => match &java_override {
+                    Some(path) => PathBuf::from(path),
+                    None => {
+                        let major = instance
+                            .java_major_override
+                            .unwrap_or_else(|| installed.plan.java_major.unwrap_or(17));
+                        progress(tr_repl(
+                            &dict,
+                            "msg.java_searching",
+                            &[("major", major.to_string())],
+                        ));
+                        match fogueira_core::java::ensure_java(
+                            &paths,
+                            &http,
+                            major,
+                            java_provider.as_deref(),
+                        ) {
+                            Ok(path) => path,
+                            Err(err) => {
+                                progress(tr_repl(
+                                    &dict,
+                                    "msg.java_fallback",
+                                    &[("error", err.to_string())],
+                                ));
+                                default_java()
+                            }
+                        }
+                    }
+                },
+            };
+            let mut loader_paths = fogueira_core::loaders::ContentPaths::default();
+            let loader_plan = if instance.loader.is_vanilla() {
+                None
+            } else {
+                let registry =
+                    match fogueira_core::drivers::DriverRegistry::load(&paths, http.clone()) {
+                        Ok(registry) => registry,
+                        Err(err) => {
+                            fail(tr_repl(
+                                &dict,
+                                "msg.load_drivers_failed",
+                                &[("error", err.to_string())],
+                            ));
+                            return;
+                        }
+                    };
+                let Some(driver) = registry.by_id(&instance.loader.kind) else {
+                    fail(tr_repl(
+                        &dict,
+                        "msg.loader_driver_missing",
+                        &[("kind", instance.loader.kind.clone())],
+                    ));
+                    return;
+                };
+                let loader = fogueira_core::loaders::FogoLoader::new(driver);
+                loader_paths = loader.content_paths();
+                let loader_version = instance.loader.version.as_deref().unwrap_or_default();
+                progress(tr_repl(
+                    &dict,
+                    "msg.loader_plan_loading",
+                    &[("label", instance.loader.label())],
+                ));
+                match loader.plan(&instance.game_version, loader_version) {
+                    Ok(plan) => {
+                        let client_jar = installed.client_jar.clone().unwrap_or_default();
+                        progress(tr(&dict, "msg.loader_installing"));
+                        match fogueira_core::loaders::plan::ensure_loader_installed(
+                            &paths,
+                            &instance,
+                            &http,
+                            &plan,
+                            &java,
+                            &client_jar,
+                            &progress,
+                        ) {
+                            Ok(()) => Some(plan),
+                            Err(err) => {
+                                fail(tr_repl(
+                                    &dict,
+                                    "msg.loader_install_failed",
+                                    &[("error", err.to_string())],
+                                ));
+                                return;
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        fail(tr_repl(
+                            &dict,
+                            "msg.loader_plan_failed",
+                            &[("error", err.to_string())],
+                        ));
+                        return;
+                    }
+                }
+            };
+            if safe {
+                progress(tr(&dict, "msg.compat_checking"));
+                match fogueira_core::content::scan::scan_installed(&paths, &instance, &loader_paths)
+                    .and_then(|scanned| {
+                        fogueira_core::content::compat::apply_compatible_init(
+                            &paths, &instance, &scanned, &http,
+                        )
+                    }) {
+                    Ok(disabled) => {
+                        for name in disabled {
+                            progress(tr_repl(&dict, "msg.compat_disabled", &[("name", name)]));
+                        }
+                    }
+                    Err(err) => {
+                        progress(tr_repl(
+                            &dict,
+                            "msg.compat_failed",
+                            &[("error", err.to_string())],
+                        ));
+                    }
+                }
+            }
+            let memory = instance.memory_max_mb.unwrap_or(global_memory);
+            let spec = build_launch(
+                &paths,
+                &instance,
+                &account,
+                &installed,
+                loader_plan.as_ref(),
+                java,
+                memory,
+            );
+            let _ = tx.send(InstallEvent::Done(Ok(spec)));
+        });
+    }
+
+    pub(crate) fn pump_console(&mut self) {
+        let mut fresh: Vec<String> = Vec::new();
+        let mut finished: Option<i32> = None;
+        if let Some(handle) = &mut self.handle {
+            fresh = handle.lines();
+            finished = handle.try_wait();
+            if finished.is_some() {
+                fresh.extend(handle.lines());
+            }
+        }
+        for line in fresh {
+            self.log(line);
+        }
+        if let Some(code) = finished {
+            self.handle = None;
+            let message = self.tr_repl("msg.game_exited", &[("code", code.to_string())]);
+            self.say(message);
+        }
+    }
+
+    pub(crate) fn drain_install(&mut self) {
+        let events: Vec<InstallEvent> = match &self.install_rx {
+            Some(rx) => rx.try_iter().collect(),
+            None => return,
+        };
+        let mut done: Option<Result<fogueira_core::minecraft::LaunchSpec, String>> = None;
+        for event in events {
+            match event {
+                InstallEvent::Progress(message) => {
+                    self.status = message.clone();
+                    self.log(message);
+                }
+                InstallEvent::Done(result) => done = Some(result),
+            }
+        }
+        let Some(result) = done else {
+            return;
+        };
+        self.install_rx = None;
+        match result {
+            Ok(spec) => {
+                self.log(self.tr_repl(
+                    "msg.java_path",
+                    &[("path", spec.program.display().to_string())],
+                ));
+                self.log(self.tr_repl(
+                    "msg.launch_command",
+                    &[
+                        ("program", spec.program.display().to_string()),
+                        ("args", spec.args.join(" ")),
+                    ],
+                ));
+                match spawn(&spec) {
+                    Ok(handle) => {
+                        self.handle = Some(handle);
+                        let message = self.tr("msg.playing");
+                        self.say(message);
+                    }
+                    Err(err) => {
+                        let message =
+                            self.tr_repl("msg.game_start_failed", &[("error", err.to_string())]);
+                        self.say(message);
+                    }
+                }
+            }
+            Err(message) => {
+                self.status = message.clone();
+                self.log(message);
+            }
+        }
+    }
+}
