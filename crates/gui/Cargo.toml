@@ -1,0 +1,16 @@
+[package]
+name = "fogueira"
+description = "Launcher de Minecraft para contas offline."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "fogueira"
+path = "src/main.rs"
+
+[dependencies]
+fogueira-core = { path = "../core" }
+iced.workspace = true
+uuid.workspace = true

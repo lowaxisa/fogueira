@@ -1,0 +1,143 @@
+//! Resolução dos diretórios de dados do Fogueira.
+//!
+//! Tudo que o launcher baixa ou persiste fica sob um único diretório raiz
+//! (por padrão o diretório de dados do usuário fornecido por [`directories`]).
+//! É possível sobrescrever a raiz com a variável de ambiente `FOGUEIRA_HOME`,
+//! o que é útil para testes e para portabilidade.
+
+use std::path::{Path, PathBuf};
+
+use directories::ProjectDirs;
+use uuid::Uuid;
+
+use crate::error::{FogueiraError, Result};
+
+/// Layout de diretórios usado por todo o launcher.
+///
+/// A estrutura é compartilhada entre instâncias para evitar baixar assets,
+/// bibliotecas e JVMs repetidamente:
+///
+/// ```text
+/// <root>/
+///   settings.json        preferências globais
+///   accounts.json        contas offline
+///   users/<owner>/       contas (escopo por usuário)
+///     instances/<id>/    instância do usuário (game dir isolado + instance.json)
+///   cache/               downloads temporários / metadados HTTP
+///   java/<major>/        JVMs baixadas por versão principal
+///   libraries/           bibliotecas Java deduplicadas (layout Maven)
+///   assets/              objetos e índices de assets
+///   versions/            client jars e JSONs de versão
+///   logs/                logs do launcher
+/// ```
+#[derive(Debug, Clone)]
+pub struct Paths {
+    root: PathBuf,
+}
+
+impl Paths {
+    /// Resolve o diretório raiz padrão, respeitando `FOGUEIRA_HOME`.
+    ///
+    /// Se o executável estiver dentro de uma pasta chamada `fogueira`
+    /// (modo portátil, exe único), a raiz é essa pasta.
+    pub fn resolve() -> Result<Self> {
+        if let Some(home) = std::env::var_os("FOGUEIRA_HOME") {
+            return Ok(Self {
+                root: PathBuf::from(home),
+            });
+        }
+
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(dir) = exe.parent()
+            && dir
+                .file_name()
+                .map(|name| name.eq_ignore_ascii_case("fogueira"))
+                .unwrap_or(false)
+        {
+            return Ok(Self {
+                root: dir.to_path_buf(),
+            });
+        }
+
+        let dirs =
+            ProjectDirs::from("com", "fogueira", "Fogueira").ok_or(FogueiraError::HomeNotFound)?;
+        Ok(Self {
+            root: dirs.data_dir().to_path_buf(),
+        })
+    }
+
+    /// Cria um layout a partir de uma raiz explícita (testes/tools).
+    pub fn with_root(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    /// Raiz do layout.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Garante que a raiz exista em disco.
+    pub fn ensure_root(&self) -> Result<()> {
+        std::fs::create_dir_all(&self.root).map_err(|e| FogueiraError::io(&self.root, e))
+    }
+
+    /// Diretório das instâncias (legado/global, mantido para compatibilidade).
+    pub fn instances(&self) -> PathBuf {
+        self.root.join("instances")
+    }
+
+    /// Diretório dos usuários (escopo por conta).
+    pub fn users(&self) -> PathBuf {
+        self.root.join("users")
+    }
+
+    /// Diretório de um usuário específico.
+    pub fn user_dir(&self, user: Uuid) -> PathBuf {
+        self.users().join(user.to_string())
+    }
+
+    /// Diretório de instâncias de um usuário.
+    pub fn user_instances(&self, user: Uuid) -> PathBuf {
+        self.user_dir(user).join("instances")
+    }
+
+    /// Diretório de cache (downloads temporários, metadados).
+    pub fn cache(&self) -> PathBuf {
+        self.root.join("cache")
+    }
+
+    /// Diretório das JVMs baixadas.
+    pub fn java(&self) -> PathBuf {
+        self.root.join("java")
+    }
+
+    /// Diretório de bibliotecas Maven deduplicadas.
+    pub fn libraries(&self) -> PathBuf {
+        self.root.join("libraries")
+    }
+
+    /// Diretório de assets.
+    pub fn assets(&self) -> PathBuf {
+        self.root.join("assets")
+    }
+
+    /// Diretório de versões (client jars + JSONs).
+    pub fn versions(&self) -> PathBuf {
+        self.root.join("versions")
+    }
+
+    /// Diretório de logs.
+    pub fn logs(&self) -> PathBuf {
+        self.root.join("logs")
+    }
+
+    /// Arquivo de preferências globais.
+    pub fn settings_file(&self) -> PathBuf {
+        self.root.join("settings.json")
+    }
+
+    /// Arquivo de contas.
+    pub fn accounts_file(&self) -> PathBuf {
+        self.root.join("accounts.json")
+    }
+}

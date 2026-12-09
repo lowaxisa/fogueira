@@ -1,0 +1,134 @@
+//! Testes de integração do runtime gerenciado (sem rede real).
+
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use fogueira_core::http::{HttpClient, HttpRequest, HttpResponse, sha256_hex};
+use fogueira_core::java::{FogoRuntime, RuntimeCandidate, ensure_runtime, flags_for};
+use fogueira_core::paths::Paths;
+
+fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut buf = Vec::new();
+    {
+        let cursor = std::io::Cursor::new(&mut buf);
+        let mut writer = zip::ZipWriter::new(cursor);
+        for (name, content) in entries {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .expect("inicia arquivo no zip");
+            writer.write_all(content).expect("escreve arquivo no zip");
+        }
+        writer.finish().expect("finaliza zip");
+    }
+    buf
+}
+
+struct MockRuntimeHttp {
+    zip_bytes: Vec<u8>,
+    adoptium_json: String,
+    downloads: AtomicUsize,
+}
+
+impl MockRuntimeHttp {
+    fn new() -> Self {
+        let zip_bytes = make_zip(&[
+            ("jdk-21/bin/java.exe", b"fake-java"),
+            ("jdk-21/bin/java", b"fake-java"),
+        ]);
+        let checksum = sha256_hex(&zip_bytes);
+        let adoptium_json = format!(
+            r#"[{{"version_data":{{"semver":"21.0.3+9"}},"binaries":[{{"package":{{"link":"https://example.test/jdk.zip","checksum":"{checksum}","size":1234,"name":"jdk.zip"}}}}]}}]"#
+        );
+        Self {
+            zip_bytes,
+            adoptium_json,
+            downloads: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl HttpClient for MockRuntimeHttp {
+    fn request(&self, req: HttpRequest) -> Result<HttpResponse, String> {
+        if !req.url.contains("adoptium") {
+            return Err(format!("URL inesperada: {}", req.url));
+        }
+        Ok(HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: self.adoptium_json.clone(),
+        })
+    }
+
+    fn download(&self, req: HttpRequest) -> Result<Vec<u8>, String> {
+        if !req.url.contains("jdk.zip") {
+            return Err(format!("URL inesperada: {}", req.url));
+        }
+        self.downloads.fetch_add(1, Ordering::SeqCst);
+        Ok(self.zip_bytes.clone())
+    }
+}
+
+#[test]
+fn flags_de_gc_por_memoria() {
+    let flags = flags_for(17, 2048);
+    assert!(flagscontains(&flags, "-Xms2048M"));
+    assert!(flagscontains(&flags, "-Xmx2048M"));
+    assert!(flagscontains(&flags, "-XX:+UseG1GC"));
+    assert!(flagscontains(&flags, "-XX:G1HeapRegionSize=8M"));
+
+    let old = flags_for(7, 512);
+    assert_eq!(old, vec!["-Xms512M".to_string(), "-Xmx512M".to_string()]);
+}
+
+fn flagscontains(flags: &[String], want: &str) -> bool {
+    flags.iter().any(|flag| flag == want)
+}
+
+#[test]
+fn driver_temurin_parseia_candidatos() {
+    let http: Rc<dyn HttpClient> = Rc::new(MockRuntimeHttp::new());
+    let runtime = FogoRuntime::temurin(http).expect("carrega driver temurin");
+    let candidates = runtime.versions("windows", "x64", 21).expect("versões");
+    assert_eq!(candidates.len(), 1);
+    let candidate = &candidates[0];
+    assert_eq!(candidate.id, "temurin-21.0.3+9");
+    assert_eq!(candidate.version, "21.0.3+9");
+    assert_eq!(candidate.url, "https://example.test/jdk.zip");
+    assert_eq!(candidate.archive, "zip");
+    assert!(candidate.sha256.is_some());
+}
+
+#[test]
+fn ensure_runtime_extra_e_idempotente() {
+    let root = std::env::temp_dir().join(format!("fogueira-java-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let paths = Paths::with_root(root);
+    paths.ensure_root().expect("cria raiz temporária");
+
+    let mock = Rc::new(MockRuntimeHttp::new());
+    let candidate = RuntimeCandidate {
+        id: "temurin-21.0.3+9".to_string(),
+        version: "21.0.3+9".to_string(),
+        os: "windows".to_string(),
+        arch: "x64".to_string(),
+        url: "https://example.test/jdk.zip".to_string(),
+        sha256: Some(sha256_hex(&mock.zip_bytes)),
+        size: Some(mock.zip_bytes.len() as u64),
+        archive: "zip".to_string(),
+    };
+    let http: Rc<dyn HttpClient> = mock.clone();
+    let exe = ensure_runtime(&paths, &http, &candidate, 21).expect("extrai runtime");
+    assert!(exe.is_file(), "executável java existe: {}", exe.display());
+    assert_eq!(exe.file_name().unwrap().to_string_lossy(), "java.exe");
+
+    let again = ensure_runtime(&paths, &http, &candidate, 21).expect("segunda extração");
+    assert_eq!(again, exe);
+    assert_eq!(
+        mock.downloads.load(Ordering::SeqCst),
+        1,
+        "segunda chamada não baixa de novo"
+    );
+
+    let _ = std::fs::remove_dir_all(paths.root());
+}

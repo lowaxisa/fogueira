@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/gui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Fogueira contributors"]
+
+[workspace.dependencies]
+# --- Núcleo ---
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+md-5 = "0.11"
+directories = "6"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "native-tls"] }
+sha1 = "0.11"
+sha2 = "0.11"
+zip = "2"
+flate2 = "1"
+tar = "0.4"
+
+# --- GUI ---
+iced = { version = "0.13", features = ["image", "tokio"] }
+
+# --- A serem ativadas nas próximas fases ---
+# tracing = "0.1"
+# tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# anyhow = "1"
+# tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "sync", "time"] }
+# semver = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,25 @@
+[package]
+name = "fogueira-core"
+description = "Núcleo de domínio do launcher Fogueira (sem GUI)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+md-5.workspace = true
+directories.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+zip.workspace = true
+flate2.workspace = true
+tar.workspace = true
+reqwest = { workspace = true, optional = true }
+
+[features]
+default = []
+reqwest = ["dep:reqwest"]
