@@ -1,5 +1,6 @@
 use super::{App, Message, Page};
 use fogueira_core::instance::{Instance, LoaderRef};
+use fogueira_core::languages::Text;
 use fogueira_core::sources::ContentKind;
 use iced::Task;
 
@@ -9,6 +10,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.page = page;
             state.version_picker_open = false;
             state.loader_picker_open = false;
+            state.language_picker_open = false;
             if page != Page::Instances {
                 state.editing = None;
             }
@@ -33,7 +35,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                 state.new_version = id.clone();
             }
             state.version_picker_open = false;
-            state.log(state.tr_repl("msg.version_chosen", &[("id", id)]));
+            state.log(state.tr_repl(Text::MsgVersionChosen, &[("id", id)]));
         }
         Message::OpenLoaderPicker => {
             let current = if state.editing.is_some() {
@@ -86,7 +88,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                 state.new_loader = picked.clone();
             }
             state.loader_picker_open = false;
-            state.log(state.tr_repl("msg.loader_chosen", &[("loader", picked)]));
+            state.log(state.tr_repl(Text::MsgLoaderChosen, &[("loader", picked)]));
         }
         Message::ExploreQueryChanged(value) => state.explore_query = value,
         Message::ExploreKindChanged(kind) => state.explore_kind = kind,
@@ -130,14 +132,14 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
         Message::DeleteUser(id) => state.delete_user(id),
         Message::CreateInstance => {
             let Some(owner) = state.active_user else {
-                let message = state.tr("msg.create_user_first");
+                let message = state.tr(Text::MsgCreateUserFirst);
                 state.say(message);
                 return Task::none();
             };
             let name = state.new_name.trim().to_string();
             let version = state.new_version.trim().to_string();
             if name.is_empty() || version.is_empty() {
-                let message = state.tr("msg.instance_name_version_required");
+                let message = state.tr(Text::MsgInstanceNameVersionRequired);
                 state.say(message);
             } else {
                 let mut instance = Instance::new(name, version, owner);
@@ -145,7 +147,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                     Some(loader) => instance.loader = loader,
                     None => {
                         let message = state.tr_repl(
-                            "msg.loader_invalid",
+                            Text::MsgLoaderInvalid,
                             &[("loader", state.new_loader.clone())],
                         );
                         state.say(message);
@@ -161,12 +163,12 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                             .position(|item| item.id == instance.id);
                         state.loaded_instance = None;
                         state.sync_edit_fields();
-                        let message = state.tr("msg.instance_created");
+                        let message = state.tr(Text::MsgInstanceCreated);
                         state.say(message);
                     }
                     Err(err) => {
                         let message = state
-                            .tr_repl("msg.create_instance_failed", &[("error", err.to_string())]);
+                            .tr_repl(Text::MsgCreateInstanceFailed, &[("error", err.to_string())]);
                         state.say(message);
                     }
                 }
@@ -192,12 +194,12 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             if let Some(handle) = &mut state.handle {
                 match handle.kill() {
                     Ok(()) => {
-                        let message = state.tr("msg.stopping_game");
+                        let message = state.tr(Text::MsgStoppingGame);
                         state.say(message);
                     }
                     Err(err) => {
                         let message =
-                            state.tr_repl("msg.stop_failed", &[("error", err.to_string())]);
+                            state.tr_repl(Text::MsgStopFailed, &[("error", err.to_string())]);
                         state.say(message);
                     }
                 }
@@ -210,26 +212,37 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             } else {
                 Some(provider)
             };
-            if !state.selected_language.trim().is_empty() {
-                state.settings.language = state.selected_language.clone();
-            }
             match state.settings.save(&state.paths) {
                 Ok(()) => {
-                    state.translations = fogueira_core::languages::load_language(
-                        &state.paths,
-                        &state.settings.language,
-                    );
-                    let message = state.tr("msg.settings_saved");
+                    let message = state.tr(Text::MsgSettingsSaved);
                     state.say(message);
                 }
                 Err(err) => {
-                    let message = state.tr_repl("msg.save_failed", &[("error", err.to_string())]);
+                    let message = state.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
                     state.say(message);
                 }
             }
         }
-        Message::LanguageSelected(language) => {
-            state.selected_language = language;
+        Message::OpenLanguagePicker => {
+            state.language_search.clear();
+            state.language_picker_open = true;
+        }
+        Message::CloseLanguagePicker => state.language_picker_open = false,
+        Message::LanguageSearchChanged(value) => state.language_search = value,
+        Message::PickLanguage(language) => {
+            // Aplicação imediata: persiste o id e troca o idioma na hora.
+            state.settings.language = language.id().to_string();
+            match state.settings.save(&state.paths) {
+                Ok(()) => {
+                    state.language = language;
+                    state.texts = fogueira_core::languages::dictionary(&state.paths, language);
+                    state.language_picker_open = false;
+                }
+                Err(err) => {
+                    let message = state.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
+                    state.say(message);
+                }
+            }
         }
         Message::ClearConsole => state.console.clear(),
         Message::OpenLogs => {
@@ -237,7 +250,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                 .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
                 .unwrap_or_else(|| state.paths.logs());
             let _ = std::process::Command::new("explorer").arg(&dir).spawn();
-            state.log(state.tr_repl("msg.logs_folder", &[("path", dir.display().to_string())]));
+            state.log(state.tr_repl(Text::MsgLogsFolder, &[("path", dir.display().to_string())]));
         }
         Message::Tick => {
             state.pump_console();

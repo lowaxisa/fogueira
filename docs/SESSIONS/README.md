@@ -25,3 +25,4 @@ A documentação do projeto vive em `docs/`:
 - [2026-12-09 — Fase 3.5: drivers Fabric/Forge/Quilt/NeoForge](2026-12-09-phase-3-5-loaders.md)
 - [2026-12-09 — Fase 4: conteúdo, registro de drivers e seletor](2026-12-09-phase-4-content-and-architecture.md)
 - [2026-12-09 — Limpeza e coerência](2026-12-09-cleanup-and-coherence.md)
+- [2026-12-09 — Textos tipados (JSON → enum Text)](2026-12-09-typed-translations.md)

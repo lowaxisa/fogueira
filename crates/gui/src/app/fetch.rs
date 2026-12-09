@@ -1,5 +1,6 @@
 use super::App;
 use fogueira_core::http::default_client;
+use fogueira_core::languages::Text;
 use fogueira_core::sources::{ContentKind, FogoSource, ModSource, SearchQuery};
 
 impl App {
@@ -7,9 +8,9 @@ impl App {
         if self.versions_loaded || self.versions_rx.is_some() {
             return;
         }
-        self.log(self.tr("msg.loading_versions_list"));
+        self.log(self.tr(Text::MsgLoadingVersionsList));
         let paths = self.paths.clone();
-        let dict = self.translations.clone();
+        let texts = self.texts.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         self.versions_rx = Some(rx);
         std::thread::spawn(move || {
@@ -17,9 +18,9 @@ impl App {
             let result = (|| -> Result<(Vec<String>, Option<String>), String> {
                 let registry = fogueira_core::drivers::DriverRegistry::load(&paths, http)
                     .map_err(|err| err.to_string())?;
-                let driver = registry
-                    .first_with_capability("game")
-                    .ok_or_else(|| fogueira_core::languages::tr(&dict, "msg.no_game_driver"))?;
+                let driver = registry.first_with_capability("game").ok_or_else(|| {
+                    fogueira_core::languages::tr(Text::MsgNoGameDriver, &texts).to_string()
+                })?;
                 let versions = fogueira_core::minecraft::FogoGame::new(driver)
                     .versions()
                     .map_err(|err| err.to_string())?;
@@ -55,12 +56,12 @@ impl App {
                     self.new_version = latest;
                 }
                 self.log(self.tr_repl(
-                    "msg.versions_loaded",
+                    Text::MsgVersionsLoaded,
                     &[("count", self.available_versions.len().to_string())],
                 ));
             }
             Err(err) => {
-                self.log(self.tr_repl("msg.load_versions_failed", &[("error", err)]));
+                self.log(self.tr_repl(Text::MsgLoadVersionsFailed, &[("error", err)]));
             }
         }
     }
@@ -77,10 +78,10 @@ impl App {
         };
         self.loader_versions_loaded_key = format!("{kind}@{game_version}");
         let paths = self.paths.clone();
-        let dict = self.translations.clone();
+        let texts = self.texts.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         self.loader_versions_rx = Some(rx);
-        self.log(self.tr("msg.loading_loader_versions"));
+        self.log(self.tr(Text::MsgLoadingLoaderVersions));
         std::thread::spawn(move || {
             let http = default_client();
             let result = (|| -> Result<Vec<String>, String> {
@@ -88,8 +89,8 @@ impl App {
                     .map_err(|err| err.to_string())?;
                 let driver = registry.by_id(&kind).ok_or_else(|| {
                     fogueira_core::languages::tr_repl(
-                        &dict,
-                        "msg.driver_not_found",
+                        Text::MsgDriverNotFound,
+                        &texts,
                         &[("id", kind.clone())],
                     )
                 })?;
@@ -118,20 +119,20 @@ impl App {
             Ok(ids) => {
                 self.available_loader_versions = ids;
                 self.log(self.tr_repl(
-                    "msg.loader_versions_loaded",
+                    Text::MsgLoaderVersionsLoaded,
                     &[("count", self.available_loader_versions.len().to_string())],
                 ));
             }
             Err(err) => {
                 self.loader_versions_loaded_key.clear();
-                self.log(self.tr_repl("msg.load_loader_versions_failed", &[("error", err)]));
+                self.log(self.tr_repl(Text::MsgLoadLoaderVersionsFailed, &[("error", err)]));
             }
         }
     }
 
     pub(crate) fn spawn_search(&mut self) {
         if self.search_rx.is_some() {
-            self.log(self.tr("msg.search_in_progress"));
+            self.log(self.tr(Text::MsgSearchInProgress));
             return;
         }
         let instance = self.selected_instance();
@@ -150,10 +151,10 @@ impl App {
         };
         let source_id = self.explore_source.clone();
         let paths = self.paths.clone();
-        let dict = self.translations.clone();
+        let texts = self.texts.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         self.search_rx = Some(rx);
-        self.log(self.tr_repl("msg.searching", &[("query", query.text.clone())]));
+        self.log(self.tr_repl(Text::MsgSearching, &[("query", query.text.clone())]));
         std::thread::spawn(move || {
             let http = default_client();
             let result = (|| -> Result<fogueira_core::sources::SearchResults, String> {
@@ -161,8 +162,8 @@ impl App {
                     .map_err(|err| err.to_string())?;
                 let driver = registry.by_id(&source_id).ok_or_else(|| {
                     fogueira_core::languages::tr_repl(
-                        &dict,
-                        "msg.source_not_found",
+                        Text::MsgSourceNotFound,
+                        &texts,
                         &[("id", source_id.clone())],
                     )
                 })?;
@@ -189,12 +190,12 @@ impl App {
                 self.explore_selected = None;
                 self.explore_versions.clear();
                 self.log(self.tr_repl(
-                    "msg.search_results",
+                    Text::MsgSearchResults,
                     &[("count", self.explore_results.len().to_string())],
                 ));
             }
             Err(err) => {
-                self.log(self.tr_repl("msg.search_failed", &[("error", err)]));
+                self.log(self.tr_repl(Text::MsgSearchFailed, &[("error", err)]));
             }
         }
     }
@@ -217,7 +218,7 @@ impl App {
         });
         let source_id = self.explore_source.clone();
         let paths = self.paths.clone();
-        let dict = self.translations.clone();
+        let texts = self.texts.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         self.project_versions_rx = Some(rx);
         std::thread::spawn(move || {
@@ -227,8 +228,8 @@ impl App {
                     .map_err(|err| err.to_string())?;
                 let driver = registry.by_id(&source_id).ok_or_else(|| {
                     fogueira_core::languages::tr_repl(
-                        &dict,
-                        "msg.source_not_found",
+                        Text::MsgSourceNotFound,
+                        &texts,
                         &[("id", source_id.clone())],
                     )
                 })?;
@@ -253,12 +254,12 @@ impl App {
             Ok(versions) => {
                 self.explore_versions = versions;
                 self.log(self.tr_repl(
-                    "msg.project_versions_loaded",
+                    Text::MsgProjectVersionsLoaded,
                     &[("count", self.explore_versions.len().to_string())],
                 ));
             }
             Err(err) => {
-                self.log(self.tr_repl("msg.load_versions_failed", &[("error", err)]));
+                self.log(self.tr_repl(Text::MsgLoadVersionsFailed, &[("error", err)]));
             }
         }
     }

@@ -12,6 +12,7 @@ use serde::Deserialize;
 use crate::error::{FogueiraError, Result};
 use crate::http::{HttpClient, download_file, sha1_file, sha1_hex};
 use crate::instance::Instance;
+use crate::languages::Text;
 use crate::paths::Paths;
 
 use super::game::{FogoGame, GamePlan, platform};
@@ -70,8 +71,8 @@ fn download_many(
     already_done: usize,
     total: usize,
     step: usize,
-    progress_key: &str,
-    dict: &std::collections::BTreeMap<String, String>,
+    progress_text: crate::languages::Text,
+    texts: &std::collections::HashMap<crate::languages::Text, String>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<()> {
     let done = AtomicUsize::new(already_done);
@@ -96,8 +97,8 @@ fn download_many(
                     let done_now = done.fetch_add(1, Ordering::SeqCst) + 1;
                     if step > 0 && done_now.is_multiple_of(step) || done_now == total {
                         progress(crate::languages::tr_repl(
-                            dict,
-                            progress_key,
+                            progress_text,
+                            texts,
                             &[("done", done_now.to_string()), ("total", total.to_string())],
                         ));
                     }
@@ -112,8 +113,8 @@ fn download_many(
     }
     if total > 0 {
         progress(crate::languages::tr_repl(
-            dict,
-            progress_key,
+            progress_text,
+            texts,
             &[("done", total.to_string()), ("total", total.to_string())],
         ));
     }
@@ -178,7 +179,7 @@ pub fn ensure_version_installed(
     version_id: &str,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<InstalledVersion> {
-    let dict = crate::languages::current_dictionary(paths);
+    let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
     let cache_dir = paths.versions().join(version_id);
     std::fs::create_dir_all(&cache_dir).map_err(|e| FogueiraError::io(&cache_dir, e))?;
     let versions_dir = instance.dir(paths).join("versions").join(version_id);
@@ -196,8 +197,8 @@ pub fn ensure_version_installed(
         Some(plan) => plan,
         None => {
             progress(crate::languages::tr_repl(
-                &dict,
-                "core.install.preparing",
+                Text::CoreInstallPreparing,
+                &texts,
                 &[("version", version_id.to_string())],
             ));
             let registry = crate::drivers::DriverRegistry::load(paths, http.clone())?;
@@ -216,7 +217,7 @@ pub fn ensure_version_installed(
     if let Some(client) = &plan.client {
         let cache_jar = cache_dir.join(format!("{version_id}.jar"));
         if !ensure_sha1_file(&cache_jar, client.sha1.as_deref()) {
-            progress(crate::languages::tr(&dict, "core.install.client_cache"));
+            progress(crate::languages::tr(Text::CoreInstallClientCache, &texts).to_string());
             download_file(
                 http.as_ref(),
                 &client.url,
@@ -224,12 +225,12 @@ pub fn ensure_version_installed(
                 client.sha1.as_deref(),
             )
             .map_err(FogueiraError::msg)?;
-            progress(crate::languages::tr(&dict, "core.install.client_cached"));
+            progress(crate::languages::tr(Text::CoreInstallClientCached, &texts).to_string());
         }
         enforce_version_cache_limit(paths, version_id);
         let dest = versions_dir.join(format!("{version_id}.jar"));
         if !ensure_sha1_file(&dest, client.sha1.as_deref()) {
-            progress(crate::languages::tr(&dict, "core.install.copy_to_instance"));
+            progress(crate::languages::tr(Text::CoreInstallCopyToInstance, &texts).to_string());
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| FogueiraError::io(parent, e))?;
             }
@@ -266,8 +267,8 @@ pub fn ensure_version_installed(
         total_libs - needed_libs.len(),
         total_libs,
         10,
-        "core.progress.libraries",
-        &dict,
+        crate::languages::Text::CoreProgressLibraries,
+        &texts,
         progress,
     )?;
 
@@ -278,7 +279,7 @@ pub fn ensure_version_installed(
         std::fs::create_dir_all(&indexes_dir).map_err(|e| FogueiraError::io(&indexes_dir, e))?;
         let index_path = indexes_dir.join(format!("{}.json", index.id));
         if !index_path.exists() {
-            progress(crate::languages::tr(&dict, "core.install.assets_index"));
+            progress(crate::languages::tr(Text::CoreInstallAssetsIndex, &texts).to_string());
             download_file(http.as_ref(), url, &index_path, None).map_err(FogueiraError::msg)?;
         }
         let text =
@@ -313,8 +314,8 @@ pub fn ensure_version_installed(
             total_assets - needed_assets.len(),
             total_assets,
             50,
-            "core.progress.assets",
-            &dict,
+            crate::languages::Text::CoreProgressAssets,
+            &texts,
             progress,
         )?;
     }
@@ -342,7 +343,7 @@ pub fn ensure_natives_installed(
     http: &Rc<dyn HttpClient>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<PathBuf> {
-    let dict = crate::languages::current_dictionary(paths);
+    let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
     let (os, _arch) = platform();
     let natives_dir = instance.game_dir(paths).join("natives");
     std::fs::create_dir_all(&natives_dir).map_err(|e| FogueiraError::io(&natives_dir, e))?;
@@ -373,8 +374,8 @@ pub fn ensure_natives_installed(
         }
 
         progress(crate::languages::tr_repl(
-            &dict,
-            "core.natives",
+            Text::CoreNatives,
+            &texts,
             &[("name", lib.name.clone())],
         ));
         let req = crate::http::HttpRequest {

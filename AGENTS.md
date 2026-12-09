@@ -61,9 +61,10 @@ cargo fmt --all
 - **Core sem GUI**, sem `panic!` em caminho de dados; erros `thiserror` +
   `Result` de `error.rs`. Identificadores em inglês; comentários/docs em
   português. Persistência `serde` com `#[serde(default)]`.
-- **i18n:** nenhuma string de UI nem de progresso do núcleo hardcoded —
-  sempre chaves em `crates/core/assets/languages/*.json` (EN + pt-BR).
-  Idioma padrão (sem `settings.json`): inglês.
+- **i18n:** nenhuma string de UI nem de progresso do núcleo hardcoded
+  solta — sempre via variantes de `languages::Text` (enum por local de uso)
+  convertidas em runtime dos `crates/core/assets/languages/*.json` (EN +
+  pt-BR, semeados no boot). Idioma padrão (sem `settings.json`): inglês.
 - **Sem godfiles:** módulo novo ou responsabilidade nova = arquivo novo
   (ver árvores em PLAN §3.2/§3.3).
 

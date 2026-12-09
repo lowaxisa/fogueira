@@ -21,6 +21,7 @@ use uuid::Uuid;
 use crate::error::{FogueiraError, Result};
 use crate::http::{HttpClient, HttpRequest, download_file};
 use crate::instance::{Instance, LoaderRef};
+use crate::languages::Text;
 use crate::loaders::FogoLoader;
 use crate::paths::Paths;
 use crate::sources::{ContentKind, VersionFile};
@@ -39,10 +40,10 @@ pub fn install_content_file(
         .unwrap_or_default();
     let sub = dirs.for_kind(kind);
     let dest = instance.game_dir(paths).join(sub).join(&file.filename);
-    let dict = crate::languages::current_dictionary(paths);
+    let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
     progress(crate::languages::tr_repl(
-        &dict,
-        "core.content.installing",
+        Text::CoreContentInstalling,
+        &texts,
         &[
             ("filename", file.filename.clone()),
             ("dir", sub.to_string()),
@@ -126,8 +127,8 @@ pub fn install_modpack(
     name_hint: &str,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<Instance> {
-    let dict = crate::languages::current_dictionary(paths);
-    progress(crate::languages::tr(&dict, "core.modpack.downloading"));
+    let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
+    progress(crate::languages::tr(Text::CoreModpackDownloading, &texts).to_string());
     let req = HttpRequest {
         method: "GET".to_string(),
         url: mrpack_url.to_string(),
@@ -190,8 +191,8 @@ pub fn install_modpack(
             )));
         };
         progress(crate::languages::tr_repl(
-            &dict,
-            "core.modpack.file",
+            Text::CoreModpackFile,
+            &texts,
             &[
                 ("done", (done + 1).to_string()),
                 ("total", total.to_string()),

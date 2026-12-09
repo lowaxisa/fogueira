@@ -1,3 +1,4 @@
+use fogueira_core::languages::Text;
 use iced::widget::{button, column, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
@@ -5,11 +6,11 @@ use crate::app::{App, Message};
 use crate::ui::section;
 
 pub(crate) fn content_page(state: &App) -> Element<'_, Message> {
-    let mut col = column![section(state.tr("content.title"))].spacing(10);
+    let mut col = column![section(state.tr(Text::ContentTitle))].spacing(10);
     match state.selected.and_then(|index| state.instances.get(index)) {
         Some(instance) => {
             col = col.push(text(state.tr_repl(
-                "instances.row",
+                Text::InstancesRow,
                 &[
                     ("name", instance.name.clone()),
                     ("version", instance.game_version.clone()),
@@ -17,14 +18,14 @@ pub(crate) fn content_page(state: &App) -> Element<'_, Message> {
             )));
         }
         None => {
-            col = col.push(text(state.tr("explore.dest_none")));
+            col = col.push(text(state.tr(Text::ExploreDestNone)));
         }
     }
     col = col.push(
         row![
-            button(text(state.tr("content.refresh"))).on_press(Message::RefreshContent),
+            button(text(state.tr(Text::ContentRefresh))).on_press(Message::RefreshContent),
             text(state.tr_repl(
-                "content.count",
+                Text::ContentCount,
                 &[("count", state.installed_content.len().to_string())],
             )),
         ]
@@ -34,13 +35,13 @@ pub(crate) fn content_page(state: &App) -> Element<'_, Message> {
 
     let mut list = column![].spacing(6);
     if state.installed_content.is_empty() {
-        list = list.push(text(state.tr("content.empty")));
+        list = list.push(text(state.tr(Text::ContentEmpty)));
     }
     for item in &state.installed_content {
         let status = if item.enabled {
-            state.tr("content.status_on")
+            state.tr(Text::ContentStatusOn)
         } else {
-            state.tr("content.status_off")
+            state.tr(Text::ContentStatusOff)
         };
         let version = item
             .metadata
@@ -48,7 +49,7 @@ pub(crate) fn content_page(state: &App) -> Element<'_, Message> {
             .and_then(|metadata| metadata.version.as_deref())
             .unwrap_or("");
         let line = state.tr_repl(
-            "content.line",
+            Text::ContentLine,
             &[
                 ("name", item.display_name.clone()),
                 ("kind", item.kind.as_str().to_string()),
@@ -60,14 +61,14 @@ pub(crate) fn content_page(state: &App) -> Element<'_, Message> {
             row![
                 text(line).width(Length::Fill),
                 button(text(if item.enabled {
-                    state.tr("content.toggle_off")
+                    state.tr(Text::ContentToggleOff)
                 } else {
-                    state.tr("content.toggle_on")
+                    state.tr(Text::ContentToggleOn)
                 }))
                 .on_press(Message::ToggleContent(item.key())),
-                button(text(state.tr("content.update")))
+                button(text(state.tr(Text::ContentUpdate)))
                     .on_press(Message::UpdateContent(item.key())),
-                button(text(state.tr("common.delete")))
+                button(text(state.tr(Text::CommonDelete)))
                     .on_press(Message::DeleteContent(item.key())),
             ]
             .spacing(8)

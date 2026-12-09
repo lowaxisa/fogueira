@@ -4,6 +4,7 @@ pub mod content;
 pub mod explore;
 pub mod home;
 pub mod instances;
+pub mod language_picker;
 pub mod loader_picker;
 pub mod settings;
 pub mod version_picker;

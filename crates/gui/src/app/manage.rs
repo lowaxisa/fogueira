@@ -1,6 +1,7 @@
 use super::App;
 use fogueira_core::accounts::{Account, AccountStore};
 use fogueira_core::instance::LoaderRef;
+use fogueira_core::languages::Text;
 use uuid::Uuid;
 
 impl App {
@@ -10,11 +11,11 @@ impl App {
         match store.save(&self.paths) {
             Ok(()) => {
                 self.refresh_accounts();
-                let message = self.tr("msg.user_activated");
+                let message = self.tr(Text::MsgUserActivated);
                 self.say(message);
             }
             Err(err) => {
-                let message = self.tr_repl("msg.save_failed", &[("error", err.to_string())]);
+                let message = self.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
                 self.say(message);
             }
         }
@@ -30,7 +31,7 @@ impl App {
         let mut store = AccountStore::load(&self.paths).unwrap_or_default();
         store.remove(id);
         if let Err(err) = store.save(&self.paths) {
-            let message = self.tr_repl("msg.delete_user_failed", &[("error", err.to_string())]);
+            let message = self.tr_repl(Text::MsgDeleteUserFailed, &[("error", err.to_string())]);
             self.say(message);
             return;
         }
@@ -39,7 +40,7 @@ impl App {
             let _ = std::fs::remove_dir_all(&dir);
         }
         self.refresh_accounts();
-        let message = self.tr_repl("msg.user_deleted", &[("name", name)]);
+        let message = self.tr_repl(Text::MsgUserDeleted, &[("name", name)]);
         self.say(message);
     }
 
@@ -49,7 +50,7 @@ impl App {
         let account = match Account::offline(name) {
             Ok(account) => account,
             Err(err) => {
-                let message = self.tr_repl("msg.user_invalid", &[("error", err.to_string())]);
+                let message = self.tr_repl(Text::MsgUserInvalid, &[("error", err.to_string())]);
                 self.say(message);
                 return;
             }
@@ -60,7 +61,7 @@ impl App {
             .iter()
             .any(|existing| existing.username.eq_ignore_ascii_case(&account.username))
         {
-            let message = self.tr_repl("msg.user_exists", &[("name", name.to_string())]);
+            let message = self.tr_repl(Text::MsgUserExists, &[("name", name.to_string())]);
             self.say(message);
             return;
         }
@@ -70,11 +71,11 @@ impl App {
         match store.save(&self.paths) {
             Ok(()) => {
                 self.refresh_accounts();
-                let message = self.tr_repl("msg.user_created_active", &[("name", username)]);
+                let message = self.tr_repl(Text::MsgUserCreatedActive, &[("name", username)]);
                 self.say(message);
             }
             Err(err) => {
-                let message = self.tr_repl("msg.save_user_failed", &[("error", err.to_string())]);
+                let message = self.tr_repl(Text::MsgSaveUserFailed, &[("error", err.to_string())]);
                 self.say(message);
             }
         }
@@ -95,14 +96,14 @@ impl App {
                 Ok(None)
             } else {
                 trimmed.parse::<u32>().map(Some).map_err(|_| {
-                    self.tr_repl("msg.invalid_number", &[("value", trimmed.to_string())])
+                    self.tr_repl(Text::MsgInvalidNumber, &[("value", trimmed.to_string())])
                 })
             }
         };
         let edit_name = self.edit_name.trim().to_string();
         let edit_version = self.edit_version.trim().to_string();
         if edit_name.is_empty() || edit_version.is_empty() {
-            let message = self.tr("msg.instance_required");
+            let message = self.tr(Text::MsgInstanceRequired);
             self.say(message);
             return;
         }
@@ -110,7 +111,7 @@ impl App {
             Some(loader) => loader,
             None => {
                 let message = self.tr_repl(
-                    "msg.loader_invalid",
+                    Text::MsgLoaderInvalid,
                     &[("loader", self.edit_loader.clone())],
                 );
                 self.say(message);
@@ -135,7 +136,7 @@ impl App {
             .selected
             .and_then(|index| self.instances.get_mut(index))
         else {
-            let message = self.tr("msg.select_instance");
+            let message = self.tr(Text::MsgSelectInstance);
             self.say(message);
             return;
         };
@@ -153,7 +154,7 @@ impl App {
         let saved_id = instance.id;
         match instance.save(&self.paths) {
             Ok(()) => {
-                let message = self.tr("msg.instance_saved");
+                let message = self.tr(Text::MsgInstanceSaved);
                 self.say(message);
                 self.reload_instances();
                 self.selected = self.instances.iter().position(|item| item.id == saved_id);
@@ -161,7 +162,7 @@ impl App {
                 self.sync_edit_fields();
             }
             Err(err) => {
-                let message = self.tr_repl("msg.save_failed", &[("error", err.to_string())]);
+                let message = self.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
                 self.say(message);
             }
         }
@@ -169,7 +170,7 @@ impl App {
 
     pub(crate) fn delete_instance(&mut self, id: Uuid) {
         let Some(instance) = self.instances.iter().find(|item| item.id == id).cloned() else {
-            let message = self.tr("msg.instance_not_found");
+            let message = self.tr(Text::MsgInstanceNotFound);
             self.say(message);
             return;
         };
@@ -186,13 +187,13 @@ impl App {
                     self.editing = None;
                 }
                 let message =
-                    self.tr_repl("msg.instance_deleted", &[("name", instance.name.clone())]);
+                    self.tr_repl(Text::MsgInstanceDeleted, &[("name", instance.name.clone())]);
                 self.say(message);
                 self.reload_instances();
             }
             Err(err) => {
                 let message =
-                    self.tr_repl("msg.delete_instance_failed", &[("error", err.to_string())]);
+                    self.tr_repl(Text::MsgDeleteInstanceFailed, &[("error", err.to_string())]);
                 self.say(message);
             }
         }

@@ -1,3 +1,5 @@
+#![windows_subsystem = "windows"]
+
 //! Aplicação gráfica do Fogueira (Iced).
 //!
 //! Toda a lógica fica em `fogueira-core`; este binário é apenas a casca de UI.

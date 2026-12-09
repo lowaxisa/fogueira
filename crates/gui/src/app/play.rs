@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use super::{App, InstallEvent};
 use fogueira_core::http::default_client;
-use fogueira_core::languages::{tr, tr_repl};
+use fogueira_core::languages::{Text, tr, tr_repl};
 use fogueira_core::minecraft::launch::default_java;
 use fogueira_core::minecraft::{
     build_launch, ensure_natives_installed, ensure_version_installed, spawn,
@@ -11,34 +11,34 @@ use fogueira_core::minecraft::{
 impl App {
     pub(crate) fn play_selected(&mut self, safe: bool) {
         if self.handle.is_some() {
-            let message = self.tr("msg.game_running");
+            let message = self.tr(Text::MsgGameRunning);
             self.say(message);
             return;
         }
         if self.install_rx.is_some() {
-            let message = self.tr("msg.install_in_progress");
+            let message = self.tr(Text::MsgInstallInProgress);
             self.say(message);
             return;
         }
         let Some(instance) = self.selected_instance() else {
-            let message = self.tr("msg.select_instance");
+            let message = self.tr(Text::MsgSelectInstance);
             self.say(message);
             return;
         };
         let Some(account) = self.ensure_account() else {
-            let message = self.tr("msg.no_user_to_play");
+            let message = self.tr(Text::MsgNoUserToPlay);
             self.say(message);
             return;
         };
         let paths = self.paths.clone();
-        let dict = self.translations.clone();
+        let texts = self.texts.clone();
         let java_override = self.settings.java_override.clone();
         let java_provider = self.settings.java_provider.clone();
         let global_memory = self.settings.memory_max_mb;
         let (tx, rx) = std::sync::mpsc::channel();
         self.install_rx = Some(rx);
         self.status = self.tr_repl(
-            "app.play.installing_version",
+            Text::AppPlayInstallingVersion,
             &[("version", instance.game_version.clone())],
         );
         std::thread::spawn(move || {
@@ -50,8 +50,8 @@ impl App {
             };
             let http = default_client();
             progress(tr_repl(
-                &dict,
-                "app.play.installing_version",
+                Text::AppPlayInstallingVersion,
+                &texts,
                 &[("version", instance.game_version.clone())],
             ));
             let installed = match ensure_version_installed(
@@ -64,25 +64,25 @@ impl App {
                 Ok(installed) => installed,
                 Err(err) => {
                     fail(tr_repl(
-                        &dict,
-                        "msg.install_version_failed",
+                        Text::MsgInstallVersionFailed,
+                        &texts,
                         &[("error", err.to_string())],
                     ));
                     return;
                 }
             };
-            progress(tr(&dict, "msg.version_installed"));
+            progress(tr(Text::MsgVersionInstalled, &texts).to_string());
             if let Err(err) =
                 ensure_natives_installed(&paths, &instance, &installed, &http, &progress)
             {
                 fail(tr_repl(
-                    &dict,
-                    "msg.install_natives_failed",
+                    Text::MsgInstallNativesFailed,
+                    &texts,
                     &[("error", err.to_string())],
                 ));
                 return;
             }
-            progress(tr(&dict, "msg.natives_installed"));
+            progress(tr(Text::MsgNativesInstalled, &texts).to_string());
             let java = match &instance.java_path {
                 Some(path) => PathBuf::from(path),
                 None => match &java_override {
@@ -92,8 +92,8 @@ impl App {
                             .java_major_override
                             .unwrap_or_else(|| installed.plan.java_major.unwrap_or(17));
                         progress(tr_repl(
-                            &dict,
-                            "msg.java_searching",
+                            Text::MsgJavaSearching,
+                            &texts,
                             &[("major", major.to_string())],
                         ));
                         match fogueira_core::java::ensure_java(
@@ -105,8 +105,8 @@ impl App {
                             Ok(path) => path,
                             Err(err) => {
                                 progress(tr_repl(
-                                    &dict,
-                                    "msg.java_fallback",
+                                    Text::MsgJavaFallback,
+                                    &texts,
                                     &[("error", err.to_string())],
                                 ));
                                 default_java()
@@ -124,8 +124,8 @@ impl App {
                         Ok(registry) => registry,
                         Err(err) => {
                             fail(tr_repl(
-                                &dict,
-                                "msg.load_drivers_failed",
+                                Text::MsgLoadDriversFailed,
+                                &texts,
                                 &[("error", err.to_string())],
                             ));
                             return;
@@ -133,8 +133,8 @@ impl App {
                     };
                 let Some(driver) = registry.by_id(&instance.loader.kind) else {
                     fail(tr_repl(
-                        &dict,
-                        "msg.loader_driver_missing",
+                        Text::MsgLoaderDriverMissing,
+                        &texts,
                         &[("kind", instance.loader.kind.clone())],
                     ));
                     return;
@@ -143,14 +143,14 @@ impl App {
                 loader_paths = loader.content_paths();
                 let loader_version = instance.loader.version.as_deref().unwrap_or_default();
                 progress(tr_repl(
-                    &dict,
-                    "msg.loader_plan_loading",
+                    Text::MsgLoaderPlanLoading,
+                    &texts,
                     &[("label", instance.loader.label())],
                 ));
                 match loader.plan(&instance.game_version, loader_version) {
                     Ok(plan) => {
                         let client_jar = installed.client_jar.clone().unwrap_or_default();
-                        progress(tr(&dict, "msg.loader_installing"));
+                        progress(tr(Text::MsgLoaderInstalling, &texts).to_string());
                         match fogueira_core::loaders::plan::ensure_loader_installed(
                             &paths,
                             &instance,
@@ -163,8 +163,8 @@ impl App {
                             Ok(()) => Some(plan),
                             Err(err) => {
                                 fail(tr_repl(
-                                    &dict,
-                                    "msg.loader_install_failed",
+                                    Text::MsgLoaderInstallFailed,
+                                    &texts,
                                     &[("error", err.to_string())],
                                 ));
                                 return;
@@ -173,8 +173,8 @@ impl App {
                     }
                     Err(err) => {
                         fail(tr_repl(
-                            &dict,
-                            "msg.loader_plan_failed",
+                            Text::MsgLoaderPlanFailed,
+                            &texts,
                             &[("error", err.to_string())],
                         ));
                         return;
@@ -182,7 +182,7 @@ impl App {
                 }
             };
             if safe {
-                progress(tr(&dict, "msg.compat_checking"));
+                progress(tr(Text::MsgCompatChecking, &texts).to_string());
                 match fogueira_core::content::scan::scan_installed(&paths, &instance, &loader_paths)
                     .and_then(|scanned| {
                         fogueira_core::content::compat::apply_compatible_init(
@@ -191,13 +191,13 @@ impl App {
                     }) {
                     Ok(disabled) => {
                         for name in disabled {
-                            progress(tr_repl(&dict, "msg.compat_disabled", &[("name", name)]));
+                            progress(tr_repl(Text::MsgCompatDisabled, &texts, &[("name", name)]));
                         }
                     }
                     Err(err) => {
                         progress(tr_repl(
-                            &dict,
-                            "msg.compat_failed",
+                            Text::MsgCompatFailed,
+                            &texts,
                             &[("error", err.to_string())],
                         ));
                     }
@@ -232,7 +232,7 @@ impl App {
         }
         if let Some(code) = finished {
             self.handle = None;
-            let message = self.tr_repl("msg.game_exited", &[("code", code.to_string())]);
+            let message = self.tr_repl(Text::MsgGameExited, &[("code", code.to_string())]);
             self.say(message);
         }
     }
@@ -259,11 +259,11 @@ impl App {
         match result {
             Ok(spec) => {
                 self.log(self.tr_repl(
-                    "msg.java_path",
+                    Text::MsgJavaPath,
                     &[("path", spec.program.display().to_string())],
                 ));
                 self.log(self.tr_repl(
-                    "msg.launch_command",
+                    Text::MsgLaunchCommand,
                     &[
                         ("program", spec.program.display().to_string()),
                         ("args", spec.args.join(" ")),
@@ -272,12 +272,12 @@ impl App {
                 match spawn(&spec) {
                     Ok(handle) => {
                         self.handle = Some(handle);
-                        let message = self.tr("msg.playing");
+                        let message = self.tr(Text::MsgPlaying);
                         self.say(message);
                     }
                     Err(err) => {
                         let message =
-                            self.tr_repl("msg.game_start_failed", &[("error", err.to_string())]);
+                            self.tr_repl(Text::MsgGameStartFailed, &[("error", err.to_string())]);
                         self.say(message);
                     }
                 }

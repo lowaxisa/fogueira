@@ -192,7 +192,9 @@ pub fn ensure_natives_dir(spec: &LaunchSpec) -> Result<PathBuf> {
 
 pub fn spawn(spec: &LaunchSpec) -> Result<LaunchHandle> {
     ensure_natives_dir(spec)?;
-    let mut child = Command::new(&spec.program)
+    let mut cmd = Command::new(&spec.program);
+    crate::util::hide_console_window(&mut cmd);
+    let mut child = cmd
         .args(&spec.args)
         .current_dir(&spec.working_dir)
         .stdout(Stdio::piped())

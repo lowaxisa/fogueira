@@ -1,4 +1,5 @@
 use super::{App, Message, Page};
+use fogueira_core::languages::Text;
 use iced::Element;
 use iced::Length;
 use iced::widget::{
@@ -10,7 +11,7 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
         row![
             image(state.logo.clone()).width(40).height(40),
             text("Fogueira").size(28),
-            text(state.tr("app.tagline")).size(16),
+            text(state.tr(Text::AppTagline)).size(16),
             Space::with_width(Length::Fill),
             button(text("X").size(18)).on_press(Message::Quit),
         ]
@@ -22,9 +23,9 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     let mut nav = column![].spacing(8).padding(12).width(Length::Fixed(200.0));
     for page in Page::ALL {
         let label = if state.page == page {
-            format!("▶ {}", state.tr(page.key()))
+            format!("▶ {}", state.tr(page.text()))
         } else {
-            state.tr(page.key())
+            state.tr(page.text())
         };
         nav = nav.push(
             button(text(label).size(17))
@@ -34,7 +35,9 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     }
     let nav = column![nav, Space::with_height(Length::Fill)];
 
-    let content: Element<'_, Message> = if state.version_picker_open {
+    let content: Element<'_, Message> = if state.language_picker_open {
+        crate::ui::language_picker::language_picker_page(state)
+    } else if state.version_picker_open {
         crate::ui::version_picker::version_picker_page(state)
     } else if state.loader_picker_open {
         crate::ui::loader_picker::loader_picker_page(state)
@@ -65,7 +68,7 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
             text(state.status.clone()),
             Space::with_width(Length::Fill),
             text(state.tr_repl(
-                "status.data",
+                Text::StatusData,
                 &[("path", state.paths.root().display().to_string())],
             )),
         ]

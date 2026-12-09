@@ -97,6 +97,7 @@ impl CurlClient {
             .any(|(k, _)| k.eq_ignore_ascii_case("user-agent"));
 
         let mut cmd = Command::new("curl");
+        crate::util::hide_console_window(&mut cmd);
         cmd.arg("-sS").arg("-L");
         if download {
             // Arquivos grandes: sem teto curto, mas aborta se travar/lento.

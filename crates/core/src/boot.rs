@@ -1,6 +1,6 @@
 //! Boot: semeia os **defaults desta versão do executável** na pasta de dados
-//! — drivers `.f`, idiomas (JSONs de língua) e as configurações padrão
-//! (`settings.json`) — só onde ainda não existirem.
+//! — drivers `.f`, idiomas (`languages/*.json`, base dos textos) e as
+//! configurações padrão (`settings.json`) — só onde ainda não existirem.
 //!
 //! Regra única: tudo que é padrão/embutido é semeado no boot e passa a viver
 //! em disco. Nada disso vem embutido no runtime além dos conteúdos usados

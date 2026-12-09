@@ -8,6 +8,7 @@ use std::rc::Rc;
 use crate::error::{FogueiraError, Result};
 use crate::http::{HttpClient, download_file};
 use crate::instance::Instance;
+use crate::languages::Text;
 use crate::minecraft::install::maven_path_from_name;
 use crate::minecraft::launch::classpath_separator;
 use crate::paths::Paths;
@@ -149,7 +150,7 @@ pub fn ensure_loader_installed(
     client_jar: &Path,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<()> {
-    let dict = crate::languages::current_dictionary(paths);
+    let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
     for library in all_loader_libraries(plan, paths) {
         let dest = library_dest(paths, &library);
         let ok = dest.exists()
@@ -161,8 +162,8 @@ pub fn ensure_loader_installed(
             };
         if !ok {
             progress(crate::languages::tr_repl(
-                &dict,
-                "core.loader.download_library",
+                Text::CoreLoaderDownloadLibrary,
+                &texts,
                 &[("name", library.name.clone())],
             ));
             download_file(http.as_ref(), &library.url, &dest, library.sha1.as_deref())
@@ -181,8 +182,8 @@ pub fn ensure_loader_installed(
             };
         if !ok {
             progress(crate::languages::tr_repl(
-                &dict,
-                "core.loader.download_file",
+                Text::CoreLoaderDownloadFile,
+                &texts,
                 &[("path", file.path.clone())],
             ));
             download_file(http.as_ref(), &file.url, &dest, file.sha1.as_deref())
@@ -226,8 +227,8 @@ pub fn ensure_loader_installed(
             .map(|arg| substitute_processor_arg(arg, &libraries_dir, client_jar, &plan.data))
             .collect();
         progress(crate::languages::tr_repl(
-            &dict,
-            "core.loader.processor",
+            Text::CoreLoaderProcessor,
+            &texts,
             &[("main", main_class.clone())],
         ));
         let joined = classpath_entries
@@ -235,7 +236,9 @@ pub fn ensure_loader_installed(
             .map(|path| path.to_string_lossy().into_owned())
             .collect::<Vec<_>>()
             .join(classpath_separator());
-        let status = Command::new(java_exe)
+        let mut processor_cmd = Command::new(java_exe);
+        crate::util::hide_console_window(&mut processor_cmd);
+        let status = processor_cmd
             .arg("-cp")
             .arg(&joined)
             .arg(&main_class)

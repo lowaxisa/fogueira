@@ -1,12 +1,12 @@
 use super::{App, ContentEvent};
 use fogueira_core::http::default_client;
-use fogueira_core::languages::{tr, tr_repl};
+use fogueira_core::languages::{Text, tr, tr_repl};
 use fogueira_core::sources::{ContentKind, FogoSource, ModSource};
 
 impl App {
     pub(crate) fn spawn_content_install(&mut self, version_id: &str) {
         if self.content_rx.is_some() {
-            let message = self.tr("msg.download_in_progress");
+            let message = self.tr(Text::MsgDownloadInProgress);
             self.log(message);
             return;
         }
@@ -16,12 +16,12 @@ impl App {
             .find(|version| version.id == version_id)
             .cloned()
         else {
-            let message = self.tr("msg.version_not_found");
+            let message = self.tr(Text::MsgVersionNotFound);
             self.log(message);
             return;
         };
         let Some(instance) = self.selected_instance() else {
-            let message = self.tr("msg.select_instance_instances");
+            let message = self.tr(Text::MsgSelectInstanceInstances);
             self.log(message);
             return;
         };
@@ -37,7 +37,7 @@ impl App {
             .map(|hit| hit.name.clone())
             .unwrap_or_default();
         let paths = self.paths.clone();
-        let dict = self.translations.clone();
+        let texts = self.texts.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         self.content_rx = Some(rx);
         std::thread::spawn(move || {
@@ -51,13 +51,13 @@ impl App {
             let file = match version.primary_file().cloned() {
                 Some(file) => file,
                 None => {
-                    fail(tr(&dict, "msg.version_no_file"));
+                    fail(tr(Text::MsgVersionNoFile, &texts).to_string());
                     return;
                 }
             };
             if kind == ContentKind::Modpack {
                 let Some(owner) = owner else {
-                    fail(tr(&dict, "msg.modpack_no_user"));
+                    fail(tr(Text::MsgModpackNoUser, &texts).to_string());
                     return;
                 };
                 match fogueira_core::content::install_modpack(
@@ -71,8 +71,8 @@ impl App {
                 ) {
                     Ok(installed) => {
                         let _ = tx.send(ContentEvent::Done(Ok(tr_repl(
-                            &dict,
-                            "msg.modpack_installed_instance",
+                            Text::MsgModpackInstalledInstance,
+                            &texts,
                             &[
                                 ("name", installed.name.clone()),
                                 ("version", installed.game_version.clone()),
@@ -80,8 +80,8 @@ impl App {
                         ))));
                     }
                     Err(err) => fail(tr_repl(
-                        &dict,
-                        "msg.install_modpack_failed",
+                        Text::MsgInstallModpackFailed,
+                        &texts,
                         &[("error", err.to_string())],
                     )),
                 }
@@ -92,8 +92,8 @@ impl App {
                 Ok(registry) => registry,
                 Err(err) => {
                     fail(tr_repl(
-                        &dict,
-                        "msg.load_drivers_failed",
+                        Text::MsgLoadDriversFailed,
+                        &texts,
                         &[("error", err.to_string())],
                     ));
                     return;
@@ -131,14 +131,14 @@ impl App {
                         );
                     }
                     let _ = tx.send(ContentEvent::Done(Ok(tr_repl(
-                        &dict,
-                        "msg.content_installed",
+                        Text::MsgContentInstalled,
+                        &texts,
                         &[("path", dest.display().to_string())],
                     ))));
                 }
                 Err(err) => fail(tr_repl(
-                    &dict,
-                    "msg.install_content_failed",
+                    Text::MsgInstallContentFailed,
+                    &texts,
                     &[("error", err.to_string())],
                 )),
             }
@@ -183,7 +183,7 @@ impl App {
             return;
         }
         let Some(instance) = self.selected_instance() else {
-            let message = self.tr("msg.select_instance_for_content");
+            let message = self.tr(Text::MsgSelectInstanceForContent);
             self.log(message);
             return;
         };
@@ -226,10 +226,10 @@ impl App {
             Ok(list) => {
                 let count = list.len().to_string();
                 self.installed_content = list;
-                self.log(self.tr_repl("msg.content_loaded", &[("count", count)]));
+                self.log(self.tr_repl(Text::MsgContentLoaded, &[("count", count)]));
             }
             Err(err) => {
-                self.log(self.tr_repl("msg.load_content_failed", &[("error", err)]));
+                self.log(self.tr_repl(Text::MsgLoadContentFailed, &[("error", err)]));
             }
         }
     }
@@ -250,12 +250,12 @@ impl App {
             Ok(enabled) => {
                 let message = if enabled {
                     self.tr_repl(
-                        "msg.content_activated",
+                        Text::MsgContentActivated,
                         &[("name", item.display_name.clone())],
                     )
                 } else {
                     self.tr_repl(
-                        "msg.content_deactivated",
+                        Text::MsgContentDeactivated,
                         &[("name", item.display_name.clone())],
                     )
                 };
@@ -263,7 +263,7 @@ impl App {
                 self.spawn_content_scan();
             }
             Err(err) => {
-                self.log(self.tr_repl("msg.toggle_content_failed", &[("error", err.to_string())]));
+                self.log(self.tr_repl(Text::MsgToggleContentFailed, &[("error", err.to_string())]));
             }
         }
     }
@@ -283,21 +283,21 @@ impl App {
         match fogueira_core::content::manage::delete_content(&self.paths, &instance, &item) {
             Ok(()) => {
                 self.log(self.tr_repl(
-                    "msg.content_deleted",
+                    Text::MsgContentDeleted,
                     &[("name", item.display_name.clone())],
                 ));
                 self.installed_content
                     .retain(|existing| existing.key() != key);
             }
             Err(err) => {
-                self.log(self.tr_repl("msg.delete_content_failed", &[("error", err.to_string())]));
+                self.log(self.tr_repl(Text::MsgDeleteContentFailed, &[("error", err.to_string())]));
             }
         }
     }
 
     pub(crate) fn spawn_content_update(&mut self, key: &str) {
         if self.content_rx.is_some() {
-            let message = self.tr("msg.download_in_progress");
+            let message = self.tr(Text::MsgDownloadInProgress);
             self.log(message);
             return;
         }
@@ -310,24 +310,24 @@ impl App {
             return;
         };
         let Some(entry) = item.entry.clone() else {
-            let message = self.tr("msg.no_provenance");
+            let message = self.tr(Text::MsgNoProvenance);
             self.log(message);
             return;
         };
         let (Some(source_id), Some(project_id)) = (entry.source.clone(), entry.project_id.clone())
         else {
-            let message = self.tr("msg.provenance_incomplete");
+            let message = self.tr(Text::MsgProvenanceIncomplete);
             self.log(message);
             return;
         };
         let Some(instance) = self.selected_instance() else {
-            let message = self.tr("msg.select_instance");
+            let message = self.tr(Text::MsgSelectInstance);
             self.log(message);
             return;
         };
         let kind = item.kind;
         let paths = self.paths.clone();
-        let dict = self.translations.clone();
+        let texts = self.texts.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         self.content_rx = Some(rx);
         std::thread::spawn(move || {
@@ -343,8 +343,8 @@ impl App {
                 Ok(registry) => registry,
                 Err(err) => {
                     fail(tr_repl(
-                        &dict,
-                        "msg.load_drivers_failed",
+                        Text::MsgLoadDriversFailed,
+                        &texts,
                         &[("error", err.to_string())],
                     ));
                     return;
@@ -352,8 +352,8 @@ impl App {
             };
             let Some(driver) = registry.by_id(&source_id) else {
                 fail(tr_repl(
-                    &dict,
-                    "msg.source_missing",
+                    Text::MsgSourceMissing,
+                    &texts,
                     &[("id", source_id.clone())],
                 ));
                 return;
@@ -371,8 +371,8 @@ impl App {
                 Ok(versions) => versions,
                 Err(err) => {
                     fail(tr_repl(
-                        &dict,
-                        "msg.check_updates_failed",
+                        Text::MsgCheckUpdatesFailed,
+                        &texts,
                         &[("error", err.to_string())],
                     ));
                     return;
@@ -383,11 +383,13 @@ impl App {
                 .find(|version| Some(version.id.as_str()) != entry.version_id.as_deref())
                 .cloned()
             else {
-                let _ = tx.send(ContentEvent::Done(Ok(tr(&dict, "msg.already_latest"))));
+                let _ = tx.send(ContentEvent::Done(Ok(
+                    tr(Text::MsgAlreadyLatest, &texts).to_string()
+                )));
                 return;
             };
             let Some(new_file) = new_version.primary_file().cloned() else {
-                fail(tr(&dict, "msg.new_version_no_file"));
+                fail(tr(Text::MsgNewVersionNoFile, &texts).to_string());
                 return;
             };
             let loader_driver = if instance.loader.is_vanilla() {
@@ -407,8 +409,8 @@ impl App {
                 &progress,
             ) {
                 fail(tr_repl(
-                    &dict,
-                    "msg.install_update_failed",
+                    Text::MsgInstallUpdateFailed,
+                    &texts,
                     &[("error", err.to_string())],
                 ));
                 return;
@@ -428,8 +430,8 @@ impl App {
                 },
             );
             let _ = tx.send(ContentEvent::Done(Ok(tr_repl(
-                &dict,
-                "msg.content_updated",
+                Text::MsgContentUpdated,
+                &texts,
                 &[("filename", new_file.filename.clone())],
             ))));
         });

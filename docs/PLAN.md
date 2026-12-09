@@ -126,7 +126,7 @@ instance.rs              # Instance + LoaderRef opaca (kind:version)
 logging.rs               # logs/fogueira-<sessão>.log + espelho fogueira.log (32 arqs/10 MB)
 util.rs                  # filter_version_ids (busca por trecho)
 drivers.rs               # DriverRegistry genérico (só lê do disco) + tabela de seed do boot
-languages.rs             # languages/*.json: load_language, available_languages, tr
+languages.rs             # enum Language/Text sobre os languages/*.json (base em disco, convertidos p/ mapa)
 http/
   mod.rs                 # trait HttpClient + helpers (get_text, sha1/sha256, download_file)
   curl.rs                # CurlClient (padrão; curl do sistema via arquivos temp)
@@ -544,8 +544,11 @@ offline exibirem skins/capas próprias:
 - **Configurações:** idioma (seletor — vale ao salvar), provedor de Java,
   memória global.
 - **Console:** saída do jogo + ações, caminho do log, limpar/abrir pasta.
-- **i18n:** toda string de UI e o progresso do núcleo passam pelos
-  dicionários `languages/*.json` (EN padrão + pt-BR); ver `languages.rs`.
+- **i18n:** a base são os `languages/*.json` semeados no boot; o núcleo lê
+  os arquivos e os converte para `HashMap<languages::Text, String>` (enum
+  tipado por local de uso). UI e progresso usam esse mapa; o idioma ativo
+  é um id em `settings.json` e o seletor (busca + lista, estilo Minecraft)
+  aplica na hora.
 
 Estado de UI: struct raiz `App` (`crates/gui/src/app/mod.rs`) guarda `Paths`,
 `Settings`, contas/instâncias carregadas, seleções, canais dos jobs em

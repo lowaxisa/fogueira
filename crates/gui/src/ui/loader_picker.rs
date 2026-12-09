@@ -1,3 +1,4 @@
+use fogueira_core::languages::Text;
 use iced::widget::{button, column, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
@@ -5,7 +6,7 @@ use crate::app::{App, Message};
 use crate::ui::section;
 
 pub(crate) fn loader_picker_page(state: &App) -> Element<'_, Message> {
-    let search_ph = state.tr("loader_picker.search_ph");
+    let search_ph = state.tr(Text::LoaderPickerSearchPh);
     let filtered = fogueira_core::util::filter_version_ids(
         &state.available_loader_versions,
         &state.loader_search,
@@ -15,9 +16,9 @@ pub(crate) fn loader_picker_page(state: &App) -> Element<'_, Message> {
     let mut list = column![].spacing(4);
     if shown.is_empty() {
         list = list.push(text(if state.loader_versions_rx.is_some() {
-            state.tr("loader_picker.loading")
+            state.tr(Text::LoaderPickerLoading)
         } else {
-            state.tr("loader_picker.none")
+            state.tr(Text::LoaderPickerNone)
         }));
     }
     for id in shown {
@@ -35,7 +36,7 @@ pub(crate) fn loader_picker_page(state: &App) -> Element<'_, Message> {
         .filter(|info| info.capabilities.iter().any(|cap| cap == "loader"))
         .collect();
     if loaders.is_empty() {
-        kind_row = kind_row.push(text(state.tr("loader_picker.no_drivers")));
+        kind_row = kind_row.push(text(state.tr(Text::LoaderPickerNoDrivers)));
     }
     for info in loaders {
         let marker = if state.loader_kind == info.id {
@@ -50,18 +51,18 @@ pub(crate) fn loader_picker_page(state: &App) -> Element<'_, Message> {
     }
 
     column![
-        section(state.tr("loader_picker.title")),
+        section(state.tr(Text::LoaderPickerTitle)),
         kind_row,
         row![
             text_input(&search_ph, &state.loader_search)
                 .on_input(Message::LoaderSearchChanged)
                 .width(Length::Fixed(360.0)),
-            button(text(state.tr("picker.cancel"))).on_press(Message::CloseLoaderPicker),
+            button(text(state.tr(Text::PickerCancel))).on_press(Message::CloseLoaderPicker),
         ]
         .spacing(10)
         .align_y(Alignment::Center),
         text(state.tr_repl(
-            "loader_picker.count",
+            Text::LoaderPickerCount,
             &[
                 ("shown", filtered.len().to_string()),
                 ("total", state.available_loader_versions.len().to_string()),

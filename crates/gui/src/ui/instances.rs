@@ -1,3 +1,4 @@
+use fogueira_core::languages::Text;
 use iced::widget::{button, column, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
@@ -8,37 +9,37 @@ pub(crate) fn instances_page(state: &App) -> Element<'_, Message> {
     if state.editing.is_some() {
         return instance_edit_page(state);
     }
-    let name_ph = state.tr("instances.name_ph");
-    let mut col = column![section(state.tr("instances.title"))].spacing(10);
+    let name_ph = state.tr(Text::InstancesNamePh);
+    let mut col = column![section(state.tr(Text::InstancesTitle))].spacing(10);
     match state.active_account() {
         Some(account) => {
             col = col.push(text(
-                state.tr_repl("instances.of_user", &[("name", account.username.clone())]),
+                state.tr_repl(Text::InstancesOfUser, &[("name", account.username.clone())]),
             ));
         }
         None => {
-            col = col.push(text(state.tr("instances.need_user")));
+            col = col.push(text(state.tr(Text::InstancesNeedUser)));
         }
     }
     col = col.push(
         row![
-            text(state.tr("instances.name_label")),
+            text(state.tr(Text::InstancesNameLabel)),
             text_input(&name_ph, &state.new_name)
                 .on_input(Message::InstanceNameChanged)
                 .width(Length::Fixed(200.0)),
-            text(state.tr("instances.version_label")),
+            text(state.tr(Text::InstancesVersionLabel)),
             button(text(state.tr_repl(
-                "version.button",
+                Text::VersionButton,
                 &[("version", state.new_version.clone())],
             )))
             .on_press(Message::OpenVersionPicker)
             .width(Length::Fixed(220.0)),
             button(text(state.tr_repl(
-                "loader.button",
+                Text::LoaderButton,
                 &[(
                     "label",
                     if state.new_loader.is_empty() {
-                        state.tr("common.vanilla")
+                        state.tr(Text::CommonVanilla)
                     } else {
                         state.new_loader.clone()
                     },
@@ -46,7 +47,7 @@ pub(crate) fn instances_page(state: &App) -> Element<'_, Message> {
             )))
             .on_press(Message::OpenLoaderPicker)
             .width(Length::Fixed(230.0)),
-            button(text(state.tr("instances.create"))).on_press(Message::CreateInstance),
+            button(text(state.tr(Text::InstancesCreate))).on_press(Message::CreateInstance),
         ]
         .spacing(10)
         .align_y(Alignment::Center),
@@ -54,7 +55,7 @@ pub(crate) fn instances_page(state: &App) -> Element<'_, Message> {
 
     let mut list = column![].spacing(6);
     if state.instances.is_empty() {
-        list = list.push(text(state.tr("instances.empty")));
+        list = list.push(text(state.tr(Text::InstancesEmpty)));
     }
     for (index, instance) in state.instances.iter().enumerate() {
         let marker = if state.selected == Some(index) {
@@ -65,7 +66,7 @@ pub(crate) fn instances_page(state: &App) -> Element<'_, Message> {
         let row_label = format!(
             "{marker}{}",
             state.tr_repl(
-                "instances.row",
+                Text::InstancesRow,
                 &[
                     ("name", instance.name.clone()),
                     ("version", instance.game_version.clone()),
@@ -77,8 +78,9 @@ pub(crate) fn instances_page(state: &App) -> Element<'_, Message> {
                 button(text(row_label))
                     .on_press(Message::SelectInstance(instance.id))
                     .width(Length::Fill),
-                button(text(state.tr("common.edit"))).on_press(Message::EditInstance(instance.id)),
-                button(text(state.tr("common.delete")))
+                button(text(state.tr(Text::CommonEdit)))
+                    .on_press(Message::EditInstance(instance.id)),
+                button(text(state.tr(Text::CommonDelete)))
                     .on_press(Message::DeleteInstance(instance.id)),
             ]
             .spacing(8)
@@ -94,17 +96,17 @@ pub(crate) fn instance_edit_page(state: &App) -> Element<'_, Message> {
         .and_then(|index| state.instances.get(index))
         .map(|instance| instance.name.clone())
         .unwrap_or_default();
-    let name_label = state.tr("edit.name");
-    let name_ph = state.tr("edit.name_ph");
-    let memory_label = state.tr("edit.memory");
-    let memory_ph = state.tr("edit.memory_ph");
-    let java_major_label = state.tr("edit.java_major");
-    let java_major_ph = state.tr("edit.java_major_ph");
-    let java_path_label = state.tr("edit.java_path");
-    let java_path_ph = state.tr("edit.java_path_ph");
+    let name_label = state.tr(Text::EditName);
+    let name_ph = state.tr(Text::EditNamePh);
+    let memory_label = state.tr(Text::EditMemory);
+    let memory_ph = state.tr(Text::EditMemoryPh);
+    let java_major_label = state.tr(Text::EditJavaMajor);
+    let java_major_ph = state.tr(Text::EditJavaMajorPh);
+    let java_path_label = state.tr(Text::EditJavaPath);
+    let java_path_ph = state.tr(Text::EditJavaPathPh);
     column![
-        section(state.tr("edit.title")),
-        text(state.tr_repl("edit.editing", &[("name", name)])),
+        section(state.tr(Text::EditTitle)),
+        text(state.tr_repl(Text::EditEditing, &[("name", name)])),
         labeled_input(
             name_label,
             name_ph,
@@ -112,9 +114,9 @@ pub(crate) fn instance_edit_page(state: &App) -> Element<'_, Message> {
             Message::EditNameChanged,
         ),
         row![
-            text(state.tr("edit.version")).width(Length::Fixed(220.0)),
+            text(state.tr(Text::EditVersion)).width(Length::Fixed(220.0)),
             button(text(state.tr_repl(
-                "version.button",
+                Text::VersionButton,
                 &[("version", state.edit_version.clone())],
             )))
             .on_press(Message::OpenVersionPicker)
@@ -123,13 +125,13 @@ pub(crate) fn instance_edit_page(state: &App) -> Element<'_, Message> {
         .spacing(10)
         .align_y(Alignment::Center),
         row![
-            text(state.tr("edit.loader")).width(Length::Fixed(220.0)),
+            text(state.tr(Text::EditLoader)).width(Length::Fixed(220.0)),
             button(text(state.tr_repl(
-                "loader.button",
+                Text::LoaderButton,
                 &[(
                     "label",
                     if state.edit_loader.is_empty() {
-                        state.tr("common.vanilla")
+                        state.tr(Text::CommonVanilla)
                     } else {
                         state.edit_loader.clone()
                     },
@@ -140,7 +142,7 @@ pub(crate) fn instance_edit_page(state: &App) -> Element<'_, Message> {
         ]
         .spacing(10)
         .align_y(Alignment::Center),
-        text(state.tr("edit.hint")),
+        text(state.tr(Text::EditHint)),
         labeled_input(
             memory_label,
             memory_ph,
@@ -160,8 +162,8 @@ pub(crate) fn instance_edit_page(state: &App) -> Element<'_, Message> {
             Message::EditJavaPathChanged,
         ),
         row![
-            button(text(state.tr("edit.save"))).on_press(Message::SaveInstanceConfig),
-            button(text(state.tr("edit.back"))).on_press(Message::CloseEditor),
+            button(text(state.tr(Text::EditSave))).on_press(Message::SaveInstanceConfig),
+            button(text(state.tr(Text::EditBack))).on_press(Message::CloseEditor),
         ]
         .spacing(10),
     ]

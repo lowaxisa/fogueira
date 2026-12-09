@@ -1,3 +1,4 @@
+use fogueira_core::languages::Text;
 use iced::widget::{button, column, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
@@ -5,8 +6,8 @@ use crate::app::{App, Message};
 use crate::ui::section;
 
 pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
-    let search_ph = state.tr("explore.search_ph");
-    let mut col = column![section(state.tr("explore.title"))].spacing(10);
+    let search_ph = state.tr(Text::ExploreSearchPh);
+    let mut col = column![section(state.tr(Text::ExploreTitle))].spacing(10);
 
     let sources: Vec<&fogueira_core::drivers::DriverInfo> = state
         .driver_infos
@@ -19,7 +20,7 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
         .collect();
     let mut source_row = row![].spacing(8);
     if sources.is_empty() {
-        source_row = source_row.push(text(state.tr("explore.no_source")));
+        source_row = source_row.push(text(state.tr(Text::ExploreNoSource)));
     }
     for info in sources {
         let marker = if state.explore_source == info.id {
@@ -61,7 +62,16 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
         } else {
             ""
         };
-        let label = state.tr(&format!("explore.kind.{kind}"));
+        let label = state.tr(match fogueira_core::sources::ContentKind::from_name(kind) {
+            Some(fogueira_core::sources::ContentKind::Mod) => Text::ExploreKindMod,
+            Some(fogueira_core::sources::ContentKind::Resourcepack) => {
+                Text::ExploreKindResourcepack
+            }
+            Some(fogueira_core::sources::ContentKind::Shader) => Text::ExploreKindShader,
+            Some(fogueira_core::sources::ContentKind::Datapack) => Text::ExploreKindDatapack,
+            Some(fogueira_core::sources::ContentKind::Modpack) => Text::ExploreKindModpack,
+            None => Text::ExploreKindMod,
+        });
         kind_row = kind_row.push(
             button(text(format!("{marker}{label}")).size(16))
                 .on_press(Message::ExploreKindChanged(kind.clone())),
@@ -74,7 +84,7 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
             text_input(&search_ph, &state.explore_query)
                 .on_input(Message::ExploreQueryChanged)
                 .width(Length::Fixed(360.0)),
-            button(text(state.tr("explore.search")).size(16)).on_press(Message::SearchClicked),
+            button(text(state.tr(Text::ExploreSearch)).size(16)).on_press(Message::SearchClicked),
         ]
         .spacing(10)
         .align_y(Alignment::Center),
@@ -83,12 +93,12 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
     match state.selected.and_then(|index| state.instances.get(index)) {
         Some(instance) => {
             let loader = if instance.loader.is_vanilla() {
-                state.tr("common.vanilla")
+                state.tr(Text::CommonVanilla)
             } else {
                 instance.loader.label()
             };
             col = col.push(text(state.tr_repl(
-                "explore.dest_line",
+                Text::ExploreDestLine,
                 &[
                     ("name", instance.name.clone()),
                     ("version", instance.game_version.clone()),
@@ -97,13 +107,13 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
             )));
         }
         None => {
-            col = col.push(text(state.tr("explore.dest_none")));
+            col = col.push(text(state.tr(Text::ExploreDestNone)));
         }
     }
 
     let mut results = column![].spacing(4);
     if state.explore_results.is_empty() {
-        results = results.push(text(state.tr("explore.empty_results")));
+        results = results.push(text(state.tr(Text::ExploreEmptyResults)));
     }
     for hit in &state.explore_results {
         let marker = if state.explore_selected.as_deref() == Some(hit.id.as_str()) {
@@ -115,7 +125,7 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
         let label = format!(
             "{marker}{}",
             state.tr_repl(
-                "explore.result_line",
+                Text::ExploreResultLine,
                 &[
                     ("name", hit.name.clone()),
                     ("author", author.to_string()),
@@ -131,10 +141,10 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
     }
     col = col.push(scrollable(results).height(Length::Fixed(180.0)));
 
-    col = col.push(text(state.tr("explore.versions_title")).size(18));
+    col = col.push(text(state.tr(Text::ExploreVersionsTitle)).size(18));
     let mut versions = column![].spacing(4);
     if state.explore_versions.is_empty() {
-        versions = versions.push(text(state.tr("explore.versions_empty")));
+        versions = versions.push(text(state.tr(Text::ExploreVersionsEmpty)));
     }
     for version in &state.explore_versions {
         let file_label = version
@@ -144,7 +154,7 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
         versions = versions.push(
             row![
                 text(format!("{} ({file_label})", version.name)).width(Length::Fill),
-                button(text(state.tr("explore.install")))
+                button(text(state.tr(Text::ExploreInstall)))
                     .on_press(Message::InstallContentVersion(version.id.clone())),
             ]
             .spacing(8)

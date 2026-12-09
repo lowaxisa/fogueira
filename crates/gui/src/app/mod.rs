@@ -7,6 +7,7 @@ use uuid::Uuid;
 use fogueira_core::accounts::{Account, AccountStore};
 use fogueira_core::http::default_client;
 use fogueira_core::instance::Instance;
+use fogueira_core::languages::{Language, Text};
 use fogueira_core::minecraft::launch::LaunchHandle;
 use fogueira_core::paths::Paths;
 use fogueira_core::settings::Settings;
@@ -41,15 +42,15 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    fn key(self) -> &'static str {
+    fn text(self) -> Text {
         match self {
-            Page::Home => "nav.home",
-            Page::Instances => "nav.instances",
-            Page::Account => "nav.account",
-            Page::Settings => "nav.settings",
-            Page::Explore => "nav.explore",
-            Page::Content => "nav.content",
-            Page::Console => "nav.console",
+            Page::Home => Text::NavHome,
+            Page::Instances => Text::NavInstances,
+            Page::Account => Text::NavAccount,
+            Page::Settings => Text::NavSettings,
+            Page::Explore => Text::NavExplore,
+            Page::Content => Text::NavContent,
+            Page::Console => Text::NavConsole,
         }
     }
 
@@ -107,7 +108,10 @@ pub(crate) enum Message {
     PlaySafe,
     Stop,
     SaveSettings,
-    LanguageSelected(String),
+    OpenLanguagePicker,
+    CloseLanguagePicker,
+    LanguageSearchChanged(String),
+    PickLanguage(Language),
     ClearConsole,
     OpenLogs,
     Tick,
@@ -169,9 +173,11 @@ pub(crate) struct App {
         >,
     >,
     pub(crate) driver_infos: Vec<fogueira_core::drivers::DriverInfo>,
-    pub(crate) translations: std::collections::BTreeMap<String, String>,
-    pub(crate) languages: Vec<String>,
-    pub(crate) selected_language: String,
+    pub(crate) language: Language,
+    /// Mapa `Text -> String` convertido dos `languages/*.json` no boot/troca.
+    pub(crate) texts: std::collections::HashMap<Text, String>,
+    pub(crate) language_picker_open: bool,
+    pub(crate) language_search: String,
     pub(crate) last_console_line: Option<String>,
     pub(crate) repeat_count: usize,
     pub(crate) instances: Vec<Instance>,
@@ -196,7 +202,7 @@ impl Default for App {
         let _ = fogueira_core::logging::init(&paths);
         let _ = fogueira_core::boot::ensure_defaults(&paths);
         let settings = Settings::load(&paths).unwrap_or_default();
-        let translations = fogueira_core::languages::load_language(&paths, &settings.language);
+        let language = Language::from_id(&settings.language);
         let store = AccountStore::load(&paths).unwrap_or_default();
         let active_user = store.active;
         let instances = match active_user {
@@ -208,13 +214,9 @@ impl Default for App {
         let driver_infos = fogueira_core::drivers::DriverRegistry::load(&paths, default_client())
             .map(|registry| registry.infos())
             .unwrap_or_default();
-        let ready_status = translations
-            .get("status.ready")
-            .cloned()
-            .unwrap_or_else(|| "Ready.".to_string());
+        let texts = fogueira_core::languages::dictionary(&paths, language);
+        let ready_status = fogueira_core::languages::tr(Text::StatusReady, &texts).to_string();
         let (pixels, size) = fire_icon(64);
-        let languages = fogueira_core::languages::available_languages(&paths);
-        let selected_language = fogueira_core::languages::normalize_language(&settings.language);
         let default_loader_kind = driver_infos
             .iter()
             .find(|info| info.capabilities.iter().any(|cap| cap == "loader"))
@@ -255,9 +257,10 @@ impl Default for App {
             installed_content: Vec::new(),
             content_scan_rx: None,
             driver_infos,
-            translations,
-            languages,
-            selected_language,
+            language,
+            texts,
+            language_picker_open: false,
+            language_search: String::new(),
             last_console_line: None,
             repeat_count: 0,
             instances,
@@ -284,24 +287,24 @@ impl Default for App {
         }
         app.sync_edit_fields();
         app.spawn_game_versions();
-        app.log(app.tr("app.starting"));
+        app.log(app.tr(Text::AppStarting));
         app.log(app.tr_repl(
-            "app.data_root",
+            Text::AppDataRoot,
             &[("path", app.paths.root().display().to_string())],
         ));
         match &app.active_account() {
             Some(account) => app.log(app.tr_repl(
-                "app.user_active",
+                Text::AppUserActive,
                 &[("name", account.username.clone()), ("uuid", account.uuid())],
             )),
-            None => app.log(app.tr("app.no_user")),
+            None => app.log(app.tr(Text::AppNoUser)),
         }
         app.log(app.tr_repl(
-            "app.instances_loaded",
+            Text::AppInstancesLoaded,
             &[("count", app.instances.len().to_string())],
         ));
         app.log(app.tr_repl(
-            "app.drivers_loaded",
+            Text::AppDriversLoaded,
             &[("count", app.driver_infos.len().to_string())],
         ));
         app
@@ -319,8 +322,10 @@ impl App {
         if self.last_console_line.as_deref() == Some(line.as_str()) {
             self.repeat_count += 1;
             if self.repeat_count >= 50 {
-                let note =
-                    self.tr_repl("log.repeated", &[("count", self.repeat_count.to_string())]);
+                let note = self.tr_repl(
+                    Text::LogRepeated,
+                    &[("count", self.repeat_count.to_string())],
+                );
                 self.console.push(note.clone());
                 self.last_console_line = Some(note);
                 self.repeat_count = 0;
@@ -418,18 +423,11 @@ impl App {
             }
         }
     }
-    pub(crate) fn tr(&self, key: &str) -> String {
-        self.translations
-            .get(key)
-            .cloned()
-            .unwrap_or_else(|| key.to_string())
+    pub(crate) fn tr(&self, text: Text) -> String {
+        fogueira_core::languages::tr(text, &self.texts).to_string()
     }
-    pub(crate) fn tr_repl(&self, key: &str, pairs: &[(&str, String)]) -> String {
-        let mut text = self.tr(key);
-        for (token, value) in pairs {
-            text = text.replace(&format!("{{{token}}}"), value);
-        }
-        text
+    pub(crate) fn tr_repl(&self, text: Text, pairs: &[(&str, String)]) -> String {
+        fogueira_core::languages::tr_repl(text, &self.texts, pairs)
     }
 }
 

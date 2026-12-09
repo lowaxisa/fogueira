@@ -21,7 +21,7 @@ pub struct Settings {
     pub java_override: Option<String>,
     /// Provedor de JVM preferido para a JVM gerenciada (id do driver `runtime`).
     pub java_provider: Option<String>,
-    /// Idioma da interface (ex.: `pt-BR`, `en-US`).
+    /// Idioma da interface: id de `languages::Language` (ex.: `english`).
     pub language: String,
     /// Fechar o launcher ao iniciar o jogo.
     pub close_launcher_on_play: bool,
@@ -34,7 +34,7 @@ impl Default for Settings {
             memory_max_mb: 2048,
             java_override: None,
             java_provider: None,
-            language: "english".to_string(),
+            language: crate::languages::Language::English.id().to_string(),
             close_launcher_on_play: false,
         }
     }
