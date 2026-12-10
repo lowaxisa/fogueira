@@ -241,31 +241,29 @@ pub fn ensure_java(
     ensure_runtime(paths, http, candidate, major)
 }
 
-pub fn flags_for(major: u32, memory_mb: u32) -> Vec<String> {
-    let mut out = vec![format!("-Xms{memory_mb}M"), format!("-Xmx{memory_mb}M")];
-    if major >= 8 {
-        for flag in [
-            "-XX:+UseG1GC",
-            "-XX:+ParallelRefProcEnabled",
-            "-XX:MaxGCPauseMillis=200",
-            "-XX:+UnlockExperimentalVMOptions",
-            "-XX:+DisableExplicitGC",
-            "-XX:+AlwaysPreTouch",
-            "-XX:G1NewSizePercent=30",
-            "-XX:G1MaxNewSizePercent=40",
-            "-XX:G1HeapRegionSize=8M",
-            "-XX:G1ReservePercent=20",
-            "-XX:G1HeapWastePercent=5",
-            "-XX:G1MixedGCCountTarget=4",
-            "-XX:InitiatingHeapOccupancyPercent=15",
-            "-XX:G1MixedGCLiveThresholdPercent=90",
-            "-XX:SurvivorRatio=32",
-            "-XX:+PerfDisableSharedMem",
-            "-XX:MaxTenuringThreshold=1",
-            "-Dusing.aikars.flags=https://mcflags.emc.gs",
-        ] {
-            out.push(flag.to_string());
-        }
+/// Flags padrão da JVM do runtime selecionado, descritas pelo driver
+/// (`runtime_flags`): o núcleo não conhece nenhuma flag fixa — quem
+/// declara a política (heap/GC) é o driver do provedor escolhido
+/// (`provider` ou o primeiro `runtime`). Qualquer falha (registro,
+/// driver, formato) resulta em **nenhuma** flag extra, nunca em erro:
+/// jogar sem tuning é melhor que não jogar.
+pub fn java_flags(
+    paths: &Paths,
+    http: &Rc<dyn HttpClient>,
+    provider: Option<&str>,
+    major: u32,
+) -> Vec<String> {
+    let Ok(registry) = crate::drivers::DriverRegistry::load(paths, http.clone()) else {
+        return Vec::new();
+    };
+    let driver = provider
+        .and_then(|id| registry.by_id(id))
+        .filter(|driver| driver.has_capability("runtime"))
+        .or_else(|| registry.first_with_capability("runtime"));
+    match driver {
+        Some(driver) => super::runtime::FogoRuntime::new(driver)
+            .flags(major)
+            .unwrap_or_default(),
+        None => Vec::new(),
     }
-    out
 }

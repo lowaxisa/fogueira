@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fogueira_core::http::{HttpClient, HttpRequest, HttpResponse, sha256_hex};
-use fogueira_core::java::{FogoRuntime, RuntimeCandidate, ensure_runtime, flags_for};
+use fogueira_core::java::{FogoRuntime, RuntimeCandidate, ensure_runtime};
 use fogueira_core::paths::Paths;
 
 fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -70,15 +70,28 @@ impl HttpClient for MockRuntimeHttp {
 }
 
 #[test]
-fn flags_de_gc_por_memoria() {
-    let flags = flags_for(17, 2048);
-    assert!(flagscontains(&flags, "-Xms2048M"));
-    assert!(flagscontains(&flags, "-Xmx2048M"));
+fn flags_vem_do_driver_de_runtime() {
+    // A política de flags (Aikar + heap) é literal do driver temurin.f —
+    // o núcleo não fixa nem substitui nenhum argumento Java.
+    let root = std::env::temp_dir().join(format!("fogueira-runtime-flags-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let paths = Paths::with_root(&root);
+    fogueira_core::boot::ensure_defaults(&paths).expect("semeia defaults");
+    let http: Rc<dyn HttpClient> = Rc::new(MockRuntimeHttp::new());
+    let registry =
+        fogueira_core::drivers::DriverRegistry::load(&paths, http).expect("carrega registro");
+    let runtime = FogoRuntime::new(registry.by_id("temurin").expect("driver temurin"));
+
+    let flags = runtime.flags(17).expect("flags do driver");
+    assert!(flagscontains(&flags, "-Xms2G"));
+    assert!(flagscontains(&flags, "-Xmx2G"));
     assert!(flagscontains(&flags, "-XX:+UseG1GC"));
     assert!(flagscontains(&flags, "-XX:G1HeapRegionSize=8M"));
 
-    let old = flags_for(7, 512);
-    assert_eq!(old, vec!["-Xms512M".to_string(), "-Xmx512M".to_string()]);
+    let old = runtime.flags(7).expect("flags antigas");
+    assert_eq!(old, vec!["-Xms2G".to_string(), "-Xmx2G".to_string()]);
+
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn flagscontains(flags: &[String], want: &str) -> bool {

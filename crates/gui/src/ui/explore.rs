@@ -141,6 +141,34 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
     }
     col = col.push(scrollable(results).height(Length::Fixed(180.0)));
 
+    // Paginação: posição 1-based sobre o total de hits da última busca.
+    let page_size = crate::app::EXPLORE_PAGE_SIZE;
+    let pages = state.explore_total.div_ceil(page_size).max(1);
+    let current = (state.explore_offset / page_size) + 1;
+    let mut prev_button = button(text(state.tr(Text::ExplorePagePrev)).size(16));
+    if state.explore_offset > 0 {
+        prev_button = prev_button.on_press(Message::ExplorePagePrev);
+    }
+    let mut next_button = button(text(state.tr(Text::ExplorePageNext)).size(16));
+    if state.explore_offset + page_size < state.explore_total {
+        next_button = next_button.on_press(Message::ExplorePageNext);
+    }
+    col = col.push(
+        row![
+            prev_button,
+            text(state.tr_repl(
+                Text::ExplorePageInfo,
+                &[
+                    ("current", current.to_string()),
+                    ("total", pages.to_string()),
+                ],
+            )),
+            next_button,
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+    );
+
     col = col.push(text(state.tr(Text::ExploreVersionsTitle)).size(18));
     let mut versions = column![].spacing(4);
     if state.explore_versions.is_empty() {

@@ -102,7 +102,10 @@ pub fn build_launch(
     installed: &InstalledVersion,
     loader: Option<&crate::loaders::LoaderPlan>,
     java: PathBuf,
-    memory_mb: u32,
+    // Flags extras já resolvidas pelo chamador: flags do driver de
+    // runtime (`runtime_flags`, com a memória já substituída) seguidas
+    // dos `java_args` da instância. O núcleo não fixa nenhuma flag.
+    extra_jvm_args: &[String],
 ) -> LaunchSpec {
     let plan = &installed.plan;
     let game_dir = instance.game_dir(paths);
@@ -144,8 +147,8 @@ pub fn build_launch(
             ],
         ));
     }
-    for flag in crate::java::flags_for(plan.java_major.unwrap_or(17), memory_mb) {
-        args.push(flag);
+    for flag in extra_jvm_args {
+        args.push(flag.clone());
     }
     args.push("-cp".to_string());
     args.push(classpath_joined);

@@ -1,4 +1,4 @@
-use super::{App, Poll, poll};
+use super::{App, EXPLORE_PAGE_SIZE, Poll, poll};
 use fogueira_core::http::default_client;
 use fogueira_core::languages::Text;
 use fogueira_core::sources::{ContentKind, FogoSource, ModSource, SearchQuery};
@@ -172,6 +172,8 @@ impl App {
                     Some(item.loader.kind.clone())
                 }
             }),
+            limit: EXPLORE_PAGE_SIZE as usize,
+            offset: self.explore_offset as usize,
             ..Default::default()
         };
         let source_id = self.explore_source.clone();
@@ -222,6 +224,7 @@ impl App {
                 match result {
                     Ok(results) => {
                         self.explore_results = results.hits;
+                        self.explore_total = results.total;
                         self.explore_selected = None;
                         self.explore_versions.clear();
                         self.log(self.tr_repl(

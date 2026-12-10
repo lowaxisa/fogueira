@@ -5,7 +5,7 @@
 //! de UI permite testar o launcher de forma headless (ex.: via CLI futura).
 //!
 //! Organização (ver `docs/PLAN.md` §3.2):
-//! - [`accounts`]  — contas offline + UUID determinístico.
+//! - [`accounts`]  — contas offline (UUID de jogador aleatório por conta).
 //! - [`instance`]  — modelo e diretórios de instâncias.
 //! - [`settings`]  — preferências globais persistidas.
 //! - [`paths`]     — resolução de diretórios de dados.

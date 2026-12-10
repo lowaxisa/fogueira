@@ -34,7 +34,9 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     }
     let nav = column![nav, Space::with_height(Length::Fill)];
 
-    let content: Element<'_, Message> = if state.language_picker_open {
+    let content: Element<'_, Message> = if let Some(pending) = &state.pending_delete {
+        crate::ui::confirm::delete_confirm_page(state, pending.label())
+    } else if state.language_picker_open {
         crate::ui::language_picker::language_picker_page(state)
     } else if state.version_picker_open {
         crate::ui::version_picker::version_picker_page(state)
@@ -63,18 +65,34 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     ]
     .height(Length::Fill);
 
+    // Altura fixa de 1 linha: mensagens longas são truncadas em vez de
+    // empurrar o layout para cima.
     let footer = container(
         row![
-            text(state.status.clone()),
-            Space::with_width(Length::Fill),
-            text(state.tr_repl(
-                Text::StatusData,
-                &[("path", state.paths.root().display().to_string())],
+            text(one_line(&state.status, 110)).width(Length::Fill),
+            text(one_line(
+                &state.tr_repl(
+                    Text::StatusData,
+                    &[("path", state.paths.root().display().to_string())],
+                ),
+                70,
             )),
         ]
-        .spacing(12),
+        .spacing(12)
+        .align_y(iced::Alignment::Center),
     )
-    .padding(8);
+    .height(Length::Fixed(36.0))
+    .padding([8, 12]);
 
     column![header, horizontal_rule(1), body, horizontal_rule(1), footer].into()
+}
+
+/// Trunca para caber numa linha (com reticências quando corta).
+fn one_line(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
 }

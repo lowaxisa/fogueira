@@ -10,15 +10,14 @@ nem roda processos.
 | Capacidade | Funções |
 |------------|---------|
 | `source`   | `search`, `project`, `versions` (obrig.); `hash_lookup` (opc.) |
-| `loader`   | `loader_versions`, `loader_plan`; `content_paths`, `loader_dep_id` (opc.) |
-| `runtime`  | `runtime_versions` |
-| `game`     | `game_versions`, `game_plan`; `pack_format_max` (opc.) |
+| `loader`   | `loader_versions`, `loader_plan`; `content_paths` (opc.) |
+| `runtime`  | `runtime_versions`; `runtime_flags` (opc.) |
+| `game`     | `game_versions`, `game_plan` |
 
 ### 6.1 `meta()` (obrigatória)
 
 ```lua
 return {
-  api = 1,                        -- versão do contrato
   id = "modrinth",                -- único, minúsculo
   name = "Modrinth",              -- exibição
   capabilities = ["source"],      -- source | loader | runtime | game
@@ -76,6 +75,8 @@ Retorno: lista de **version**:
   game_versions = ["1.20.1"],
   loaders = ["fabric"],
   release_type = "release",         -- "release" | "beta" | "alpha"
+  version_number = "?",             -- número de versão declarado pela fonte
+  date_published = "?",             -- ISO 8601, quando a fonte declara
   dependencies = [ { project_id = "?", version_id = "?", kind = "required" } ],
   files = [
     { url = "https://...", filename = "mod.jar",
@@ -151,15 +152,12 @@ origem dos dados no `.f`.
   — os subdiretórios do game dir onde cada tipo deve ser instalado **nesta**
   instalação. Quem sabe onde colocar cada coisa é o driver do loader da
   instância; a fonte só sabe buscar/baixar. Sem a função, valem esses padrões.
-- **Compatibilidade:** `loader_dep_id(ctx)` (opcional) devolve o id com que
-  este loader aparece nas dependências dos metadados de mods. O núcleo usa
-  isso na inicialização compatível para validar a versão do loader — sem
-  conhecer o nome de nenhum loader.
 
 ### 6.4 Capacidade `runtime` (JVM)
 
 ```lua
 function runtime_versions(ctx) -> [runtime] end  -- obrigatória
+function runtime_flags(ctx) -> [string] end      -- opcional
 ```
 
 - `ctx`: `os: string` (`windows`/`linux`/`macos`), `arch: string`,
@@ -168,6 +166,11 @@ function runtime_versions(ctx) -> [runtime] end  -- obrigatória
   `[ { id, version, os, arch, url, sha256?, size?, archive = "zip"|"tar.gz" } ]`.
 - O host baixa, verifica, extrai e escolhe o `java` resultante. O driver não
   executa nada.
+- `runtime_flags(ctx)` (opcional): `ctx` = `{ major }`; devolve a
+  **política de flags literal** da JVM daquele provedor (heap/GC inclusos),
+  ex.: `["-Xms2G", "-Xmx2G", "-XX:+UseG1GC", ...]`. Nenhum argumento Java —
+  nem os de memória — mora no núcleo: sem a função, nenhuma flag extra é
+  adicionada. Os argumentos editados por instância vêm depois dessas flags.
 
 ### 6.5 Capacidade `game` (manifesto e plano de instalação)
 
@@ -209,13 +212,10 @@ function game_plan(ctx) -> plan end                              -- obrigatória
   montada do modelo `objects_url` do plano (`{prefix}`/`{hash}`).
 - Versões legadas (pré-1.13) não têm `arguments`: nelas o driver do jogo
   divide a string `minecraftArguments` em `game_args` (`jvm_args` fica
-  vazio; o host adiciona `-cp` e as flags de JVM).
+  vazio; o host adiciona `-cp`, as flags declaradas pelo driver de runtime
+  e os argumentos da instância).
 - Natives nas versões atuais vêm como libraries separadas
   (`<coord>:natives-<os>` com `rules`): entram como artifacts comuns no
   classpath e o LWJGL extrai; o campo `natives` legado (mapa OS→classifier)
   segue suportado pelo host quando presente.
-- `pack_format_max(ctx)` (opcional): `ctx.game_version` → maior
-  `pack_format` de resource pack aceito (ou `nil` se desconhecido). Usado só
-  pela inicialização compatível; o núcleo nunca desativa pack por versão
-  desconhecida.
 

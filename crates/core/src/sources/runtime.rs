@@ -20,7 +20,6 @@ pub struct FogoSource<'a> {
 impl<'a> FogoSource<'a> {
     pub fn new(driver: &'a Driver) -> Self {
         let meta = SourceMeta {
-            api: driver.api,
             id: driver.id.clone(),
             name: driver.name.clone(),
             kinds: driver
@@ -208,6 +207,8 @@ fn parse_version(value: &Value) -> Result<ProjectVersion> {
     Ok(ProjectVersion {
         id,
         name: opt_str(value, "name").unwrap_or_default(),
+        version_number: opt_str(value, "version_number").or_else(|| opt_str(value, "version")),
+        date_published: opt_str(value, "date_published"),
         game_versions: get(value, "game_versions")
             .map(|v| string_list(&v))
             .unwrap_or_default(),

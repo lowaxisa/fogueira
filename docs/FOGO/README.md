@@ -14,8 +14,8 @@ executa a mecânica estável (download, hash, extração, classpath, launch, UI)
 | Capacidade | Funções do driver | Drivers embutidos |
 |------------|-------------------|-------------------|
 | `source`   | `search`, `project`, `versions`, `hash_lookup`?, `download`? | `modrinth.f` |
-| `loader`   | `loader_versions`, `loader_plan`, `content_paths`?, `loader_dep_id`? | `fabric.f`, `quilt.f`, `forge.f`, `neoforge.f` |
-| `runtime`  | `runtime_versions` | `temurin.f` |
+| `loader`   | `loader_versions`, `loader_plan`, `content_paths`? | `fabric.f`, `quilt.f`, `forge.f`, `neoforge.f` |
+| `runtime`  | `runtime_versions`, `runtime_flags`? | `temurin.f` |
 | `game`     | `game_versions`, `game_plan` | `mojang.f` |
 
 `meta()` é obrigatória em todo driver e declara `capabilities` (nomes

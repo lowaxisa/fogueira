@@ -99,12 +99,12 @@ pub(crate) fn instance_edit_page(state: &App) -> Element<'_, Message> {
         .unwrap_or_default();
     let name_label = state.tr(Text::EditName);
     let name_ph = state.tr(Text::EditNamePh);
-    let memory_label = state.tr(Text::EditMemory);
-    let memory_ph = state.tr(Text::EditMemoryPh);
     let java_major_label = state.tr(Text::EditJavaMajor);
     let java_major_ph = state.tr(Text::EditJavaMajorPh);
     let java_path_label = state.tr(Text::EditJavaPath);
     let java_path_ph = state.tr(Text::EditJavaPathPh);
+    let java_args_label = state.tr(Text::EditJavaArgs);
+    let java_args_ph = state.tr(Text::EditJavaArgsPh);
     column![
         section(state.tr(Text::EditTitle)),
         text(state.tr_repl(Text::EditEditing, &[("name", name)])),
@@ -145,12 +145,6 @@ pub(crate) fn instance_edit_page(state: &App) -> Element<'_, Message> {
         .align_y(Alignment::Center),
         text(state.tr(Text::EditHint)),
         labeled_input(
-            memory_label,
-            memory_ph,
-            &state.edit_memory,
-            Message::EditMemoryChanged,
-        ),
-        labeled_input(
             java_major_label,
             java_major_ph,
             &state.edit_java_major,
@@ -161,6 +155,12 @@ pub(crate) fn instance_edit_page(state: &App) -> Element<'_, Message> {
             java_path_ph,
             &state.edit_java_path,
             Message::EditJavaPathChanged,
+        ),
+        labeled_input(
+            java_args_label,
+            java_args_ph,
+            &state.edit_java_args,
+            Message::EditJavaArgsChanged,
         ),
         row![
             button(text(state.tr(Text::EditSave))).on_press(Message::SaveInstanceConfig),

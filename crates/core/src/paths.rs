@@ -8,7 +8,6 @@
 use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
-use uuid::Uuid;
 
 use crate::error::{FogueiraError, Result};
 
@@ -19,10 +18,12 @@ use crate::error::{FogueiraError, Result};
 ///
 /// ```text
 /// <root>/
-///   settings.json        preferências globais
 ///   accounts.json        contas offline
-///   users/<owner>/       contas (escopo por usuário)
+///   users/<username>/    contas (escopo por usuário, nome literal)
+///     settings.json      preferências **do usuário** (não vazam entre contas)
 ///     instances/<id>/    instância do usuário (game dir isolado + instance.json)
+///   drivers/             drivers Fogo (.f) semeados no boot
+///     {sources,loaders,runtimes,games}/
 ///   cache/               downloads temporários / metadados HTTP
 ///   java/<major>/        JVMs baixadas por versão principal
 ///   libraries/           bibliotecas Java deduplicadas (layout Maven)
@@ -91,13 +92,15 @@ impl Paths {
         self.root.join("users")
     }
 
-    /// Diretório de um usuário específico.
-    pub fn user_dir(&self, user: Uuid) -> PathBuf {
-        self.users().join(user.to_string())
+    /// Diretório de um usuário específico — pelo **nome literal** da conta
+    /// (`users/<username>/`): é legível, portátil e o que o usuário vê no
+    /// disco. O UUID fica só para o jogo/autenticação (ex.: servidor offline).
+    pub fn user_dir(&self, user: &str) -> PathBuf {
+        self.users().join(user)
     }
 
     /// Diretório de instâncias de um usuário.
-    pub fn user_instances(&self, user: Uuid) -> PathBuf {
+    pub fn user_instances(&self, user: &str) -> PathBuf {
         self.user_dir(user).join("instances")
     }
 
@@ -131,9 +134,20 @@ impl Paths {
         self.root.join("logs")
     }
 
-    /// Arquivo de preferências globais.
-    pub fn settings_file(&self) -> PathBuf {
-        self.root.join("settings.json")
+    /// Diretório de drivers Fogo (`drivers/{sources,loaders,runtimes,games}/`).
+    pub fn drivers_dir(&self) -> PathBuf {
+        self.root.join("drivers")
+    }
+
+    /// Arquivo de preferências **do usuário** (`users/<username>/settings.json`).
+    /// Sem conta ativa (`owner = None`, estado pré-cadastro), lê/grava o
+    /// legado `<root>/settings.json` — usado só até a primeira conta existir
+    /// (aí o arquivo é migrado para o usuário e removido da raiz).
+    pub fn settings_file_for(&self, owner: Option<&str>) -> PathBuf {
+        match owner {
+            Some(owner) => self.user_dir(owner).join("settings.json"),
+            None => self.root.join("settings.json"),
+        }
     }
 
     /// Arquivo de contas.

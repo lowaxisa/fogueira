@@ -14,3 +14,8 @@ path = "src/main.rs"
 fogueira-core = { path = "../core" }
 iced.workspace = true
 uuid.workspace = true
+
+[build-dependencies]
+# Só para embutir o ícone do .exe no build Windows (recurso RT_ICON);
+# o .ico é gerado pelo build.ps1 da raiz a partir de `fire_icon`.
+winresource = "0.1"

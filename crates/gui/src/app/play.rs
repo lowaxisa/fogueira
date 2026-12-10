@@ -9,7 +9,7 @@ use fogueira_core::minecraft::{
 };
 
 impl App {
-    pub(crate) fn play_selected(&mut self, safe: bool) {
+    pub(crate) fn play_selected(&mut self) {
         if self.handle.is_some() {
             let message = self.tr(Text::MsgGameRunning);
             self.say(message);
@@ -34,7 +34,6 @@ impl App {
         let texts = self.texts.clone();
         let java_override = self.settings.java_override.clone();
         let java_provider = self.settings.java_provider.clone();
-        let global_memory = self.settings.memory_max_mb;
         let generation = self.next_gen();
         self.install_gen = generation;
         let (tx, rx) = std::sync::mpsc::channel();
@@ -117,7 +116,6 @@ impl App {
                     }
                 },
             };
-            let mut loader_paths = fogueira_core::loaders::ContentPaths::default();
             let loader_plan = if instance.loader.is_vanilla() {
                 None
             } else {
@@ -142,7 +140,6 @@ impl App {
                     return;
                 };
                 let loader = fogueira_core::loaders::FogoLoader::new(driver);
-                loader_paths = loader.content_paths();
                 let loader_version = instance.loader.version.as_deref().unwrap_or_default();
                 progress(tr_repl(
                     Text::MsgLoaderPlanLoading,
@@ -183,29 +180,15 @@ impl App {
                     }
                 }
             };
-            if safe {
-                progress(tr(Text::MsgCompatChecking, &texts).to_string());
-                match fogueira_core::content::scan::scan_installed(&paths, &instance, &loader_paths)
-                    .and_then(|scanned| {
-                        fogueira_core::content::compat::apply_compatible_init(
-                            &paths, &instance, &scanned, &http,
-                        )
-                    }) {
-                    Ok(disabled) => {
-                        for name in disabled {
-                            progress(tr_repl(Text::MsgCompatDisabled, &texts, &[("name", name)]));
-                        }
-                    }
-                    Err(err) => {
-                        progress(tr_repl(
-                            Text::MsgCompatFailed,
-                            &texts,
-                            &[("error", err.to_string())],
-                        ));
-                    }
-                }
-            }
-            let memory = instance.memory_max_mb.unwrap_or(global_memory);
+            let major = instance
+                .java_major_override
+                .unwrap_or_else(|| installed.plan.java_major.unwrap_or(17));
+            // Nenhum argumento Java mora no Rust: as flags (heap incluso)
+            // são literais do driver de runtime (`runtime_flags`); os
+            // argumentos editados da instância vão depois deles.
+            let mut jvm_args =
+                fogueira_core::java::java_flags(&paths, &http, java_provider.as_deref(), major);
+            jvm_args.extend(instance.java_args.iter().cloned());
             let spec = build_launch(
                 &paths,
                 &instance,
@@ -213,7 +196,7 @@ impl App {
                 &installed,
                 loader_plan.as_ref(),
                 java,
-                memory,
+                &jvm_args,
             );
             let _ = tx.send(InstallEvent::Done(generation, Ok(spec)));
         });

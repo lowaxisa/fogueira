@@ -155,19 +155,6 @@ impl<'a> FogoLoader<'a> {
         parse_plan(&value)
     }
 
-    /// Id com que este loader aparece nas dependências dos metadados de mods
-    /// (função opcional `loader_dep_id` do driver). `None` = não declara.
-    pub fn loader_dep_id(&self) -> Option<String> {
-        let value = self
-            .driver
-            .call("loader_dep_id", Value::map(HashMap::new()))
-            .ok()?;
-        match value {
-            Value::Str(text) => Some(text.to_string()),
-            _ => None,
-        }
-    }
-
     /// Pastas de destino de cada tipo de conteúdo nesta instalação
     /// (padrões vanilla quando o driver não define `content_paths`).
     pub fn content_paths(&self) -> ContentPaths {

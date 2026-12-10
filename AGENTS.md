@@ -27,10 +27,10 @@ docs/SESSIONS/   histórico por sessão de trabalho (não é fonte de status)
 ```
 
 Raiz de dados em runtime: `FOGUEIRA_HOME`, senão a pasta `fogueira/` do exe
-(portátil), senão `ProjectDirs`. Contém `settings.json`, `accounts.json`,
-`users/<owner>/instances/`, `java/`, `libraries/`, `assets/`, `versions/`,
-`cache/`, `logs/` e as pastas de drivers/idiomas semeadas no boot
-(`sources/`, `loaders/`, `runtimes/`, `games/`, `languages/`).
+(portátil), senão `ProjectDirs`. Contém `accounts.json`,
+`users/<owner>/{settings.json,instances/}`, `java/`, `libraries/`, `assets/`,
+`versions/`, `cache/`, `logs/` e as pastas semeadas no boot
+(`drivers/{sources,loaders,runtimes,games}/`, `languages/`).
 
 ## Comandos
 
@@ -53,18 +53,20 @@ cargo fmt --all
   (`fabric.mod.json`, `mods.toml`, `pack.mcmeta`, `modrinth.index.json`,
   coordenadas Maven) são specs de arquivo, não lógica de driver.
 - **Nada vem embutido no runtime — tudo padrão é semeado no boot:** drivers
-  (`.f`), idiomas (JSONs) **e as configurações padrão (`settings.json`)** são
-  escritos na pasta de dados na primeira execução (`assets/` → `sources/`,
-  `loaders/`, `runtimes/`, `games/`, `languages/`), **só onde faltarem**;
-  depois disso tudo é lido do disco. A tabela de seed em `drivers.rs` é só
-  empacotamento — nenhuma lógica depende dos nomes dela.
+  (`.f`, em `drivers/`) e idiomas (JSONs) são escritos na pasta de dados na
+  primeira execução (`assets/drivers/` → `drivers/{sources,loaders,
+  runtimes,games}/`, `assets/languages/` → `languages/`), **só onde
+  faltarem** (Configurações pode forçar a recriação dos drivers padrão);
+  depois disso tudo é lido do disco. Configurações são **por usuário**
+  (`users/<owner>/settings.json`) e não são semeadas. A tabela de seed em
+  `drivers.rs` é só empacotamento — nenhuma lógica depende dos nomes dela.
 - **Core sem GUI**, sem `panic!` em caminho de dados; erros `thiserror` +
   `Result` de `error.rs`. Identificadores em inglês; comentários/docs em
   português. Persistência `serde` com `#[serde(default)]`.
 - **i18n:** nenhuma string de UI nem de progresso do núcleo hardcoded
   solta — sempre via variantes de `languages::Text` (enum por local de uso)
   convertidas em runtime dos `crates/core/assets/languages/*.json` (EN +
-  pt-BR, semeados no boot). Idioma padrão (sem `settings.json`): inglês.
+  pt-BR, semeados no boot). Idioma padrão (sem settings do usuário): inglês.
 - **Sem godfiles:** módulo novo ou responsabilidade nova = arquivo novo
   (ver árvores em PLAN §3.2/§3.3).
 
@@ -94,19 +96,19 @@ Conventional Commits em **inglês**, imperativo, uma mudança lógica por commit
 
 ## Status e próximos passos
 
-Ver **§8 Roadmap** e os DoD no [`docs/PLAN.md`](docs/PLAN.md). Resumo:
-**FINAL STEP concluído — release 0.1.0 preparada e auditada**
- (segurança, coerência, portabilidade 100% na pasta `fogueira/`).
-**Correção pós-release aplicada:** `--proto` do curl estava
-`=http:https` (quebrava toda a rede; sintoma no driver `mojang`) →
-`=http,https`, e o `mojang.f` passou a ler o legado
-`minecraftArguments` (pré-1.13) — ver PLAN §8 "Correção pós-release".
-Limitações conhecidas da 0.1.0 (detalhe no PLAN §8 FINAL STEP): Forge/
-NeoForge sem validação ao vivo de processors, atualização de instância
-importada de modpack pendente, exclusões sem confirmação na GUI.
+Ver **§8 Estado atual e próximos passos** no [`docs/PLAN.md`](docs/PLAN.md).
+Resumo: **release 0.1.0 publicada e auditada** (segurança, coerência,
+portabilidade 100% na pasta `fogueira/`), com a correção pós-release do
+`--proto` do curl (`=http,https`) e do legado pré-1.13 no `mojang.f`.
+Limitações conhecidas (detalhe no PLAN §8): Forge/NeoForge sem validação
+ao vivo de processors e atualização de instância importada de modpack
+pendente.
 
 ## Pendências conhecidas
 
 - Tudo que varia é driver Fogo (`.f`) — ver [`docs/FOGO.md`](docs/FOGO.md).
-  Usuário adiciona/sobrescreve em `<root>/sources/*.f` (e irmãos).
-- **JVM:** desempenho máximo — Temurin/HotSpot + flags estilo Aikar's.
+  Usuário adiciona/sobrescreve em `<root>/drivers/sources/*.f` (e irmãos).
+- **JVM:** desempenho máximo — Temurin/HotSpot + flags estilo Aikar's
+  declaradas pelo driver de runtime (`runtime_flags`, literais — heap
+  incluso; **nenhum** argumento Java mora no Rust, nem campo de memória);
+  `java_args` por instância editáveis na GUI, aplicados depois das do driver.

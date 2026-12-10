@@ -14,7 +14,7 @@ use fogueira_core::settings::Settings;
 
 use crate::fire_icon;
 
-fn load_instances(paths: &Paths, owner: Uuid) -> Vec<Instance> {
+fn load_instances(paths: &Paths, owner: &str) -> Vec<Instance> {
     let mut out = Vec::new();
     if let Ok(entries) = std::fs::read_dir(paths.user_instances(owner)) {
         for entry in entries.flatten() {
@@ -68,6 +68,28 @@ impl Page {
     ];
 }
 
+/// Exclusão aguardando confirmação: os botões Excluir só pedem a
+/// confirmação; a ação real roda em `ConfirmDelete`.
+#[derive(Debug, Clone)]
+pub(crate) enum PendingDelete {
+    User(Uuid, String),
+    Instance(Uuid, String),
+    Content(String, String),
+}
+
+impl PendingDelete {
+    pub(crate) fn label(&self) -> &str {
+        match self {
+            PendingDelete::User(_, name)
+            | PendingDelete::Instance(_, name)
+            | PendingDelete::Content(_, name) => name,
+        }
+    }
+}
+
+/// Itens por página do Explorar (também é o `limit` da busca).
+pub(crate) const EXPLORE_PAGE_SIZE: u64 = 20;
+
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     Navigate(Page),
@@ -83,6 +105,8 @@ pub(crate) enum Message {
     ExploreKindChanged(String),
     ExploreSourceChanged(String),
     SearchClicked,
+    ExplorePagePrev,
+    ExplorePageNext,
     ProjectSelected(String),
     InstallContentVersion(String),
     RefreshContent,
@@ -94,13 +118,18 @@ pub(crate) enum Message {
     VersionSearchChanged(String),
     PickVersion(String),
     EditNameChanged(String),
-    EditMemoryChanged(String),
     EditJavaMajorChanged(String),
     EditJavaPathChanged(String),
-    MemoryChanged(f32),
+    EditJavaArgsChanged(String),
     CreateUser,
     ActivateUser(Uuid),
     DeleteUser(Uuid),
+    OpenUserEditor(Uuid),
+    CloseUserEditor,
+    RegenerateUuidV3(Uuid),
+    RegenerateUuidV4(Uuid),
+    CustomUuidChanged(String),
+    SetCustomUuid,
     CreateInstance,
     SelectInstance(Uuid),
     SaveInstanceConfig,
@@ -108,9 +137,12 @@ pub(crate) enum Message {
     EditInstance(Uuid),
     CloseEditor,
     Play,
-    PlaySafe,
     Stop,
     SaveSettings,
+    ForceRecreateDrivers,
+    ToggleShowUuid,
+    ConfirmDelete,
+    CancelDelete,
     OpenLanguagePicker,
     CloseLanguagePicker,
     LanguageSearchChanged(String),
@@ -165,7 +197,8 @@ pub(crate) struct App {
     pub(crate) status: String,
     pub(crate) page: Page,
     pub(crate) accounts: Vec<Account>,
-    pub(crate) active_user: Option<Uuid>,
+    /// Usuário ativo pelo **nome literal** (chave de `users/<username>/`).
+    pub(crate) active_user: Option<String>,
     pub(crate) player_name: String,
     pub(crate) java_provider: String,
     pub(crate) new_name: String,
@@ -186,12 +219,29 @@ pub(crate) struct App {
     pub(crate) explore_kind: String,
     pub(crate) explore_source: String,
     pub(crate) explore_results: Vec<fogueira_core::sources::SearchHit>,
+    /// Total de hits da última busca (base do `1/5` da paginação).
+    pub(crate) explore_total: u64,
+    /// Offset atual da paginação do Explorar (múltiplo de `EXPLORE_PAGE_SIZE`).
+    pub(crate) explore_offset: u64,
     pub(crate) explore_selected: Option<String>,
     pub(crate) explore_versions: Vec<fogueira_core::sources::ProjectVersion>,
     pub(crate) search_rx: Option<std::sync::mpsc::Receiver<(u64, SearchChannelResult)>>,
     pub(crate) project_versions_rx: Option<std::sync::mpsc::Receiver<(u64, ProjectVersionsResult)>>,
     pub(crate) content_rx: Option<std::sync::mpsc::Receiver<ContentEvent>>,
     pub(crate) installed_content: Vec<fogueira_core::content::scan::InstalledContent>,
+    /// Versão nova encontrada pela checagem pós-scan, por chave de conteúdo
+    /// (`subdir/filename` → `version_id`). Botão Atualizar só existe aqui.
+    pub(crate) content_updates: std::collections::HashMap<String, String>,
+    pub(crate) content_update_rx:
+        Option<std::sync::mpsc::Receiver<(u64, std::collections::HashMap<String, String>)>>,
+    pub(crate) content_update_gen: u64,
+    /// Exclusão pedida, aguardando confirmação (nenhuma sem ela).
+    pub(crate) pending_delete: Option<PendingDelete>,
+    /// UUID visível na subpágina de edição do usuário (toggle; censurado
+    /// de novo ao sair dela ou da página Conta).
+    pub(crate) show_uuid: bool,
+    /// Usuário sendo editado na subpágina de Conta (por id interno).
+    pub(crate) editing_user: Option<Uuid>,
     pub(crate) content_scan_rx: Option<std::sync::mpsc::Receiver<(u64, ContentScanResult)>>,
     /// Geração monotônica dos jobs (tokens anti-resultado-obsoleto) e a
     /// geração esperada de cada canal.
@@ -205,8 +255,8 @@ pub(crate) struct App {
     pub(crate) content_scan_gen: u64,
     /// Instância capturada pelo scan em voo (descarta resultado trocado).
     pub(crate) content_scan_instance: Option<Uuid>,
-    /// Memória global ainda não salva (draft do slider; grava só em SaveSettings).
-    pub(crate) memory_draft_mb: u32,
+    /// Rascunho do UUID personalizado (página Conta, usuário ativo).
+    pub(crate) custom_uuid: String,
     pub(crate) driver_infos: Vec<fogueira_core::drivers::DriverInfo>,
     pub(crate) language: Language,
     /// Mapa `Text -> String` convertido dos `languages/*.json` no boot/troca.
@@ -221,9 +271,9 @@ pub(crate) struct App {
     pub(crate) edit_name: String,
     pub(crate) edit_version: String,
     pub(crate) editing: Option<Uuid>,
-    pub(crate) edit_memory: String,
     pub(crate) edit_java_major: String,
     pub(crate) edit_java_path: String,
+    pub(crate) edit_java_args: String,
     pub(crate) console: Vec<String>,
     pub(crate) handle: Option<LaunchHandle>,
     pub(crate) install_rx: Option<std::sync::mpsc::Receiver<InstallEvent>>,
@@ -236,17 +286,17 @@ impl Default for App {
         let paths = Paths::resolve().unwrap_or_else(|_| Paths::with_root("."));
         let _ = fogueira_core::logging::init(&paths);
         let _ = fogueira_core::boot::ensure_defaults(&paths);
-        let settings = Settings::load(&paths).unwrap_or_default();
-        let language = Language::from_id(&settings.language);
         let store = AccountStore::load(&paths).unwrap_or_default();
         let active_user = store.active;
-        let instances = match active_user {
+        // Configurações **do usuário ativo** (sem conta: legado da raiz).
+        let settings = Settings::load_for(&paths, active_user.as_deref()).unwrap_or_default();
+        let language = Language::from_id(&settings.language);
+        let instances = match &active_user {
             Some(owner) => load_instances(&paths, owner),
             None => Vec::new(),
         };
         let selected = if instances.is_empty() { None } else { Some(0) };
         let java_provider = settings.java_provider.clone().unwrap_or_default();
-        let memory_draft_mb = settings.memory_max_mb;
         let driver_infos = fogueira_core::drivers::DriverRegistry::load(&paths, default_client())
             .map(|registry| registry.infos())
             .unwrap_or_default();
@@ -285,12 +335,20 @@ impl Default for App {
             explore_kind: "mod".to_string(),
             explore_source: String::new(),
             explore_results: Vec::new(),
+            explore_total: 0,
+            explore_offset: 0,
             explore_selected: None,
             explore_versions: Vec::new(),
             search_rx: None,
             project_versions_rx: None,
             content_rx: None,
             installed_content: Vec::new(),
+            content_updates: std::collections::HashMap::new(),
+            content_update_rx: None,
+            content_update_gen: 0,
+            pending_delete: None,
+            show_uuid: false,
+            editing_user: None,
             content_scan_rx: None,
             job_gen: 0,
             versions_gen: 0,
@@ -301,7 +359,7 @@ impl Default for App {
             content_gen: 0,
             content_scan_gen: 0,
             content_scan_instance: None,
-            memory_draft_mb,
+            custom_uuid: String::new(),
             driver_infos,
             language,
             texts,
@@ -315,9 +373,9 @@ impl Default for App {
             edit_name: String::new(),
             edit_version: String::new(),
             editing: None,
-            edit_memory: String::new(),
             edit_java_major: String::new(),
             edit_java_path: String::new(),
+            edit_java_args: String::new(),
             console: Vec::new(),
             handle: None,
             install_rx: None,
@@ -339,10 +397,9 @@ impl Default for App {
             &[("path", app.paths.root().display().to_string())],
         ));
         match &app.active_account() {
-            Some(account) => app.log(app.tr_repl(
-                Text::AppUserActive,
-                &[("name", account.username.clone()), ("uuid", account.uuid())],
-            )),
+            Some(account) => {
+                app.log(app.tr_repl(Text::AppUserActive, &[("name", account.username.clone())]))
+            }
             None => app.log(app.tr(Text::AppNoUser)),
         }
         app.log(app.tr_repl(
@@ -397,16 +454,28 @@ impl App {
         }
     }
     pub(crate) fn active_account(&self) -> Option<Account> {
-        let id = self.active_user?;
+        let name = self.active_user.as_ref()?;
         self.accounts
             .iter()
-            .find(|account| account.id == id)
+            .find(|account| account.username == *name)
             .cloned()
     }
     /// Próximo token de geração para um job novo.
     pub(crate) fn next_gen(&mut self) -> u64 {
         self.job_gen += 1;
         self.job_gen
+    }
+
+    /// Zera resultados e paginação do Explorar (nova busca, troca de
+    /// fonte/categoria, troca de instância, saída da página).
+    pub(crate) fn reset_explore(&mut self) {
+        self.explore_results.clear();
+        self.explore_total = 0;
+        self.explore_offset = 0;
+        self.explore_selected = None;
+        self.explore_versions.clear();
+        self.search_rx = None;
+        self.project_versions_rx = None;
     }
 
     /// Recarrega `driver_infos` do disco (drivers novos/alterados sem
@@ -447,13 +516,26 @@ impl App {
         let store = AccountStore::load(&self.paths).unwrap_or_default();
         self.accounts = store.accounts;
         self.active_user = store.active;
+        // Trocar de usuário troca as configurações (e o idioma) junto:
+        // nada vaza de uma conta para outra.
+        self.reload_settings_for_active();
         self.reload_instances();
+    }
+    /// Recarrega as preferências **do usuário ativo** (arquivo dele, ou os
+    /// padrões) e reaplica idioma/provedor nos drafts da tela.
+    fn reload_settings_for_active(&mut self) {
+        let settings =
+            Settings::load_for(&self.paths, self.active_user.as_deref()).unwrap_or_default();
+        self.language = Language::from_id(&settings.language);
+        self.texts = fogueira_core::languages::dictionary(&self.paths, self.language);
+        self.java_provider = settings.java_provider.clone().unwrap_or_default();
+        self.settings = settings;
     }
     fn reload_instances(&mut self) {
         // Preserva a seleção pelo id (índice é derivado): recarregar não
         // pode pular para a primeira instância sem motivo.
         let previous_id = self.selected_instance().map(|instance| instance.id);
-        self.instances = match self.active_user {
+        self.instances = match &self.active_user {
             Some(owner) => load_instances(&self.paths, owner),
             None => Vec::new(),
         };
@@ -490,23 +572,20 @@ impl App {
                 };
                 self.edit_name = instance.name.clone();
                 self.edit_version = instance.game_version.clone();
-                self.edit_memory = instance
-                    .memory_max_mb
-                    .map(|value| value.to_string())
-                    .unwrap_or_default();
                 self.edit_java_major = instance
                     .java_major_override
                     .map(|value| value.to_string())
                     .unwrap_or_default();
                 self.edit_java_path = instance.java_path.clone().unwrap_or_default();
+                self.edit_java_args = instance.java_args.join(" ");
             }
             None => {
                 self.edit_loader.clear();
                 self.edit_name.clear();
                 self.edit_version.clear();
-                self.edit_memory.clear();
                 self.edit_java_major.clear();
                 self.edit_java_path.clear();
+                self.edit_java_args.clear();
             }
         }
     }

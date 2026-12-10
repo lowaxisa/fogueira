@@ -48,7 +48,8 @@ pub(crate) fn content_page(state: &App) -> Element<'_, Message> {
             .as_ref()
             .and_then(|metadata| metadata.version.as_deref())
             .unwrap_or("");
-        let line = state.tr_repl(
+        let outdated = state.content_updates.contains_key(&item.key());
+        let mut line = state.tr_repl(
             Text::ContentLine,
             &[
                 ("name", item.display_name.clone()),
@@ -57,23 +58,31 @@ pub(crate) fn content_page(state: &App) -> Element<'_, Message> {
                 ("status", status),
             ],
         );
-        list = list.push(
-            row![
-                text(line).width(Length::Fill),
-                button(text(if item.enabled {
-                    state.tr(Text::ContentToggleOff)
-                } else {
-                    state.tr(Text::ContentToggleOn)
-                }))
-                .on_press(Message::ToggleContent(item.key())),
+        if outdated {
+            line = format!("{line} · {}", state.tr(Text::ContentOutdated));
+        }
+        let mut buttons = row![
+            text(line).width(Length::Fill),
+            button(text(if item.enabled {
+                state.tr(Text::ContentToggleOff)
+            } else {
+                state.tr(Text::ContentToggleOn)
+            }))
+            .on_press(Message::ToggleContent(item.key())),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        // Atualizar só existe quando a checagem encontrou versão nova.
+        if outdated {
+            buttons = buttons.push(
                 button(text(state.tr(Text::ContentUpdate)))
                     .on_press(Message::UpdateContent(item.key())),
-                button(text(state.tr(Text::CommonDelete)))
-                    .on_press(Message::DeleteContent(item.key())),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+            );
+        }
+        buttons = buttons.push(
+            button(text(state.tr(Text::CommonDelete))).on_press(Message::DeleteContent(item.key())),
         );
+        list = list.push(buttons);
     }
     col.push(scrollable(list).height(Length::Fill)).into()
 }

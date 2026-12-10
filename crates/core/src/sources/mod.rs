@@ -1,8 +1,9 @@
 //! Fontes de conteúdo (Modrinth, ...) abstraídas por drivers Fogo.
 //!
 //! O núcleo só enxerga o trait [`ModSource`] e os tipos normalizados abaixo. Os
-//! endpoints concretos vivem nos arquivos `.f` embutidos em
-//! `crates/core/assets/sources`.
+//! endpoints concretos vivem nos arquivos `.f` em
+//! `crates/core/assets/drivers/sources` (semeados no boot em
+//! `<raiz>/drivers/sources/`).
 
 pub mod runtime;
 
@@ -120,6 +121,10 @@ pub struct VersionDependency {
 pub struct ProjectVersion {
     pub id: String,
     pub name: String,
+    /// Número de versão declarado pela fonte (ex.: Modrinth `version_number`).
+    pub version_number: Option<String>,
+    /// Data de publicação declarada pela fonte (ISO 8601, comparável como texto).
+    pub date_published: Option<String>,
     pub game_versions: Vec<String>,
     pub loaders: Vec<String>,
     pub release_type: Option<String>,
@@ -134,6 +139,45 @@ impl ProjectVersion {
             .iter()
             .find(|file| file.primary)
             .or_else(|| self.files.first())
+    }
+}
+
+/// A versão mais nova da lista, segundo o que a fonte declarou: maior
+/// `date_published`, senão maior `version_number` (faixas estilo Maven),
+/// senão a primeira (convenção das fontes: lista já vem da mais nova).
+pub fn newest_version(versions: &[ProjectVersion]) -> Option<&ProjectVersion> {
+    use crate::content::version_range::compare_versions;
+    versions.iter().max_by(|a, b| {
+        let by_date = a
+            .date_published
+            .as_deref()
+            .unwrap_or_default()
+            .cmp(b.date_published.as_deref().unwrap_or_default());
+        if by_date != std::cmp::Ordering::Equal
+            && (a.date_published.is_some() || b.date_published.is_some())
+        {
+            return by_date;
+        }
+        compare_versions(
+            a.version_number.as_deref().unwrap_or_default(),
+            b.version_number.as_deref().unwrap_or_default(),
+        )
+    })
+}
+
+/// A versão candidata a atualizar o que está instalado (`installed_id`), ou
+/// `None` quando já é a mais nova. Identidade manda: se a mais nova tem outro
+/// id, há atualização — mesmo que `installed_id` nem esteja na lista (ex.:
+/// filtro mudou). Sem proveniência (`None`), a mais nova é a candidata.
+pub fn outdated_candidate<'a>(
+    installed_id: Option<&str>,
+    versions: &'a [ProjectVersion],
+) -> Option<&'a ProjectVersion> {
+    let newest = newest_version(versions)?;
+    if Some(newest.id.as_str()) == installed_id {
+        None
+    } else {
+        Some(newest)
     }
 }
 
@@ -153,7 +197,6 @@ pub struct Project {
 /// Metadados do driver.
 #[derive(Debug, Clone)]
 pub struct SourceMeta {
-    pub api: u32,
     pub id: String,
     pub name: String,
     pub kinds: Vec<ContentKind>,

@@ -11,6 +11,17 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.version_picker_open = false;
             state.loader_picker_open = false;
             state.language_picker_open = false;
+            // Confirmação pendente, subpágina de edição e UUID visível não
+            // sobrevivem à troca de página.
+            state.pending_delete = None;
+            if page != Page::Account {
+                state.editing_user = None;
+                state.show_uuid = false;
+            }
+            // Sair do Explorar zera busca/paginação: voltar é página 1 limpa.
+            if page != Page::Explore {
+                state.reset_explore();
+            }
             if page != Page::Instances {
                 state.editing = None;
             }
@@ -99,17 +110,12 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.explore_kind = kind;
             // Resultado/versões eram da combinação anterior: limpar para
             // não instalar (com proveniência errada) a partir deles.
-            state.explore_results.clear();
-            state.explore_selected = None;
-            state.explore_versions.clear();
-            state.project_versions_rx = None;
+            // A paginação volta para a primeira página.
+            state.reset_explore();
         }
         Message::ExploreSourceChanged(source) => {
             state.explore_source = source.clone();
-            state.explore_results.clear();
-            state.explore_selected = None;
-            state.explore_versions.clear();
-            state.project_versions_rx = None;
+            state.reset_explore();
             // Se o tipo atual não é suportado pela nova fonte, usa o primeiro dela.
             let kinds: Vec<String> = state
                 .driver_infos
@@ -127,7 +133,23 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                 state.explore_kind = kinds[0].clone();
             }
         }
-        Message::SearchClicked => state.spawn_search(),
+        Message::SearchClicked => {
+            // Busca nova sempre começa na primeira página.
+            state.explore_offset = 0;
+            state.spawn_search();
+        }
+        Message::ExplorePagePrev => {
+            if state.explore_offset >= super::EXPLORE_PAGE_SIZE {
+                state.explore_offset -= super::EXPLORE_PAGE_SIZE;
+                state.spawn_search();
+            }
+        }
+        Message::ExplorePageNext => {
+            if state.explore_offset + super::EXPLORE_PAGE_SIZE < state.explore_total {
+                state.explore_offset += super::EXPLORE_PAGE_SIZE;
+                state.spawn_search();
+            }
+        }
         Message::ProjectSelected(id) => {
             state.explore_selected = Some(id);
             state.explore_versions.clear();
@@ -136,18 +158,34 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
         Message::InstallContentVersion(version_id) => state.spawn_content_install(&version_id),
         Message::RefreshContent => state.spawn_content_scan(),
         Message::ToggleContent(key) => state.toggle_content(&key),
-        Message::DeleteContent(key) => state.delete_content(&key),
+        // Excluir pede confirmação antes de qualquer remoção.
+        Message::DeleteContent(key) => {
+            let label = state
+                .installed_content
+                .iter()
+                .find(|item| item.key() == key)
+                .map(|item| item.display_name.clone())
+                .unwrap_or_else(|| key.clone());
+            state.pending_delete = Some(super::PendingDelete::Content(key, label));
+        }
         Message::UpdateContent(key) => state.spawn_content_update(&key),
         Message::EditNameChanged(value) => state.edit_name = value,
-        Message::EditMemoryChanged(value) => state.edit_memory = value,
         Message::EditJavaMajorChanged(value) => state.edit_java_major = value,
         Message::EditJavaPathChanged(value) => state.edit_java_path = value,
-        Message::MemoryChanged(value) => state.memory_draft_mb = value as u32,
+        Message::EditJavaArgsChanged(value) => state.edit_java_args = value,
         Message::CreateUser => state.create_user(),
         Message::ActivateUser(id) => state.activate_user(id),
-        Message::DeleteUser(id) => state.delete_user(id),
+        Message::DeleteUser(id) => {
+            let label = state
+                .accounts
+                .iter()
+                .find(|account| account.id == id)
+                .map(|account| account.username.clone())
+                .unwrap_or_default();
+            state.pending_delete = Some(super::PendingDelete::User(id, label));
+        }
         Message::CreateInstance => {
-            let Some(owner) = state.active_user else {
+            let Some(owner) = state.active_user.clone() else {
                 let message = state.tr(Text::MsgCreateUserFirst);
                 state.say(message);
                 return Task::none();
@@ -196,26 +234,58 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.sync_edit_fields();
             // Versões do Explorar foram filtradas para a instância anterior
             // e o conteúdo listado é o dela: nada disso vale para a nova.
-            state.explore_selected = None;
-            state.explore_versions.clear();
-            state.project_versions_rx = None;
+            state.reset_explore();
             state.installed_content.clear();
+            state.content_updates.clear();
+            state.content_update_rx = None;
         }
         Message::EditInstance(id) => {
             state.selected = state.instances.iter().position(|item| item.id == id);
             state.editing = Some(id);
             state.loaded_instance = None;
             state.sync_edit_fields();
-            state.explore_selected = None;
-            state.explore_versions.clear();
-            state.project_versions_rx = None;
+            state.reset_explore();
             state.installed_content.clear();
+            state.content_updates.clear();
+            state.content_update_rx = None;
         }
         Message::CloseEditor => state.editing = None,
         Message::SaveInstanceConfig => state.save_instance_config(),
-        Message::DeleteInstance(id) => state.delete_instance(id),
-        Message::Play => state.play_selected(false),
-        Message::PlaySafe => state.play_selected(true),
+        Message::DeleteInstance(id) => {
+            let label = state
+                .instances
+                .iter()
+                .find(|instance| instance.id == id)
+                .map(|instance| instance.name.clone())
+                .unwrap_or_default();
+            state.pending_delete = Some(super::PendingDelete::Instance(id, label));
+        }
+        Message::ConfirmDelete => match state.pending_delete.take() {
+            Some(super::PendingDelete::User(id, _)) => state.delete_user(id),
+            Some(super::PendingDelete::Instance(id, _)) => state.delete_instance(id),
+            Some(super::PendingDelete::Content(key, _)) => state.delete_content(&key),
+            None => {}
+        },
+        Message::CancelDelete => state.pending_delete = None,
+        Message::ToggleShowUuid => state.show_uuid = !state.show_uuid,
+        Message::OpenUserEditor(id) => {
+            state.editing_user = Some(id);
+            state.show_uuid = false;
+            state.custom_uuid.clear();
+        }
+        Message::CloseUserEditor => {
+            state.editing_user = None;
+            state.show_uuid = false;
+        }
+        Message::RegenerateUuidV3(id) => {
+            state.regenerate_uuid(id, fogueira_core::accounts::PlayerUuidKind::V3)
+        }
+        Message::RegenerateUuidV4(id) => {
+            state.regenerate_uuid(id, fogueira_core::accounts::PlayerUuidKind::V4)
+        }
+        Message::CustomUuidChanged(value) => state.custom_uuid = value,
+        Message::SetCustomUuid => state.set_custom_uuid(),
+        Message::Play => state.play_selected(),
         Message::Stop => {
             if let Some(handle) = &mut state.handle {
                 match handle.kill() {
@@ -239,10 +309,11 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                 Some(provider)
             };
             let old_provider = state.settings.java_provider.clone();
-            let old_memory = state.settings.memory_max_mb;
             state.settings.java_provider = new_provider;
-            state.settings.memory_max_mb = state.memory_draft_mb;
-            match state.settings.save(&state.paths) {
+            match state
+                .settings
+                .save_for(&state.paths, state.active_user.as_deref())
+            {
                 Ok(()) => {
                     let message = state.tr(Text::MsgSettingsSaved);
                     state.say(message);
@@ -250,7 +321,6 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                 Err(err) => {
                     // Reverte o estado em memória: arquivo não foi gravado.
                     state.settings.java_provider = old_provider;
-                    state.settings.memory_max_mb = old_memory;
                     let message = state.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
                     state.say(message);
                 }
@@ -267,7 +337,10 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             // Se o save falhar, reverte o id em memória (texts já é o antigo).
             let old_language_id = state.settings.language.clone();
             state.settings.language = language.id().to_string();
-            match state.settings.save(&state.paths) {
+            match state
+                .settings
+                .save_for(&state.paths, state.active_user.as_deref())
+            {
                 Ok(()) => {
                     state.language = language;
                     state.texts = fogueira_core::languages::dictionary(&state.paths, language);
@@ -276,6 +349,25 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                 Err(err) => {
                     state.settings.language = old_language_id;
                     let message = state.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
+                    state.say(message);
+                }
+            }
+        }
+        Message::ForceRecreateDrivers => {
+            // Sobrescreve só os drivers padrão shipped em drivers/;
+            // extras do usuário ficam intactos.
+            match fogueira_core::drivers::force_default_drivers(&state.paths) {
+                Ok(count) => {
+                    state.refresh_driver_infos();
+                    let message =
+                        state.tr_repl(Text::MsgDriversRecreated, &[("count", count.to_string())]);
+                    state.say(message);
+                }
+                Err(err) => {
+                    let message = state.tr_repl(
+                        Text::MsgRecreateDriversFailed,
+                        &[("error", err.to_string())],
+                    );
                     state.say(message);
                 }
             }
@@ -297,6 +389,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.drain_project_versions();
             state.drain_content();
             state.drain_content_scan();
+            state.drain_content_update_check();
         }
         Message::Quit => return iced::exit(),
     }

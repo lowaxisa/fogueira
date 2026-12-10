@@ -136,21 +136,6 @@ impl<'a> FogoGame<'a> {
     }
 }
 
-/// Pergunta (opcional) ao driver do jogo o maior `pack_format` de resource
-/// pack suportado por `game_version`. `None` = driver não sabe / sem limite.
-pub fn pack_format_max(driver: &Driver, game_version: &str) -> Option<u32> {
-    let mut ctx = HashMap::new();
-    ctx.insert(
-        "game_version".to_string(),
-        Value::str(game_version.to_string()),
-    );
-    let value = driver.call("pack_format_max", Value::map(ctx)).ok()?;
-    match value {
-        Value::Number(number) if number >= 0.0 => Some(number as u32),
-        _ => None,
-    }
-}
-
 fn get(value: &Value, key: &str) -> Option<Value> {
     match value {
         Value::Map(map) => map.borrow().get(key).cloned(),

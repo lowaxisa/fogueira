@@ -11,15 +11,15 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - ahash 0.7.9 — MIT OR Apache-2.0
 - ahash 0.8.16 — MIT OR Apache-2.0
 - allocator-api2 0.2.22 — MIT OR Apache-2.0
+- android_system_properties 0.1.7 — MIT OR Apache-2.0
 - android-activity 0.6.1 — MIT OR Apache-2.0
 - android-properties 0.2.2 — MIT
-- android_system_properties 0.1.7 — MIT OR Apache-2.0
 - approx 0.5.1 — Apache-2.0
 - arbitrary 1.5.0 — MIT OR Apache-2.0
 - arrayref 0.3.9 — BSD-2-Clause
 - arrayvec 0.7.9 — MIT OR Apache-2.0
-- as-raw-xcb-connection 1.0.1 — MIT OR Apache-2.0
 - ash 0.37.3+1.3.251 — MIT OR Apache-2.0
+- as-raw-xcb-connection 1.0.1 — MIT OR Apache-2.0
 - async-broadcast 0.7.2 — MIT OR Apache-2.0
 - async-channel 2.5.0 — Apache-2.0 OR MIT
 - async-executor 1.14.1 — Apache-2.0 OR MIT
@@ -33,15 +33,15 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - async-trait 0.1.92 — MIT OR Apache-2.0
 - atomic-waker 1.1.2 — Apache-2.0 OR MIT
 - autocfg 1.5.1 — Apache-2.0 OR MIT
-- bit-set 0.5.3 — MIT/Apache-2.0
-- bit-vec 0.6.3 — MIT/Apache-2.0
 - bit_field 0.10.4 — MIT OR Apache-2.0
 - bitflags 1.3.2 — MIT/Apache-2.0
 - bitflags 2.13.2 — MIT OR Apache-2.0
+- bit-set 0.5.3 — MIT/Apache-2.0
+- bit-vec 0.6.3 — MIT/Apache-2.0
 - block 0.1.6 — MIT
+- block2 0.5.1 — MIT
 - block-buffer 0.10.4 — MIT OR Apache-2.0
 - block-buffer 0.12.2 — MIT OR Apache-2.0
-- block2 0.5.1 — MIT
 - blocking 1.7.0 — Apache-2.0 OR MIT
 - bumpalo 3.20.4 — MIT OR Apache-2.0
 - by_address 1.2.1 — MIT OR Apache-2.0
@@ -56,14 +56,14 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - calloop-wayland-source 0.3.0 — MIT
 - calloop-wayland-source 0.4.2 — MIT
 - cc 1.13.0 — MIT OR Apache-2.0
-- cfg-if 1.0.5 — MIT OR Apache-2.0
 - cfg_aliases 0.1.1 — MIT
 - cfg_aliases 0.2.2 — MIT
+- cfg-if 1.0.5 — MIT OR Apache-2.0
 - cipher 0.4.4 — MIT OR Apache-2.0
-- clipboard-win 5.5.0 — BSL-1.0
 - clipboard_macos 0.1.1 — Apache-2.0
 - clipboard_wayland 0.2.2 — Apache-2.0
 - clipboard_x11 0.4.3 — MIT
+- clipboard-win 5.5.0 — BSL-1.0
 - codespan-reporting 0.11.1 — Apache-2.0
 - color_quant 1.1.0 — MIT
 - com 0.6.0 — MIT
@@ -71,8 +71,8 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - com_macros_support 0.6.0 — MIT
 - combine 4.6.10 — MIT
 - concurrent-queue 2.5.0 — Apache-2.0 OR MIT
-- const-oid 0.10.3 — Apache-2.0 OR MIT
 - constant_time_eq 0.3.1 — CC0-1.0 OR MIT-0 OR Apache-2.0
+- const-oid 0.10.3 — Apache-2.0 OR MIT
 - core-foundation 0.9.4 — MIT OR Apache-2.0
 - core-foundation-sys 0.8.7 — MIT OR Apache-2.0
 - core-graphics 0.23.2 — MIT OR Apache-2.0
@@ -81,8 +81,8 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - cpufeatures 0.2.17 — MIT OR Apache-2.0
 - cpufeatures 0.3.1 — MIT OR Apache-2.0
 - crc 3.4.0 — MIT OR Apache-2.0
-- crc-catalog 2.5.0 — MIT OR Apache-2.0
 - crc32fast 1.5.6 — MIT OR Apache-2.0
+- crc-catalog 2.5.0 — MIT OR Apache-2.0
 - crossbeam-deque 0.8.8 — MIT OR Apache-2.0
 - crossbeam-epoch 0.9.21 — MIT OR Apache-2.0
 - crossbeam-utils 0.8.23 — MIT OR Apache-2.0
@@ -132,9 +132,9 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - filetime 0.2.30 — MIT/Apache-2.0
 - find-msvc-tools 0.1.17 — MIT OR Apache-2.0
 - flate2 1.1.11 — MIT OR Apache-2.0
-- font-types 0.7.3 — MIT OR Apache-2.0
 - fontconfig-parser 0.5.9 — MIT
 - fontdb 0.16.2 — MIT
+- font-types 0.7.3 — MIT OR Apache-2.0
 - foreign-types 0.5.0 — MIT/Apache-2.0
 - foreign-types-macros 0.2.4 — MIT/Apache-2.0
 - foreign-types-shared 0.3.1 — MIT/Apache-2.0
@@ -159,8 +159,8 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - glow 0.13.1 — MIT OR Apache-2.0 OR Zlib
 - glutin_wgl_sys 0.5.0 — Apache-2.0
 - gpu-alloc 0.6.2 — MIT OR Apache-2.0
-- gpu-alloc-types 0.3.1 — MIT OR Apache-2.0
 - gpu-allocator 0.25.0 — MIT OR Apache-2.0
+- gpu-alloc-types 0.3.1 — MIT OR Apache-2.0
 - gpu-descriptor 0.2.4 — MIT OR Apache-2.0
 - gpu-descriptor-types 0.1.2 — MIT OR Apache-2.0
 - guillotiere 0.6.2 — MIT/Apache-2.0
@@ -171,6 +171,7 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - hassle-rs 0.11.0 — MIT
 - hermit-abi 0.5.3 — MIT OR Apache-2.0
 - hex 0.4.3 — MIT OR Apache-2.0
+- hexf-parse 0.2.1 — CC0-1.0
 - hmac 0.12.1 — MIT OR Apache-2.0
 - hybrid-array 0.4.15 — MIT OR Apache-2.0
 - iced 0.13.1 — MIT
@@ -198,8 +199,8 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - jpeg-decoder 0.3.2 — MIT OR Apache-2.0
 - js-sys 0.3.107 — MIT OR Apache-2.0
 - kamadak-exif 0.5.5 — BSD-2-Clause
-- khronos-egl 6.0.0 — MIT/Apache-2.0
 - khronos_api 3.1.0 — Apache-2.0
+- khronos-egl 6.0.0 — MIT/Apache-2.0
 - kurbo 0.10.4 — MIT OR Apache-2.0
 - lebe 0.5.3 — BSD-3-Clause
 - libc 0.2.191 — MIT OR Apache-2.0
@@ -232,12 +233,12 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - ndk-sys 0.5.0+25.2.9519653 — MIT OR Apache-2.0
 - ndk-sys 0.6.0+11769913 — MIT OR Apache-2.0
 - nix 0.29.0 — MIT
-- num-conv 0.2.2 — MIT OR Apache-2.0
-- num-traits 0.2.19 — MIT OR Apache-2.0
 - num_enum 0.7.6 — BSD-3-Clause OR MIT OR Apache-2.0
 - num_enum_derive 0.7.6 — BSD-3-Clause OR MIT OR Apache-2.0
+- num-conv 0.2.2 — MIT OR Apache-2.0
+- num-traits 0.2.19 — MIT OR Apache-2.0
 - objc 0.2.7 — MIT
-- objc-sys 0.3.5 — MIT
+- objc_exception 0.1.2 — MIT
 - objc2 0.5.3 — MIT
 - objc2 0.6.5 — MIT
 - objc2-app-kit 0.2.2 — MIT
@@ -260,7 +261,7 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - objc2-ui-kit 0.2.2 — MIT
 - objc2-uniform-type-identifiers 0.2.2 — MIT
 - objc2-user-notifications 0.2.2 — MIT
-- objc_exception 0.1.2 — MIT
+- objc-sys 0.3.5 — MIT
 - once_cell 1.21.4 — MIT OR Apache-2.0
 - option-ext 0.2.0 — MPL-2.0
 - orbclient 0.3.55 — MIT
@@ -292,14 +293,12 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - powerfmt 0.2.1 — MIT OR Apache-2.0
 - ppv-lite86 0.2.21 — MIT OR Apache-2.0
 - presser 0.3.1 — MIT OR Apache-2.0
-- proc-macro-crate 3.5.0 — MIT OR Apache-2.0
 - proc-macro2 1.0.107 — MIT OR Apache-2.0
+- proc-macro-crate 3.5.0 — MIT OR Apache-2.0
 - profiling 1.0.18 — MIT OR Apache-2.0
 - qoi 0.4.1 — MIT/Apache-2.0
 - quick-xml 0.41.0 — MIT
 - quote 1.0.47 — MIT OR Apache-2.0
-- r-efi 5.3.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
-- r-efi 7.2.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
 - rand 0.8.8 — MIT OR Apache-2.0
 - rand_chacha 0.3.1 — MIT OR Apache-2.0
 - rand_core 0.6.4 — MIT OR Apache-2.0
@@ -315,12 +314,14 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - redox_syscall 0.9.5 — MIT
 - redox_users 0.4.6 — MIT
 - redox_users 0.5.3 — MIT
+- r-efi 5.3.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
+- r-efi 7.2.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
 - renderdoc-sys 1.1.0 — MIT OR Apache-2.0
 - roxmltree 0.21.2 — MIT OR Apache-2.0
-- rust-ini 0.18.0 — MIT
+- rustc_version 0.4.1 — MIT OR Apache-2.0
 - rustc-hash 1.1.0 — Apache-2.0/MIT
 - rustc-hash 2.1.4 — Apache-2.0 OR MIT
-- rustc_version 0.4.1 — MIT OR Apache-2.0
+- rust-ini 0.18.0 — MIT
 - rustix 0.38.44 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - rustix 1.1.6 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - rustversion 1.0.23 — MIT OR Apache-2.0
@@ -336,13 +337,14 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - serde_derive 1.0.230 — MIT OR Apache-2.0
 - serde_json 1.0.157 — MIT OR Apache-2.0
 - serde_repr 0.1.21 — MIT OR Apache-2.0
+- serde_spanned 1.1.3 — MIT OR Apache-2.0
 - sha1 0.10.7 — MIT OR Apache-2.0
 - sha1 0.11.0 — MIT OR Apache-2.0
 - sha2 0.11.3 — MIT OR Apache-2.0
 - shlex 2.0.1 — MIT OR Apache-2.0
 - signal-hook-registry 1.4.9 — MIT OR Apache-2.0
-- simd-adler32 0.3.10 — MIT
 - simd_cesu8 1.2.1 — Apache-2.0 OR MIT
+- simd-adler32 0.3.10 — MIT
 - simdutf8 0.1.5 — MIT OR Apache-2.0
 - siphasher 1.0.4 — MIT OR Apache-2.0
 - skrifa 0.22.3 — MIT OR Apache-2.0
@@ -377,12 +379,14 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - time-core 0.1.9 — MIT OR Apache-2.0
 - tiny-skia 0.11.4 — BSD-3-Clause
 - tiny-skia-path 0.11.4 — BSD-3-Clause
-- tiny-xlib 0.2.5 — MIT OR Apache-2.0 OR Zlib
 - tinyvec 1.13.3 — Zlib OR Apache-2.0 OR MIT
+- tiny-xlib 0.2.5 — MIT OR Apache-2.0 OR Zlib
 - tokio 1.54.1 — MIT
+- toml 1.2.3+spec-1.1.0 — MIT OR Apache-2.0
 - toml_datetime 1.1.3+spec-1.1.0 — MIT OR Apache-2.0
 - toml_edit 0.25.21+spec-1.1.0 — MIT OR Apache-2.0
 - toml_parser 1.1.7+spec-1.1.0 — MIT OR Apache-2.0
+- toml_writer 1.2.0+spec-1.1.0 — MIT OR Apache-2.0
 - tracing 0.1.44 — MIT
 - tracing-attributes 0.1.31 — MIT
 - tracing-core 0.1.36 — MIT
@@ -437,14 +441,6 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - winapi-x86_64-pc-windows-gnu 0.4.0 — MIT/Apache-2.0
 - window_clipboard 0.4.1 — MIT
 - windows 0.52.0 — MIT OR Apache-2.0
-- windows-core 0.52.0 — MIT OR Apache-2.0
-- windows-link 0.101.0 — MIT OR Apache-2.0
-- windows-link 0.2.1 — MIT OR Apache-2.0
-- windows-sys 0.101.0 — MIT OR Apache-2.0
-- windows-sys 0.52.0 — MIT OR Apache-2.0
-- windows-sys 0.59.0 — MIT OR Apache-2.0
-- windows-sys 0.61.2 — MIT OR Apache-2.0
-- windows-targets 0.52.6 — MIT OR Apache-2.0
 - windows_aarch64_gnullvm 0.52.6 — MIT OR Apache-2.0
 - windows_aarch64_msvc 0.52.6 — MIT OR Apache-2.0
 - windows_i686_gnu 0.52.6 — MIT OR Apache-2.0
@@ -453,9 +449,18 @@ Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.
 - windows_x86_64_gnu 0.52.6 — MIT OR Apache-2.0
 - windows_x86_64_gnullvm 0.52.6 — MIT OR Apache-2.0
 - windows_x86_64_msvc 0.52.6 — MIT OR Apache-2.0
+- windows-core 0.52.0 — MIT OR Apache-2.0
+- windows-link 0.101.0 — MIT OR Apache-2.0
+- windows-link 0.2.1 — MIT OR Apache-2.0
+- windows-sys 0.101.0 — MIT OR Apache-2.0
+- windows-sys 0.52.0 — MIT OR Apache-2.0
+- windows-sys 0.59.0 — MIT OR Apache-2.0
+- windows-sys 0.61.2 — MIT OR Apache-2.0
+- windows-targets 0.52.6 — MIT OR Apache-2.0
 - winit 0.30.13 — Apache-2.0
 - winnow 1.0.5 — MIT
 - winreg 0.10.1 — MIT
+- winresource 0.1.34 — MIT
 - wit-bindgen 0.57.1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - x11-dl 2.21.0 — MIT
 - x11rb 0.13.2 — MIT OR Apache-2.0

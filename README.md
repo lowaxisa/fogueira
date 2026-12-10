@@ -40,15 +40,17 @@ cargo build --release -p fogueira   # target\release\fogueira.exe
 cargo test --workspace
 ```
 
-## Known limitations (0.1.0)
+## Known limitations (0.1.1)
 
 - Forge/NeoForge loaders are experimental: the `processors` executor is
   implemented but not yet validated live against real installers.
 - Updating an imported modpack instance in place is not implemented yet.
-- Upgrades never overwrite seeded files in an existing data root (drivers,
-  languages, `settings.json` are seeded only where missing). If an older
-  install still has `sources/curseforge.f`, delete it by hand — it needs an
-  API key and is no longer shipped.
+- Upgrades never overwrite seeded files in an existing data root (drivers
+  and languages are seeded only where missing; Settings has a "Force
+  recreate default drivers" button that overwrites the bundled defaults
+  under `drivers/`). Older installs kept drivers at the data-root top
+  level (`sources/`, `loaders/`, ...); those folders are no longer read —
+  defaults are now seeded under `drivers/`.
 
 ## Third-party dependencies
 

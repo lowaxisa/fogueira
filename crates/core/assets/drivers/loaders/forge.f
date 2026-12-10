@@ -1,7 +1,7 @@
 // Driver loader Forge (maven.minecraftforge.net). Contrato: docs/FOGO.md §6.3.
 
 function meta()
-  return { api = 1, id = "forge", name = "Minecraft Forge",
+  return { id = "forge", name = "Minecraft Forge",
            capabilities = ["loader"] }
 end
 
@@ -195,8 +195,4 @@ end
 function content_paths(ctx)
   return { mod = "mods", resourcepack = "resourcepacks",
            shader = "shaderpacks", datapack = "datapacks" }
-end
-
-function loader_dep_id(ctx)
-  return "forge"
 end

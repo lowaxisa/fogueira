@@ -29,3 +29,7 @@ A documentação do projeto vive em `docs/`:
 - [2026-12-09 — Correções: i18n do núcleo, conteúdo, jobs e estado da GUI](2026-12-09-fixes-i18n-jobs-state.md)
 - [2026-12-09 — FINAL STEP: auditoria, polimento e release 0.1.0](2026-12-09-release-final-step.md)
 - [2026-12-09 — Correção pós-release: `--proto` do curl + legado pré-1.13](2026-12-09-release-curl-proto-crash.md)
+- [2026-12-10 — Confirmação de exclusão, checagem de updates, Jogar seguro, args Java por instância, `drivers/`, settings por usuário, paginação](2026-12-10-confirm-updates-drivers-settings.md)
+- [2026-12-10 — Sem Jogar seguro, sem memória/args no Rust, UUID aleatório regenerável/personalizado](2026-12-10-remove-safe-play-java-args-uuid.md)
+- [2026-12-10 — Pastas por nome literal, UUID v3/v4/personalizado, Conta enxuta](2026-12-10-username-folders-uuid-kinds.md)
+- [2026-12-10 — Sem migração, ícone no exe, `build.ps1` Windows+Linux x86_64, licenças regeneradas](2026-12-10-build-script-multiplatform.md)

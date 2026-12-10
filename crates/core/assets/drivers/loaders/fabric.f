@@ -1,7 +1,7 @@
 // Driver loader Fabric (meta.fabricmc.net). Contrato: docs/FOGO.md §6.3.
 
 function meta()
-  return { api = 1, id = "fabric", name = "Fabric Loader",
+  return { id = "fabric", name = "Fabric Loader",
            capabilities = ["loader"] }
 end
 
@@ -133,8 +133,4 @@ end
 function content_paths(ctx)
   return { mod = "mods", resourcepack = "resourcepacks",
            shader = "shaderpacks", datapack = "datapacks" }
-end
-
-function loader_dep_id(ctx)
-  return "fabricloader"
 end

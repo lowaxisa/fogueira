@@ -125,7 +125,7 @@ fn manifest_e_detalhes_parseiam() {
 #[test]
 fn instalacao_vanilla_e_idempotente() {
     let paths = temp_paths("install");
-    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", uuid::Uuid::nil());
+    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", "tester");
     let mock = Rc::new(MockHttp::new());
     let http: Rc<dyn HttpClient> = mock.clone();
 
@@ -171,7 +171,7 @@ fn instalacao_vanilla_e_idempotente() {
 fn launch_monta_args_e_classpath() {
     let paths = temp_paths("launch");
     let http: Rc<dyn HttpClient> = Rc::new(MockHttp::new());
-    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", uuid::Uuid::nil());
+    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", "tester");
     let installed =
         ensure_version_installed(&paths, &instance, &http, "1.20.1", &|_| {}).expect("instala");
     let account = fogueira_core::accounts::Account::offline("Steve").expect("conta");
@@ -182,7 +182,7 @@ fn launch_monta_args_e_classpath() {
         &installed,
         None,
         std::path::PathBuf::from("java"),
-        2048,
+        &["-Xms2048M".to_string(), "-Xmx2048M".to_string()],
     );
     assert_eq!(spec.classpath.len(), 2, "client jar + library");
     assert!(spec.args.iter().any(|arg| arg == "-cp"));
@@ -429,7 +429,7 @@ fn natives_extraem_e_sao_idempotentes() {
     let paths = temp_paths("natives");
     let mock = Rc::new(MockNativesHttp::new());
     let http: Rc<dyn HttpClient> = mock.clone();
-    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", uuid::Uuid::nil());
+    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", "tester");
     let installed = ensure_version_installed(&paths, &instance, &http, "1.20.1", &|_| {})
         .expect("instala base");
     let natives_dir = ensure_natives_installed(&paths, &instance, &installed, &http, &|_| {})
@@ -480,13 +480,13 @@ impl HttpClient for MockContent {
 #[test]
 fn conteudo_vai_para_a_pasta_do_loader() {
     let paths = temp_paths("content-loader");
-    let loaders_dir = paths.root().join("loaders");
+    let loaders_dir = paths.drivers_dir().join("loaders");
     std::fs::create_dir_all(&loaders_dir).expect("cria loaders");
     std::fs::write(
         loaders_dir.join("custom-test.f"),
         r#"
 function meta()
-  return { api = 1, id = "custom-test", name = "Custom Test",
+  return { id = "custom-test", name = "Custom Test",
            capabilities = ["loader"] }
 end
 
@@ -505,7 +505,7 @@ end
         .expect("carrega registro");
     let driver = registry.by_id("custom-test").expect("driver customizado");
     let loader = fogueira_core::loaders::FogoLoader::new(driver);
-    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", uuid::Uuid::nil());
+    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", "tester");
     let file = VersionFile {
         url: "https://example.test/mod.jar".to_string(),
         filename: "mod.jar".to_string(),
@@ -562,7 +562,7 @@ fn modpack_instala_arquivos_e_overrides() {
     let http: Rc<dyn HttpClient> = Rc::new(MockContent { mrpack_zip });
     let instance = fogueira_core::content::install_modpack(
         &paths,
-        uuid::Uuid::nil(),
+        "tester",
         &http,
         "https://example.test/pack.mrpack",
         Some(&mrpack_hash),
@@ -597,7 +597,7 @@ fn conteudo_rejeita_filename_com_traversal() {
     let http: Rc<dyn HttpClient> = Rc::new(MockContent {
         mrpack_zip: Vec::new(),
     });
-    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", uuid::Uuid::nil());
+    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", "tester");
     let file = VersionFile {
         url: "https://example.test/mod.jar".to_string(),
         filename: "../evil.jar".to_string(),
@@ -640,7 +640,7 @@ fn modpack_rejeita_path_com_traversal() {
     let http: Rc<dyn HttpClient> = Rc::new(MockContent { mrpack_zip });
     let result = fogueira_core::content::install_modpack(
         &paths,
-        uuid::Uuid::nil(),
+        "tester",
         &http,
         "https://example.test/pack.mrpack",
         Some(&mrpack_hash),
@@ -787,7 +787,7 @@ fn driver_forge_monta_plano() {
 fn launch_com_loader_mescla_classpath_e_args() {
     let paths = temp_paths("merge");
     let http: Rc<dyn HttpClient> = Rc::new(MockHttp::new());
-    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", uuid::Uuid::nil());
+    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", "tester");
     let installed =
         ensure_version_installed(&paths, &instance, &http, "1.20.1", &|_| {}).expect("instala");
     let account = fogueira_core::accounts::Account::offline("Steve").expect("conta");
@@ -809,7 +809,7 @@ fn launch_com_loader_mescla_classpath_e_args() {
         &installed,
         Some(&loader),
         std::path::PathBuf::from("java"),
-        2048,
+        &[],
     );
     assert!(
         spec.classpath
@@ -824,40 +824,5 @@ fn launch_com_loader_mescla_classpath_e_args() {
             .any(|arg| arg == "net.fabricmc.loader.impl.launch.knot.KnotClient")
     );
     assert!(spec.args.iter().any(|arg| arg == "--fabric"));
-    let _ = std::fs::remove_dir_all(paths.root());
-}
-
-#[test]
-fn drivers_declaram_limites_e_ids_de_dependencia() {
-    let paths = temp_paths("driver-metadata");
-    let http: Rc<dyn HttpClient> = Rc::new(MockHttp::new());
-    let registry =
-        fogueira_core::drivers::DriverRegistry::load(&paths, http).expect("carrega registro");
-
-    let game_driver = registry.by_id("mojang").expect("driver do jogo");
-    assert_eq!(
-        fogueira_core::minecraft::game::pack_format_max(game_driver, "1.20.1"),
-        Some(15)
-    );
-    assert_eq!(
-        fogueira_core::minecraft::game::pack_format_max(game_driver, "9.9.9"),
-        None
-    );
-
-    for (kind, dep_id) in [
-        ("fabric", "fabricloader"),
-        ("quilt", "quilt_loader"),
-        ("forge", "forge"),
-        ("neoforge", "neoforge"),
-    ] {
-        let driver = registry.by_id(kind).expect("driver do loader");
-        assert_eq!(
-            fogueira_core::loaders::FogoLoader::new(driver)
-                .loader_dep_id()
-                .as_deref(),
-            Some(dep_id),
-            "loader_dep_id de {kind}"
-        );
-    }
     let _ = std::fs::remove_dir_all(paths.root());
 }

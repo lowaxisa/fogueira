@@ -115,38 +115,43 @@ pub struct Instance {
     /// Loader de mods.
     #[serde(default)]
     pub loader: LoaderRef,
-    /// Sobrescreve a memória máxima global, em MiB.
-    #[serde(default)]
-    pub memory_max_mb: Option<u32>,
     /// Fixa uma versão principal de Java, ignorando a escolha automática.
     #[serde(default)]
     pub java_major_override: Option<u32>,
-    /// Dono da instância (conta usuária; escopo por usuário).
+    /// Dono da instância: nome literal da conta usuária (`users/<username>/`).
     #[serde(default)]
-    pub owner: Uuid,
+    pub owner: String,
     /// Caminho do executável Java desta instância (sobrescreve o padrão).
     #[serde(default)]
     pub java_path: Option<String>,
+    /// Argumentos extras da JVM **desta instância**, editados pelo usuário
+    /// (um por item). São anexados depois dos flags do driver de runtime.
+    #[serde(default)]
+    pub java_args: Vec<String>,
 }
 
 impl Instance {
     /// Cria uma nova instância vanilla com um id aleatório para o usuário dado.
-    pub fn new(name: impl Into<String>, game_version: impl Into<String>, owner: Uuid) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        game_version: impl Into<String>,
+        owner: impl Into<String>,
+    ) -> Self {
         Self {
             id: Uuid::new_v4(),
             name: name.into(),
             game_version: game_version.into(),
             loader: LoaderRef::vanilla(),
-            memory_max_mb: None,
             java_major_override: None,
-            owner,
+            owner: owner.into(),
             java_path: None,
+            java_args: Vec::new(),
         }
     }
 
     /// Pasta raiz da instância (dentro do diretório do usuário dono).
     pub fn dir(&self, paths: &Paths) -> PathBuf {
-        paths.user_instances(self.owner).join(self.id.to_string())
+        paths.user_instances(&self.owner).join(self.id.to_string())
     }
 
     /// Game directory passado ao jogo.
@@ -170,7 +175,7 @@ impl Instance {
     }
 
     /// Carrega uma instância de um usuário.
-    pub fn load(paths: &Paths, owner: Uuid, id: Uuid) -> Result<Self> {
+    pub fn load(paths: &Paths, owner: &str, id: Uuid) -> Result<Self> {
         let path = paths
             .user_instances(owner)
             .join(id.to_string())

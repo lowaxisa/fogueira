@@ -1,5 +1,5 @@
 use fogueira_core::languages::Text;
-use iced::widget::{button, column, row, slider, text};
+use iced::widget::{button, column, row, text};
 use iced::{Alignment, Element, Length};
 
 use crate::app::{App, Message};
@@ -26,19 +26,9 @@ pub(crate) fn settings_page(state: &App) -> Element<'_, Message> {
             &state.java_provider,
             Message::ProviderChanged,
         ),
-        row![
-            text(state.tr(Text::SettingsMemory)),
-            slider(
-                512.0..=16384.0,
-                state.memory_draft_mb as f32,
-                Message::MemoryChanged,
-            )
-            .width(Length::Fixed(320.0)),
-            text(format!("{} MiB", state.memory_draft_mb)),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center),
         button(text(state.tr(Text::SettingsSave))).on_press(Message::SaveSettings),
+        text(state.tr(Text::SettingsForceDriversHint)),
+        button(text(state.tr(Text::SettingsForceDrivers))).on_press(Message::ForceRecreateDrivers),
     ]
     .spacing(12)
     .into()

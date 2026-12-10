@@ -8,7 +8,7 @@ declarada(s) — detalhes dos contratos em [contratos.md](contratos.md):
 ```lua
 // exemplo.f (fonte mínima)
 function meta()
-  return { api = 1, id = "example", name = "Example",
+  return { id = "example", name = "Example",
            kinds = ["mod"], capabilities = ["source"] }
 end
 
@@ -49,19 +49,6 @@ loader da instância e coloca o arquivo no destino retornado. Sem loader
 (vanilla), valem os padrões `mods/`, `resourcepacks/`, `shaderpacks/`,
 `datapacks/`.
 
-## Compatibilidade declarada pelo driver
-
-Na inicialização compatível ("Jogar seguro"), o núcleo não conhece nenhum
-loader/jogo pelo nome — pergunta aos drivers:
-
-- ao driver do **loader** da instância: `loader_dep_id(ctx)` (opcional) —
-  o id dele nas dependências dos metadados de mods;
-- ao driver do **jogo**: `pack_format_max(ctx)` (opcional) — maior
-  `pack_format` aceito pela versão.
-
-Sem essas funções, o núcleo só valida a dependência `minecraft` e a
-presença dos mods exigidos.
-
 ## Armadilhas conhecidas (aprendidas em produção)
 
 - **Sem `local`:** atribuição declara no escopo atual (`x = ...`);
@@ -83,19 +70,21 @@ presença dos mods exigidos.
 
 ## Drivers default e o boot
 
-Os `.f` do projeto ficam em `crates/core/assets/` no repositório, mas **nada
-vem embutido no runtime**: na primeira execução, o boot escreve os arquivos
-default daquela versão do build nas pastas da raiz de dados
-(`<raiz>/sources/`, `loaders/`, `runtimes/`, `games/`, `languages/`) — qualquer
-arquivo que faltar é recriado no próximo boot (nunca sobrescreve os do
-usuário já existentes). A partir daí o registro só lê do disco. A mesma
-regra vale para os outros defaults: o boot também semeia os JSONs de idioma
-e o `settings.json` padrão — padrão/embutido sempre vira arquivo em disco.
+Os `.f` do projeto ficam em `crates/core/assets/drivers/` no repositório, mas
+**nada vem embutido no runtime**: na primeira execução, o boot escreve os
+arquivos default daquela versão do build em `<raiz>/drivers/`
+(`sources/`, `loaders/`, `runtimes/`, `games/`) — qualquer arquivo que faltar
+é recriado no próximo boot (nunca sobrescreve os do usuário já existentes;
+a tela Configurações tem "Forçar recriação dos drivers padrão" para quem
+quer sobrescrever). A partir daí o registro só lê do disco. A mesma regra
+vale para os JSONs de idioma semeados em `languages/` — padrão/embutido
+sempre vira arquivo em disco. As configurações são **por usuário**
+(`users/<owner>/settings.json`) e não são semeadas.
 
-- Fontes: `sources/modrinth.f`
-- Loaders: `loaders/{fabric,quilt,forge,neoforge}.f`
-- Runtime: `runtimes/temurin.f`
-- Jogo: `games/mojang.f`
+- Fontes: `drivers/sources/modrinth.f`
+- Loaders: `drivers/loaders/{fabric,quilt,forge,neoforge}.f`
+- Runtime: `drivers/runtimes/temurin.f`
+- Jogo: `drivers/games/mojang.f`
 
 O usuário pode adicionar/editar esses `.f` direto na pasta de dados, sem
 recompilar.

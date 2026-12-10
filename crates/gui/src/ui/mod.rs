@@ -1,5 +1,6 @@
 pub mod about;
 pub mod account;
+pub mod confirm;
 pub mod console;
 pub mod content;
 pub mod explore;

@@ -26,7 +26,7 @@ impl App {
             return;
         };
         let kind = ContentKind::from_name(&self.explore_kind).unwrap_or_default();
-        let owner = self.active_user;
+        let owner = self.active_user.clone();
         let record_source = self.explore_source.clone();
         let record_project = self.explore_selected.clone();
         let record_kind = self.explore_kind.clone();
@@ -64,7 +64,7 @@ impl App {
                 };
                 match fogueira_core::content::install_modpack(
                     &paths,
-                    owner,
+                    &owner,
                     &http,
                     &file.url,
                     file.sha1.as_deref(),
@@ -175,6 +175,9 @@ impl App {
                     self.status = message.clone();
                     self.log(message);
                     self.reload_instances();
+                    // Lista exibida estava velha: recarrega (o scan dispara
+                    // a nova checagem de atualizações no fim).
+                    self.spawn_content_scan();
                 }
                 ContentEvent::Done(event_gen, Err(message)) => {
                     if event_gen != self.content_gen {
@@ -269,7 +272,11 @@ impl App {
                     Ok(list) => {
                         let count = list.len().to_string();
                         self.installed_content = list;
+                        self.content_updates.clear();
                         self.log(self.tr_repl(Text::MsgContentLoaded, &[("count", count)]));
+                        // Toda (re)montagem da lista checa atualizações em
+                        // segundo plano — é aí que o botão Atualizar nasce.
+                        self.spawn_content_update_check();
                     }
                     Err(err) => {
                         self.log(self.tr_repl(Text::MsgLoadContentFailed, &[("error", err)]));
@@ -333,9 +340,95 @@ impl App {
                 ));
                 self.installed_content
                     .retain(|existing| existing.key() != key);
+                self.content_updates.remove(key);
             }
             Err(err) => {
                 self.log(self.tr_repl(Text::MsgDeleteContentFailed, &[("error", err.to_string())]));
+            }
+        }
+    }
+
+    /// Checa, em segundo plano, se cada item com proveniência está
+    /// desatualizado. O resultado alimenta `content_updates`: o botão
+    /// Atualizar só aparece para quem está no mapa (com versão nova).
+    /// Roda ao montar/recarregar a lista (scan) — nunca na abertura da GUI
+    /// a cada tick.
+    pub(crate) fn spawn_content_update_check(&mut self) {
+        self.content_update_rx = None;
+        let Some(instance) = self.selected_instance() else {
+            return;
+        };
+        let items: Vec<fogueira_core::content::scan::InstalledContent> =
+            self.installed_content.clone();
+        if !items.iter().any(|item| {
+            item.entry
+                .as_ref()
+                .is_some_and(|entry| entry.source.is_some() && entry.project_id.is_some())
+        }) {
+            return;
+        }
+        let generation = self.next_gen();
+        self.content_update_gen = generation;
+        let paths = self.paths.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.content_update_rx = Some(rx);
+        self.log(self.tr(Text::MsgCheckingUpdates));
+        std::thread::spawn(move || {
+            let mut updates = std::collections::HashMap::new();
+            let http = default_client();
+            let Ok(registry) = fogueira_core::drivers::DriverRegistry::load(&paths, http) else {
+                let _ = tx.send((generation, updates));
+                return;
+            };
+            let loader_name = if instance.loader.is_vanilla() {
+                None
+            } else {
+                Some(instance.loader.kind.clone())
+            };
+            for item in &items {
+                let Some(entry) = &item.entry else { continue };
+                let (Some(source_id), Some(project_id)) =
+                    (entry.source.as_deref(), entry.project_id.as_deref())
+                else {
+                    continue;
+                };
+                let Some(driver) = registry.by_id(source_id) else {
+                    continue;
+                };
+                let Ok(versions) = FogoSource::new(driver).versions(
+                    project_id,
+                    Some(&instance.game_version),
+                    loader_name.as_deref(),
+                ) else {
+                    continue;
+                };
+                if let Some(candidate) = fogueira_core::sources::outdated_candidate(
+                    entry.version_id.as_deref(),
+                    &versions,
+                ) {
+                    updates.insert(item.key(), candidate.id.clone());
+                }
+            }
+            let _ = tx.send((generation, updates));
+        });
+    }
+
+    pub(crate) fn drain_content_update_check(&mut self) {
+        let polled = match &self.content_update_rx {
+            Some(rx) => poll(rx),
+            None => return,
+        };
+        match polled {
+            Poll::Pending => {}
+            Poll::Dead => {
+                self.content_update_rx = None;
+            }
+            Poll::Ready((generation, updates)) => {
+                self.content_update_rx = None;
+                if generation != self.content_update_gen {
+                    return;
+                }
+                self.content_updates = updates;
             }
         }
     }
@@ -425,10 +518,11 @@ impl App {
                     return;
                 }
             };
-            let Some(new_version) = versions
-                .iter()
-                .find(|version| Some(version.id.as_str()) != entry.version_id.as_deref())
-                .cloned()
+            // Só atualiza se a mais nova (pela declaração da fonte) tiver
+            // outro id: já-está-atualizado não vira download à toa.
+            let Some(new_version) =
+                fogueira_core::sources::outdated_candidate(entry.version_id.as_deref(), &versions)
+                    .cloned()
             else {
                 let _ = tx.send(ContentEvent::Done(
                     generation,

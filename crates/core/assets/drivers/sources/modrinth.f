@@ -12,7 +12,6 @@ end
 
 function meta()
   return {
-    api = 1,
     id = "modrinth",
     name = "Modrinth",
     kinds = ["mod", "resourcepack", "shader", "modpack", "datapack"],
@@ -54,6 +53,8 @@ function map_version(v)
   return {
     version_id = v.id,
     name = v.name,
+    version_number = v.version_number,
+    date_published = v.date_published,
     game_versions = v.game_versions,
     loaders = v.loaders,
     release_type = v.version_type,

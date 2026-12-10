@@ -3,7 +3,6 @@
 //! A fonte sabe **buscar/baixar**; quem sabe **onde instalar** é o driver do
 //! loader da instância (`content_paths`). Sem loader, valem os padrões vanilla.
 
-pub mod compat;
 pub mod index;
 pub mod manage;
 pub mod metadata;
@@ -16,7 +15,6 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
 use serde::Deserialize;
-use uuid::Uuid;
 
 use crate::error::{FogueiraError, Result};
 use crate::http::{HttpClient, HttpRequest, download_file};
@@ -190,7 +188,7 @@ fn loader_from_dependencies(
 #[allow(clippy::too_many_arguments)]
 pub fn install_modpack(
     paths: &Paths,
-    owner: Uuid,
+    owner: &str,
     http: &Rc<dyn HttpClient>,
     mrpack_url: &str,
     mrpack_sha1: Option<&str>,

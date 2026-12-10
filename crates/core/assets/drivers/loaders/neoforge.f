@@ -1,7 +1,7 @@
 // Driver loader NeoForge (maven.neoforged.net). Contrato: docs/FOGO.md §6.3.
 
 function meta()
-  return { api = 1, id = "neoforge", name = "NeoForge",
+  return { id = "neoforge", name = "NeoForge",
            capabilities = ["loader"] }
 end
 
@@ -200,8 +200,4 @@ end
 function content_paths(ctx)
   return { mod = "mods", resourcepack = "resourcepacks",
            shader = "shaderpacks", datapack = "datapacks" }
-end
-
-function loader_dep_id(ctx)
-  return "neoforge"
 end

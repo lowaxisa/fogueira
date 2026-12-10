@@ -108,18 +108,32 @@ fn parse_mods_toml(text: &str) -> ModMetadata {
     let mut in_mods = false;
     let mut current_dep: Option<String> = None;
     let mut current_range: Option<String> = None;
+    let mut current_mandatory = true;
     let flush = |metadata: &mut ModMetadata,
                  current_dep: &mut Option<String>,
-                 current_range: &mut Option<String>| {
-        if let (Some(dep), Some(range)) = (current_dep.take(), current_range.take()) {
+                 current_range: &mut Option<String>,
+                 current_mandatory: bool| {
+        // Dependência opcional (`mandatory = false`) não desativa nada;
+        // dependência sem faixa vale qualquer versão (`*`).
+        if current_mandatory && let Some(dep) = current_dep.take() {
+            let range = current_range.take().unwrap_or_else(|| "*".to_string());
             metadata.depends.push((dep, range));
+        } else {
+            current_dep.take();
+            current_range.take();
         }
     };
     for raw_line in text.lines() {
         let line = raw_line.trim();
         if line.starts_with("[[") {
-            flush(&mut metadata, &mut current_dep, &mut current_range);
+            flush(
+                &mut metadata,
+                &mut current_dep,
+                &mut current_range,
+                current_mandatory,
+            );
             in_mods = line.starts_with("[[mods]]");
+            current_mandatory = true;
             continue;
         }
         if in_mods {
@@ -140,9 +154,18 @@ fn parse_mods_toml(text: &str) -> ModMetadata {
             current_dep = toml_value(line);
         } else if line.starts_with("versionRange") {
             current_range = toml_value(line);
+        } else if line.starts_with("mandatory") {
+            current_mandatory = toml_value(line)
+                .map(|value| value != "false")
+                .unwrap_or(true);
         }
     }
-    flush(&mut metadata, &mut current_dep, &mut current_range);
+    flush(
+        &mut metadata,
+        &mut current_dep,
+        &mut current_range,
+        current_mandatory,
+    );
     if metadata.name.is_none() {
         metadata.name = metadata.id.clone();
     }

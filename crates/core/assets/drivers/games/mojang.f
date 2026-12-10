@@ -2,7 +2,7 @@
 // Contrato: docs/FOGO.md §6.5 (game_versions + game_plan).
 
 function meta()
-  return { api = 1, id = "mojang", name = "Mojang (vanilla)",
+  return { id = "mojang", name = "Mojang (vanilla)",
            capabilities = ["game"] }
 end
 
@@ -131,21 +131,4 @@ function game_plan(ctx)
   end
 
   return plan
-end
-
-// Maior pack_format de resource pack aceito por versão do jogo (opcional).
-function pack_format_max(ctx)
-  table = [
-    ["1.20.1", 15],
-    ["1.20.2", 18],
-    ["1.20.3", 22],
-    ["1.20.5", 32],
-    ["1.21", 34],
-    ["1.21.2", 42],
-    ["1.21.4", 46],
-  ]
-  for _, entry in table do
-    if entry[0] == ctx.game_version then return entry[1] end
-  end
-  return nil
 end

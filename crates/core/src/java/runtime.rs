@@ -35,6 +35,31 @@ impl<'a> FogoRuntime<'a> {
         let value = self.driver.call("runtime_versions", Value::map(ctx))?;
         parse_candidates(&value)
     }
+
+    /// Flags padrão da JVM deste runtime (opcional no contrato):
+    /// `runtime_flags(ctx) -> [string]` com `ctx = {major}`. As flags são
+    /// **literais do driver** (heap incluso) — nenhum argumento Java mora
+    /// no núcleo; ajustes do usuário vão em `instance.java_args`.
+    /// Driver sem a função → nenhuma flag extra.
+    pub fn flags(&self, major: u32) -> Result<Vec<String>> {
+        if !self.driver.has_function("runtime_flags") {
+            return Ok(Vec::new());
+        }
+        let mut ctx = HashMap::new();
+        ctx.insert("major".to_string(), Value::Number(f64::from(major)));
+        let value = self.driver.call("runtime_flags", Value::map(ctx))?;
+        let Value::List(items) = value else {
+            return Err(FogueiraError::msg("runtime_flags deve retornar uma lista"));
+        };
+        Ok(items
+            .borrow()
+            .iter()
+            .filter_map(|item| match item {
+                Value::Str(text) => Some(text.to_string()),
+                _ => None,
+            })
+            .collect())
+    }
 }
 
 fn get(value: &Value, key: &str) -> Option<Value> {

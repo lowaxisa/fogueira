@@ -1,7 +1,7 @@
 // Driver loader Quilt (meta.quiltmc.org). Contrato: docs/FOGO.md §6.3.
 
 function meta()
-  return { api = 1, id = "quilt", name = "Quilt Loader",
+  return { id = "quilt", name = "Quilt Loader",
            capabilities = ["loader"] }
 end
 
@@ -133,8 +133,4 @@ end
 function content_paths(ctx)
   return { mod = "mods", resourcepack = "resourcepacks",
            shader = "shaderpacks", datapack = "datapacks" }
-end
-
-function loader_dep_id(ctx)
-  return "quilt_loader"
 end

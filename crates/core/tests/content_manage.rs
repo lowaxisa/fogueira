@@ -1,8 +1,7 @@
-//! Testes da gestão de conteúdo instalado (scan, compat, alternar/excluir).
+//! Testes da gestão de conteúdo instalado (scan, alternar/excluir).
 
 use std::io::Write as _;
 
-use fogueira_core::content::compat::apply_compatible_init;
 use fogueira_core::content::index::{ContentEntry, load_index, record_install};
 use fogueira_core::content::manage::{delete_content, toggle_content};
 use fogueira_core::content::scan::scan_installed;
@@ -46,9 +45,9 @@ fn mod_jar(range: &str) -> Vec<u8> {
 }
 
 #[test]
-fn scan_compat_alternar_e_excluir() {
+fn scan_alternar_e_excluir() {
     let paths = temp_paths("scan");
-    let mut instance = Instance::new("Teste", "1.20.1", uuid::Uuid::nil());
+    let mut instance = Instance::new("Teste", "1.20.1", "tester");
     instance.loader = LoaderRef::parse("fabric:0.16.0").expect("loader");
     instance.save(&paths).expect("salva instância");
 
@@ -78,30 +77,6 @@ fn scan_compat_alternar_e_excluir() {
     let scanned = scan_installed(&paths, &instance, &ContentPaths::default()).expect("digitaliza");
     assert_eq!(scanned.len(), 2, "dois mods encontrados: {scanned:?}");
     assert!(scanned.iter().all(|item| item.enabled));
-
-    let disabled = apply_compatible_init(
-        &paths,
-        &instance,
-        &scanned,
-        &fogueira_core::http::default_client(),
-    )
-    .expect("compat init");
-    assert_eq!(disabled, vec!["bad.jar".to_string()]);
-    assert!(good.exists(), "compatível continua");
-    assert!(!bad.exists(), "incompatível saiu do lugar ativo");
-    assert!(
-        mods_dir.join("bad.jar.disabled").exists(),
-        "incompatível virou .disabled"
-    );
-    let index = load_index(&instance.dir(&paths));
-    assert_eq!(
-        index
-            .iter()
-            .find(|e| e.filename == "bad.jar")
-            .map(|e| e.enabled),
-        Some(false),
-        "índice marca bad como desativado"
-    );
 
     let good_item = scanned
         .iter()

@@ -1,1 +1,4 @@
 /target
+/dist
+/.tools
+crates/gui/icon.ico

@@ -7,7 +7,17 @@ use uuid::Uuid;
 impl App {
     pub(crate) fn activate_user(&mut self, id: Uuid) {
         let mut store = AccountStore::load(&self.paths).unwrap_or_default();
-        store.active = Some(id);
+        let Some(username) = store
+            .accounts
+            .iter()
+            .find(|account| account.id == id)
+            .map(|account| account.username.clone())
+        else {
+            let message = self.tr(Text::MsgUserNotFound);
+            self.say(message);
+            return;
+        };
+        store.active = Some(username);
         match store.save(&self.paths) {
             Ok(()) => {
                 self.refresh_accounts();
@@ -35,7 +45,7 @@ impl App {
             self.say(message);
             return;
         }
-        let dir = self.paths.user_dir(id);
+        let dir = self.paths.user_dir(&name);
         if dir.exists()
             && let Err(err) = std::fs::remove_dir_all(&dir)
         {
@@ -59,26 +69,94 @@ impl App {
             }
         };
         let mut store = AccountStore::load(&self.paths).unwrap_or_default();
-        if store
-            .accounts
-            .iter()
-            .any(|existing| existing.username.eq_ignore_ascii_case(&account.username))
-        {
+        // Nome é a chave da pasta: duplicado (sem distinguir caixa) é recusado.
+        if store.username_taken(&account.username) {
             let message = self.tr_repl(Text::MsgUserExists, &[("name", name.to_string())]);
             self.say(message);
             return;
         }
         let username = account.username.clone();
         store.accounts.push(account.clone());
-        store.active = Some(account.id);
+        store.active = Some(account.username.clone());
         match store.save(&self.paths) {
             Ok(()) => {
+                // Migração única: configurações pré-cadastro (legado na
+                // raiz) viram as deste usuário e saem da raiz — nunca
+                // vazam para as contas seguintes.
+                let legacy = self.paths.settings_file_for(None);
+                let own = self.paths.settings_file_for(Some(&account.username));
+                if legacy.exists() && !own.exists() {
+                    if let Some(parent) = own.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    if std::fs::copy(&legacy, &own).is_ok() {
+                        let _ = std::fs::remove_file(&legacy);
+                    }
+                }
                 self.refresh_accounts();
                 let message = self.tr_repl(Text::MsgUserCreatedActive, &[("name", username)]);
                 self.say(message);
             }
             Err(err) => {
                 let message = self.tr_repl(Text::MsgSaveUserFailed, &[("error", err.to_string())]);
+                self.say(message);
+            }
+        }
+    }
+
+    pub(crate) fn regenerate_uuid(
+        &mut self,
+        id: Uuid,
+        kind: fogueira_core::accounts::PlayerUuidKind,
+    ) {
+        let mut store = AccountStore::load(&self.paths).unwrap_or_default();
+        match store.regenerate_uuid(id, kind) {
+            Some(fresh) => {
+                if let Err(err) = store.save(&self.paths) {
+                    let message = self.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
+                    self.say(message);
+                    return;
+                }
+                self.refresh_accounts();
+                let message =
+                    self.tr_repl(Text::MsgUuidRegenerated, &[("uuid", fresh.to_string())]);
+                self.say(message);
+            }
+            None => {
+                let message = self.tr(Text::MsgUserNotFound);
+                self.say(message);
+            }
+        }
+    }
+
+    pub(crate) fn set_custom_uuid(&mut self) {
+        // Vale para o usuário em edição (subpágina); sem edição, o ativo.
+        let Some(id) = self
+            .editing_user
+            .or_else(|| self.active_account().map(|account| account.id))
+        else {
+            return;
+        };
+        let Some(uuid) = fogueira_core::accounts::parse_player_uuid(&self.custom_uuid) else {
+            let message = self.tr(Text::MsgInvalidUuid);
+            self.say(message);
+            return;
+        };
+        let mut store = AccountStore::load(&self.paths).unwrap_or_default();
+        if !store.set_player_uuid(id, uuid) {
+            let message = self.tr(Text::MsgUserNotFound);
+            self.say(message);
+            return;
+        }
+        match store.save(&self.paths) {
+            Ok(()) => {
+                self.custom_uuid.clear();
+                self.refresh_accounts();
+                let message = self.tr_repl(Text::MsgUuidCustomSet, &[("uuid", uuid.to_string())]);
+                self.say(message);
+            }
+            Err(err) => {
+                let message = self.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
                 self.say(message);
             }
         }
@@ -121,13 +199,6 @@ impl App {
                 return;
             }
         };
-        let memory = match parse_opt(&self.edit_memory) {
-            Ok(value) => value,
-            Err(err) => {
-                self.say(err);
-                return;
-            }
-        };
         let java_major = match parse_opt(&self.edit_java_major) {
             Ok(value) => value,
             Err(err) => {
@@ -150,7 +221,6 @@ impl App {
         instance.name = edit_name;
         instance.game_version = edit_version;
         instance.loader = loader;
-        instance.memory_max_mb = memory;
         instance.java_major_override = java_major;
         let java_path = self.edit_java_path.trim().to_string();
         instance.java_path = if java_path.is_empty() {
@@ -158,6 +228,11 @@ impl App {
         } else {
             Some(java_path)
         };
+        instance.java_args = self
+            .edit_java_args
+            .split_whitespace()
+            .map(|arg| arg.to_string())
+            .collect();
         let saved_id = instance.id;
         match instance.save(&self.paths) {
             Ok(()) => {
