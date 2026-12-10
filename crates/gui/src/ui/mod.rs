@@ -1,3 +1,4 @@
+pub mod about;
 pub mod account;
 pub mod console;
 pub mod content;

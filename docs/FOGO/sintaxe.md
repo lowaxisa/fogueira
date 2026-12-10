@@ -16,11 +16,13 @@
 ## 2. Léxico
 
 - Comentários de linha: `//` até o fim da linha (somente `//`).
-- Strings: `"..."` ou `'...'`, escapes `\n \t \r \" \' \\`.
-- Números: `123`, `3.14` (sem hex).
+- Strings: `"..."` ou `'...'`, escapes `\n \t \r \" \' \\`. Escape
+  desconhecido vira o próprio caractere escapado (ex.: `\x` = `x`); sem `\u`.
+- Números: `123`, `3.14` (sem hex, sem expoente).
 - Palavras-chave: `function if then elseif else end while do for in
   return break and or not nil true false`.
-- Identificadores: `[A-Za-z_][A-Za-z0-9_]*`.
+- Identificadores: começam com letra (Unicode) ou `_` e continuam com
+  letras/números/`_` (ex.: `café`, `user_name2`).
 
 ## 3. Gramática (EBNF simplificada)
 
@@ -44,9 +46,8 @@ block          := statement*
 
 expr           := or
 or             := and ( "or" and )*
-and            := equality ( "and" equality )*
-equality       := comparison ( ("==" | "!=") comparison )*
-comparison     := concat ( ("<" | "<=" | ">" | ">=") concat )*
+and            := comparison ( "and" comparison )*
+comparison     := concat ( ("==" | "!=" | "<" | "<=" | ">" | ">=") concat )*
 concat         := additive ( ".." additive )*
 additive       := mul ( ("+" | "-") mul )*
 mul            := unary ( ("*" | "/" | "%") unary )*
@@ -63,10 +64,11 @@ params         := ( NAME ("," NAME)* )?
 args           := ( expr ("," expr)* )?
 ```
 
-Precedência (baixa → alta): `or`, `and`, `== !=`, `< <= > >=`, `..`,
-`+ -`, `* / %`, unário `not -`, pós-fixos (`.`, `[]`, chamada).
+Precedência (baixa → alta): `or`, `and`, `== != < <= > >=` (mesmo nível,
+associativo à esquerda), `..`, `+ -`, `* / %`, unário `not -`, pós-fixos
+(`.`, `[]`, chamada).
 
-Semicolons são opcionais; quebras de linha não são significativas.
+Sem `;` — quebras de linha não são significativas.
 
 ## 4. Semântica
 

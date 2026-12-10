@@ -9,7 +9,7 @@ nem roda processos.
 
 | Capacidade | Funções |
 |------------|---------|
-| `source`   | `search`, `project`, `versions` (obrig.); `hash_lookup`, `download` (opc.) |
+| `source`   | `search`, `project`, `versions` (obrig.); `hash_lookup` (opc.) |
 | `loader`   | `loader_versions`, `loader_plan`; `content_paths`, `loader_dep_id` (opc.) |
 | `runtime`  | `runtime_versions` |
 | `game`     | `game_versions`, `game_plan`; `pack_format_max` (opc.) |
@@ -27,10 +27,10 @@ return {
 ```
 
 - `capabilities`: categorias implementadas. Por compatibilidade, os nomes
-  granulares de source (`search`, `project`, `versions`, `hash_lookup`,
-  `download`) também são aceitos e **implicam** `source`.
+  granulares de source (`search`, `project`, `versions`, `hash_lookup`)
+  também são aceitos e **implicam** `source`.
 - `kinds`: só para `source`; subconjunto de `mod`, `resourcepack`, `shader`,
-  `modpack`, `datapack`, `world`.
+  `modpack`, `datapack`.
 - Um driver pode ter mais de uma capacidade (ex.: uma fonte que também instala
   um loader).
 
@@ -90,11 +90,12 @@ Retorno: lista de **version**:
 Retorno: um **version** (como acima) ou `nil` se não encontrado. Usado para
 identificar mods adicionados manualmente.
 
-#### 6.2.5 `download(ctx)` (opcional)
+#### 6.2.5 `download(ctx)` (reservado — não chamado pelo host na 0.1.0)
 
-`ctx`: `file: file`, `project_id?: string`.
-Retorno: `{ url = "https://...", headers? = { ... } }`. Usado quando a URL final
-não vem pronta em `files` (ex.: CDN que exige resolução).
+O host instala direto a partir de `files[].url` das versões retornadas por
+`versions(ctx)`/`hash_lookup(ctx)`. Uma função `download(ctx)` declarada pelo
+driver é **ignorada**; resolução de URL/CDN via driver não é suportada nesta
+versão.
 
 ### 6.3 Capacidade `loader` (instaladores)
 
@@ -127,10 +128,12 @@ function loader_plan(ctx) -> plan end             -- obrigatória
   files = [                        -- arquivos brutos que o host baixa
     { url = "https://...", path = "libraries/...", sha1 = "?", size = 0 },
   ],
-  processors = [                   -- opcional (Forge/NeoForge): o host executa
-    { classpath = ["..."], args = ["..."], inputs = {}, outputs = {} },
+  processors = [                   -- opcional: o host executa na JVM gerenciada
+    { main = "caminho/do.jar", classpath = ["..."], args = ["..."],
+      sides = ["client"], outputs = ["..."] },
   ],
   args = { jvm = [], game = [] },  -- argumentos extras
+  data = {},                       -- mapa opcional de dados do plano (ex.: entradas nomeadas)
 }
 ```
 
@@ -138,20 +141,20 @@ Execução no núcleo (mecânica estável): baixar `files`/`libraries` (verifica
 hashes) → mesclar `version_json`/`inherits_from` sobre o JSON base → aplicar
 `main_class`/`args`/classpath → rodar `processors` com a JVM gerenciada → lançar.
 
-Estratégias (no `.f`):
-- **Fabric/Quilt:** `loader_plan` devolve o `version_json` do endpoint de profile
-  (já contém `inheritsFrom`); `files`/`processors` vazios.
-- **Forge/NeoForge:** `loader_plan` lê `install_profile.json`/`version.json` e
-  devolve `libraries`, `processors` e `data` como dados; o host executa.
+Como montar o plano (quais endpoints consultar, quais campos extrair) é
+decisão de cada driver: o host consome **sempre o mesmo formato** acima —
+`libraries`, `files`, `processors`, `args` e `data` — qualquer que seja a
+origem dos dados no `.f`.
+
 - **Conteúdo:** `content_paths(ctx)` (opcional) devolve
   `{ mod = "mods", resourcepack = "resourcepacks", shader = "shaderpacks", datapack = "datapacks" }`
   — os subdiretórios do game dir onde cada tipo deve ser instalado **nesta**
   instalação. Quem sabe onde colocar cada coisa é o driver do loader da
   instância; a fonte só sabe buscar/baixar. Sem a função, valem esses padrões.
 - **Compatibilidade:** `loader_dep_id(ctx)` (opcional) devolve o id com que
-  este loader aparece nas dependências dos metadados de mods (ex.: o do
-  Fabric é `fabricloader`). O núcleo usa isso na inicialização compatível
-  para validar a versão do loader — sem conhecer o nome de nenhum loader.
+  este loader aparece nas dependências dos metadados de mods. O núcleo usa
+  isso na inicialização compatível para validar a versão do loader — sem
+  conhecer o nome de nenhum loader.
 
 ### 6.4 Capacidade `runtime` (JVM)
 

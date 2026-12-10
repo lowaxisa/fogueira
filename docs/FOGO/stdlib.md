@@ -4,16 +4,15 @@ Funções globais disponíveis aos drivers:
 
 ### Rede
 - `http.request(req) -> { status, headers, body }`
-  - `req.method` (padrão `"GET"`), `req.url` (**obrigatório**),
-    `req.headers` (mapa), `req.query` (mapa → URL-encoded),
-    `req.body` (string).
-  - Só `http`/`https`. Resposta com `body` em string.
+  - `req.method` (padrão `"GET"`), `req.url` (**obrigatório**; repassada ao
+    transporte do host), `req.headers` (mapa), `req.query` (mapa →
+    URL-encoded), `req.body` (string). Resposta com `body` em string.
 - `http.get(url, headers?)` — atalho para `GET`.
 
 ### Arquivos (leitura via host)
 - `archive.json_at(url, entrada) -> value` — baixa o zip em `url` **no host**
-  e devolve o JSON parseado de `entrada` dentro dele (ex.: installers
-  Forge/NeoForge). O driver nunca recebe bytes/binários.
+  e devolve o JSON parseado de `entrada` dentro dele (ex.: JSONs dentro de
+  instaladores zip). O driver nunca recebe bytes/binários.
 
 ### JSON / ambiente / URL
 - `json.parse(s) -> value` (erro se inválido)
@@ -38,6 +37,8 @@ Funções globais disponíveis aos drivers:
 - `error(msg)` — aborta o driver com erro.
 
 > **Sandbox:** sem acesso a arquivos/processos; `env.get` restrito a
-> `FOGUEIRA_*`; limites de passos, profundidade de chamada e tamanho de
-> resposta para evitar loops/abuso.
+> `FOGUEIRA_*`; limites do interpretador de passos (5_000_000 nós avaliados)
+> e profundidade de chamada (200) para evitar loops/abuso. Tempo e tamanho
+> de rede ficam no transporte do host (`HttpClient`: timeouts do curl/
+> reqwest), não no interpretador.
 

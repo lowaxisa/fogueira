@@ -20,8 +20,21 @@ fn install_panic_hook() {
 }
 
 fn main() -> iced::Result {
+    schedule_original_delete();
     if portable_bootstrap() {
         return Ok(());
+    }
+    // Portátil pretendido mas a cópia/reabertura falhou (ex.: cópia em uso):
+    // usa a pasta `fogueira/` ao lado do exe como raiz mesmo assim — nunca
+    // o diretório de dados do sistema. 100% portátil: zero escrita fora
+    // dessa pasta (salvo `FOGUEIRA_NO_PORTABLE=1` explícito, modo dev).
+    if portable_intended()
+        && std::env::var_os("FOGUEIRA_HOME").is_none()
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        // SAFETY: só roda no início do main, antes de qualquer thread/janela.
+        unsafe { std::env::set_var("FOGUEIRA_HOME", dir.join("fogueira")) };
     }
     install_panic_hook();
     let (pixels, size) = fire_icon(128);
@@ -40,10 +53,57 @@ fn main() -> iced::Result {
         .run()
 }
 
+/// `VAR=1` liga; ausente, vazia, `0`, `false` ou `no` desliga.
+fn env_flag(name: &str) -> bool {
+    match std::env::var(name) {
+        Ok(value) => {
+            let value = value.trim().to_ascii_lowercase();
+            !value.is_empty() && value != "0" && value != "false" && value != "no"
+        }
+        Err(_) => false,
+    }
+}
+
+/// Na cópia portátil: apaga o exe original que a lançou, com retry (o
+/// original sai do ar logo depois do spawn e só então libera o arquivo).
+/// Substitui o antigo `cmd /C ping & del` interpolado — sem shell, sem
+/// escape de path e funciona fora do Windows.
+fn schedule_original_delete() {
+    let Ok(raw) = std::env::var("FOGUEIRA_DELETE_AFTER_START") else {
+        return;
+    };
+    // SAFETY: só roda no início do main, antes de qualquer thread/janela.
+    unsafe { std::env::remove_var("FOGUEIRA_DELETE_AFTER_START") };
+    let path = std::path::PathBuf::from(raw);
+    std::thread::spawn(move || {
+        for _ in 0..60 {
+            if std::fs::remove_file(&path).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    });
+}
+
+/// Portátil pretendido: nem desligado por env, nem já rodando de dentro
+/// da pasta `fogueira/` (aí a raiz já é essa pasta, ver `Paths::resolve`).
+fn portable_intended() -> bool {
+    if env_flag("FOGUEIRA_NO_PORTABLE") || env_flag("FOGUEIRA_PORTABLE") {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Some(dir) = exe.parent() else {
+        return false;
+    };
+    !dir.file_name()
+        .map(|name| name.eq_ignore_ascii_case("fogueira"))
+        .unwrap_or(false)
+}
+
 fn portable_bootstrap() -> bool {
-    if std::env::var_os("FOGUEIRA_NO_PORTABLE").is_some()
-        || std::env::var_os("FOGUEIRA_PORTABLE").is_some()
-    {
+    if env_flag("FOGUEIRA_NO_PORTABLE") || env_flag("FOGUEIRA_PORTABLE") {
         return false;
     }
     let Ok(exe) = std::env::current_exe() else {
@@ -85,35 +145,39 @@ fn portable_bootstrap() -> bool {
         .to_string_lossy()
         .into_owned();
     let target_exe = target_dir.join(&exe_name);
-    let target_stale = match (std::fs::metadata(&exe), std::fs::metadata(&target_exe)) {
-        (Ok(src), Ok(dst)) => src
-            .modified()
-            .ok()
-            .zip(dst.modified().ok())
-            .map(|(src_time, dst_time)| src_time > dst_time)
-            .unwrap_or(false),
-        _ => !target_exe.exists(),
+    let Ok(src_meta) = std::fs::metadata(&exe) else {
+        return false;
     };
-    if target_stale {
-        let _ = std::fs::copy(&exe, &target_exe);
+    // Precisa (re)copiar se não existe, se o tamanho difere ou se o
+    // original é mais novo (mtime sozinho perde para zip com timestamp
+    // preservado; tamanho cobre esse caso).
+    let needs_copy = match std::fs::metadata(&target_exe) {
+        Err(_) => true,
+        Ok(dst_meta) => {
+            dst_meta.len() != src_meta.len()
+                || match (src_meta.modified(), dst_meta.modified()) {
+                    (Ok(src_time), Ok(dst_time)) => src_time > dst_time,
+                    _ => false,
+                }
+        }
+    };
+    if needs_copy {
+        // Falha de cópia: roda o original no lugar — nunca lança uma cópia
+        // velha/corrompida nem agenda a deleção do exe novo.
+        match std::fs::copy(&exe, &target_exe) {
+            Ok(copied) if copied == src_meta.len() => {}
+            _ => return false,
+        }
+    }
+    if !target_exe.is_file() {
+        return false;
     }
     let spawned = std::process::Command::new(&target_exe)
         .env("FOGUEIRA_PORTABLE", "1")
+        .env("FOGUEIRA_DELETE_AFTER_START", exe.as_os_str())
         .current_dir(&target_dir)
         .spawn();
-    if spawned.is_err() {
-        return false;
-    }
-    let delete = format!("ping 127.0.0.1 -n 4 >NUL & del /F /Q \"{}\"", exe.display());
-    let mut cmd = std::process::Command::new("cmd");
-    cmd.args(["/C", &delete]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        cmd.creation_flags(0x0800_0000);
-    }
-    let _ = cmd.spawn();
-    true
+    spawned.is_ok()
 }
 
 fn fire_color(t: f32) -> (u8, u8, u8) {

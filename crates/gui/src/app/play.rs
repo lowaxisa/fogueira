@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{App, InstallEvent};
+use super::{App, InstallEvent, Poll, poll};
 use fogueira_core::http::default_client;
 use fogueira_core::languages::{Text, tr, tr_repl};
 use fogueira_core::minecraft::launch::default_java;
@@ -35,6 +35,8 @@ impl App {
         let java_override = self.settings.java_override.clone();
         let java_provider = self.settings.java_provider.clone();
         let global_memory = self.settings.memory_max_mb;
+        let generation = self.next_gen();
+        self.install_gen = generation;
         let (tx, rx) = std::sync::mpsc::channel();
         self.install_rx = Some(rx);
         self.status = self.tr_repl(
@@ -43,10 +45,10 @@ impl App {
         );
         std::thread::spawn(move || {
             let progress = |message: String| {
-                let _ = tx.send(InstallEvent::Progress(message));
+                let _ = tx.send(InstallEvent::Progress(generation, message));
             };
             let fail = |message: String| {
-                let _ = tx.send(InstallEvent::Done(Err(message)));
+                let _ = tx.send(InstallEvent::Done(generation, Err(message)));
             };
             let http = default_client();
             progress(tr_repl(
@@ -213,7 +215,7 @@ impl App {
                 java,
                 memory,
             );
-            let _ = tx.send(InstallEvent::Done(Ok(spec)));
+            let _ = tx.send(InstallEvent::Done(generation, Ok(spec)));
         });
     }
 
@@ -245,14 +247,36 @@ impl App {
         let mut done: Option<Result<fogueira_core::minecraft::LaunchSpec, String>> = None;
         for event in events {
             match event {
-                InstallEvent::Progress(message) => {
+                InstallEvent::Progress(event_gen, message) => {
+                    if event_gen != self.install_gen {
+                        continue;
+                    }
                     self.status = message.clone();
                     self.log(message);
                 }
-                InstallEvent::Done(result) => done = Some(result),
+                InstallEvent::Done(event_gen, result) => {
+                    if event_gen != self.install_gen {
+                        continue;
+                    }
+                    done = Some(result);
+                }
             }
         }
         let Some(result) = done else {
+            // Sem Done: se o remetente caiu (thread panickedou), limpar o
+            // canal para destravar o próximo Jogar.
+            let dead = matches!(
+                match &self.install_rx {
+                    Some(rx) => poll(rx),
+                    None => Poll::Pending,
+                },
+                Poll::Dead
+            );
+            if dead {
+                self.install_rx = None;
+                let message = self.tr(Text::MsgJobLost);
+                self.say(message);
+            }
             return;
         };
         self.install_rx = None;

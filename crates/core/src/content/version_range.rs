@@ -64,7 +64,8 @@ fn satisfies_wildcard(version: &str, pattern: &str) -> Option<bool> {
     let have: Vec<&str> = version.split('.').collect();
     for (index, segment) in wanted.iter().enumerate() {
         if *segment == "x" || *segment == "*" || *segment == "X" {
-            return Some(true);
+            // Coringa casa este segmento, mas os seguintes ainda valem.
+            continue;
         }
         if have.get(index).copied() != Some(segment) {
             return Some(false);
@@ -136,6 +137,8 @@ mod tests {
         assert!(!satisfies("1.21.4", ">=1.20 <1.21"));
         assert!(satisfies("1.20.9", "1.20.x"));
         assert!(!satisfies("1.21.0", "1.20.x"));
+        assert!(satisfies("1.20.9", "1.x.9"));
+        assert!(!satisfies("1.20.10", "1.x.9"));
         assert!(satisfies("9.9.9", "*"));
         assert!(satisfies("1.20.1", ""));
         assert!(satisfies("0.16.0", "[0.16.0,0.17.0]"));

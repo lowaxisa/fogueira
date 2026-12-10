@@ -10,9 +10,9 @@ pub mod metadata;
 pub mod scan;
 pub mod version_range;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read as _;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
 use serde::Deserialize;
@@ -26,6 +26,70 @@ use crate::loaders::FogoLoader;
 use crate::paths::Paths;
 use crate::sources::{ContentKind, VersionFile};
 
+fn invalid_path(texts: &HashMap<Text, String>, path: &str) -> FogueiraError {
+    FogueiraError::msg(crate::languages::tr_repl(
+        Text::CoreErrorInvalidPath,
+        texts,
+        &[("path", path.to_string())],
+    ))
+}
+
+/// Nome de arquivo simples (sem separadores nem `..`): único componente
+/// `Normal` e igual ao nome cru. Impede traversal via `VersionFile.filename`
+/// vindo de um driver/fonte.
+fn plain_filename(filename: &str, texts: &HashMap<Text, String>) -> Result<String> {
+    let path = Path::new(filename);
+    let mut components = path.components();
+    let ok = matches!(components.next(), Some(Component::Normal(_)))
+        && components.next().is_none()
+        && !filename.is_empty()
+        && !filename.contains('/')
+        && !filename.contains('\\');
+    if ok {
+        Ok(filename.to_string())
+    } else {
+        Err(FogueiraError::msg(crate::languages::tr_repl(
+            Text::CoreErrorInvalidFilename,
+            texts,
+            &[("filename", filename.to_string())],
+        )))
+    }
+}
+
+/// Junta `rel` a `base` garantindo que o destino fique dentro de `base`:
+/// `rel` precisa ser relativo e só ter componentes `Normal`/`CurDir`
+/// (nada de `..`, raiz ou prefixo). Impede traversal via caminhos de
+/// `.mrpack`/driver maliciosos.
+fn safe_join(base: &Path, rel: &Path, texts: &HashMap<Text, String>) -> Result<PathBuf> {
+    for component in rel.components() {
+        match component {
+            Component::Normal(_) | Component::CurDir => {}
+            _ => return Err(invalid_path(texts, &rel.to_string_lossy())),
+        }
+    }
+    let dest = base.join(rel);
+    if dest.starts_with(base) {
+        Ok(dest)
+    } else {
+        Err(invalid_path(texts, &rel.to_string_lossy()))
+    }
+}
+
+/// Tipo de conteúdo derivado da primeira pasta do caminho no `.mrpack`.
+fn kind_from_path(path: &str) -> String {
+    match Path::new(path).components().next() {
+        Some(Component::Normal(first)) => match first.to_string_lossy().as_ref() {
+            "mods" => "mod".to_string(),
+            "resourcepacks" => "resourcepack".to_string(),
+            "shaderpacks" => "shader".to_string(),
+            "datapacks" => "datapack".to_string(),
+            other => other.to_string(),
+        },
+        _ => "mod".to_string(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn install_content_file(
     paths: &Paths,
     instance: &Instance,
@@ -33,24 +97,29 @@ pub fn install_content_file(
     loader_driver: Option<&FogoLoader>,
     kind: ContentKind,
     file: &VersionFile,
+    provenance: Option<&index::ContentEntry>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<PathBuf> {
     let dirs = loader_driver
         .map(|driver| driver.content_paths())
         .unwrap_or_default();
     let sub = dirs.for_kind(kind);
-    let dest = instance.game_dir(paths).join(sub).join(&file.filename);
     let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
+    let filename = plain_filename(&file.filename, &texts)?;
+    let dest_dir = instance.game_dir(paths).join(sub);
+    let dest = safe_join(&dest_dir, Path::new(&filename), &texts)?;
     progress(crate::languages::tr_repl(
         Text::CoreContentInstalling,
         &texts,
-        &[
-            ("filename", file.filename.clone()),
-            ("dir", sub.to_string()),
-        ],
+        &[("filename", filename.clone()), ("dir", sub.to_string())],
     ));
     download_file(http.as_ref(), &file.url, &dest, file.sha1.as_deref())
         .map_err(FogueiraError::msg)?;
+    if let Some(entry) = provenance {
+        let mut entry = entry.clone();
+        entry.filename = filename;
+        index::record_install(&instance.dir(paths), entry)?;
+    }
     Ok(dest)
 }
 
@@ -118,6 +187,7 @@ fn loader_from_dependencies(
     fallback.unwrap_or_else(LoaderRef::vanilla)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn install_modpack(
     paths: &Paths,
     owner: Uuid,
@@ -125,6 +195,7 @@ pub fn install_modpack(
     mrpack_url: &str,
     mrpack_sha1: Option<&str>,
     name_hint: &str,
+    provenance_source: Option<&str>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<Instance> {
     let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
@@ -135,29 +206,48 @@ pub fn install_modpack(
         headers: Vec::new(),
         body: None,
     };
-    let bytes = http
-        .download(req)
-        .map_err(|e| FogueiraError::msg(format!("download do modpack: {e}")))?;
+    let bytes = http.download(req).map_err(|e| {
+        FogueiraError::msg(crate::languages::tr_repl(
+            Text::CoreErrorModpackDownload,
+            &texts,
+            &[("error", e.to_string())],
+        ))
+    })?;
     if let Some(want) = mrpack_sha1 {
         let got = crate::http::sha1_hex(&bytes);
         if got != want {
-            return Err(FogueiraError::msg(format!(
-                "SHA-1 divergente no modpack: esperado {want}, obtido {got}"
+            return Err(FogueiraError::msg(crate::languages::tr_repl(
+                Text::CoreErrorModpackSha1,
+                &texts,
+                &[("want", want.to_string()), ("got", got)],
             )));
         }
     }
 
     let cursor = std::io::Cursor::new(bytes.clone());
-    let mut archive = zip::ZipArchive::new(cursor)
-        .map_err(|e| FogueiraError::msg(format!("abrir .mrpack: {e}")))?;
+    let mut archive = zip::ZipArchive::new(cursor).map_err(|e| {
+        FogueiraError::msg(crate::languages::tr_repl(
+            Text::CoreErrorModpackOpen,
+            &texts,
+            &[("error", e.to_string())],
+        ))
+    })?;
     let index_text = {
-        let mut entry = archive
-            .by_name("modrinth.index.json")
-            .map_err(|e| FogueiraError::msg(format!("modrinth.index.json ausente: {e}")))?;
+        let mut entry = archive.by_name("modrinth.index.json").map_err(|e| {
+            FogueiraError::msg(crate::languages::tr_repl(
+                Text::CoreErrorModpackIndexMissing,
+                &texts,
+                &[("error", e.to_string())],
+            ))
+        })?;
         let mut text = String::new();
-        entry
-            .read_to_string(&mut text)
-            .map_err(|e| FogueiraError::msg(format!("ler modrinth.index.json: {e}")))?;
+        entry.read_to_string(&mut text).map_err(|e| {
+            FogueiraError::msg(crate::languages::tr_repl(
+                Text::CoreErrorModpackIndexRead,
+                &texts,
+                &[("error", e.to_string())],
+            ))
+        })?;
         text
     };
     let index: MrIndex = serde_json::from_str(&index_text)?;
@@ -166,7 +256,11 @@ pub fn install_modpack(
         .dependencies
         .get("minecraft")
         .cloned()
-        .ok_or_else(|| FogueiraError::msg("modpack sem dependência minecraft"))?;
+        .ok_or_else(|| {
+            FogueiraError::msg(
+                crate::languages::tr(Text::CoreErrorModpackNoMinecraft, &texts).to_string(),
+            )
+        })?;
     let registry = crate::drivers::DriverRegistry::load(paths, http.clone()).ok();
     let loader = loader_from_dependencies(&index.dependencies, registry.as_ref());
     let name = index
@@ -185,9 +279,10 @@ pub fn install_modpack(
             continue;
         }
         let Some(url) = file.downloads.first() else {
-            return Err(FogueiraError::msg(format!(
-                "arquivo do modpack sem download: {}",
-                file.path
+            return Err(FogueiraError::msg(crate::languages::tr_repl(
+                Text::CoreErrorModpackNoDownload,
+                &texts,
+                &[("path", file.path.clone())],
             )));
         };
         progress(crate::languages::tr_repl(
@@ -199,18 +294,46 @@ pub fn install_modpack(
                 ("path", file.path.clone()),
             ],
         ));
-        let dest = game_dir.join(&file.path);
+        let dest = safe_join(&game_dir, Path::new(&file.path), &texts)?;
         download_file(http.as_ref(), url, &dest, file.hashes.sha1.as_deref())
             .map_err(FogueiraError::msg)?;
+        if let Some(source) = provenance_source
+            && let Some(basename) = Path::new(&file.path)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        {
+            index::record_install(
+                &instance.dir(paths),
+                index::ContentEntry {
+                    source: Some(source.to_string()),
+                    project_id: None,
+                    version_id: None,
+                    filename: basename.clone(),
+                    sha1: file.hashes.sha1.clone(),
+                    enabled: true,
+                    kind: kind_from_path(&file.path),
+                    name: basename,
+                },
+            )?;
+        }
     }
 
     let cursor = std::io::Cursor::new(bytes);
-    let mut archive = zip::ZipArchive::new(cursor)
-        .map_err(|e| FogueiraError::msg(format!("reabrir .mrpack: {e}")))?;
+    let mut archive = zip::ZipArchive::new(cursor).map_err(|e| {
+        FogueiraError::msg(crate::languages::tr_repl(
+            Text::CoreErrorModpackOpen,
+            &texts,
+            &[("error", e.to_string())],
+        ))
+    })?;
     for index in 0..archive.len() {
-        let mut entry = archive
-            .by_index(index)
-            .map_err(|e| FogueiraError::msg(format!("ler entrada do modpack: {e}")))?;
+        let mut entry = archive.by_index(index).map_err(|e| {
+            FogueiraError::msg(crate::languages::tr_repl(
+                Text::CoreErrorModpackEntry,
+                &texts,
+                &[("error", e.to_string())],
+            ))
+        })?;
         if entry.is_dir() {
             continue;
         }
@@ -226,7 +349,7 @@ pub fn install_modpack(
         if rest.as_os_str().is_empty() {
             continue;
         }
-        let dest = game_dir.join(rest);
+        let dest = safe_join(&game_dir, rest, &texts)?;
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent).map_err(|e| FogueiraError::io(parent, e))?;
         }

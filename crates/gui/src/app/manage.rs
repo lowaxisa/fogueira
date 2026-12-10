@@ -36,8 +36,11 @@ impl App {
             return;
         }
         let dir = self.paths.user_dir(id);
-        if dir.exists() {
-            let _ = std::fs::remove_dir_all(&dir);
+        if dir.exists()
+            && let Err(err) = std::fs::remove_dir_all(&dir)
+        {
+            let message = self.tr_repl(Text::MsgDeleteUserFailed, &[("error", err.to_string())]);
+            self.log(message);
         }
         self.refresh_accounts();
         let message = self.tr_repl(Text::MsgUserDeleted, &[("name", name)]);
@@ -132,9 +135,13 @@ impl App {
                 return;
             }
         };
-        let Some(instance) = self
-            .selected
-            .and_then(|index| self.instances.get_mut(index))
+        let target_id = self.editing.or_else(|| {
+            self.selected
+                .and_then(|index| self.instances.get(index))
+                .map(|instance| instance.id)
+        });
+        let Some(instance) =
+            target_id.and_then(|id| self.instances.iter_mut().find(|item| item.id == id))
         else {
             let message = self.tr(Text::MsgSelectInstance);
             self.say(message);

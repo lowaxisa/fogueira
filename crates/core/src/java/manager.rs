@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use crate::error::{FogueiraError, Result};
 use crate::http::{HttpClient, HttpRequest, sha256_hex};
+use crate::languages::Text;
 use crate::paths::Paths;
 
 use super::runtime::RuntimeCandidate;
@@ -32,7 +33,8 @@ pub fn runtime_arch() -> &'static str {
 }
 
 fn sanitize_id(id: &str) -> String {
-    id.chars()
+    let cleaned: String = id
+        .chars()
         .map(|ch| {
             if ch.is_ascii_alphanumeric() || ch == '.' || ch == '-' || ch == '_' {
                 ch
@@ -40,7 +42,14 @@ fn sanitize_id(id: &str) -> String {
                 '-'
             }
         })
-        .collect()
+        .collect();
+    // Nunca "."/".." como componente: cai para um nome seguro.
+    let cleaned = cleaned.trim_start_matches('.');
+    if cleaned.is_empty() {
+        "runtime".to_string()
+    } else {
+        cleaned.to_string()
+    }
 }
 
 pub fn find_java_exe(root: &Path) -> Option<PathBuf> {
@@ -89,14 +98,15 @@ pub fn installed_java(paths: &Paths, major: u32, provider: Option<&str>) -> Opti
     None
 }
 
-fn extract_zip(dest: &Path, bytes: &[u8]) -> Result<()> {
+fn extract_zip(paths: &Paths, dest: &Path, bytes: &[u8]) -> Result<()> {
     let cursor = std::io::Cursor::new(bytes);
-    let mut archive = zip::ZipArchive::new(cursor)
-        .map_err(|e| FogueiraError::msg(format!("abrir zip do runtime: {e}")))?;
+    let mut archive = zip::ZipArchive::new(cursor).map_err(|e| {
+        crate::languages::err(paths, Text::CoreErrorOpenZip, &[("error", e.to_string())])
+    })?;
     for index in 0..archive.len() {
-        let mut entry = archive
-            .by_index(index)
-            .map_err(|e| FogueiraError::msg(format!("ler entrada do runtime: {e}")))?;
+        let mut entry = archive.by_index(index).map_err(|e| {
+            crate::languages::err(paths, Text::CoreErrorZipEntry, &[("error", e.to_string())])
+        })?;
         if entry.is_dir() {
             continue;
         }
@@ -113,13 +123,17 @@ fn extract_zip(dest: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn extract_tar_gz(dest: &Path, bytes: &[u8]) -> Result<()> {
+fn extract_tar_gz(paths: &Paths, dest: &Path, bytes: &[u8]) -> Result<()> {
     let cursor = std::io::Cursor::new(bytes);
     let decoder = flate2::read::GzDecoder::new(cursor);
     let mut archive = tar::Archive::new(decoder);
-    archive
-        .unpack(dest)
-        .map_err(|e| FogueiraError::msg(format!("extrair tar.gz do runtime: {e}")))?;
+    archive.unpack(dest).map_err(|e| {
+        crate::languages::err(
+            paths,
+            Text::CoreErrorRuntimeTar,
+            &[("error", e.to_string())],
+        )
+    })?;
     Ok(())
 }
 
@@ -137,35 +151,54 @@ pub fn ensure_runtime(
         return Ok(exe);
     }
 
+    // Artefato executável: sem SHA-256 declarado pelo driver, o download
+    // é recusado (fail-closed) em vez de executado às cegas.
+    let Some(want_sha256) = candidate.sha256.as_deref() else {
+        return Err(crate::languages::err(
+            paths,
+            Text::CoreErrorRuntimeNoChecksum,
+            &[("id", candidate.id.clone())],
+        ));
+    };
+
     let req = HttpRequest {
         method: "GET".to_string(),
         url: candidate.url.clone(),
         headers: Vec::new(),
         body: None,
     };
-    let bytes = http
-        .download(req)
-        .map_err(|e| FogueiraError::msg(format!("download do runtime: {e}")))?;
-    if let Some(want) = &candidate.sha256 {
-        let got = sha256_hex(&bytes);
-        if got != *want {
-            return Err(FogueiraError::msg(format!(
-                "SHA-256 divergente em {}: esperado {want}, obtido {got}",
-                candidate.id
-            )));
-        }
+    let bytes = http.download(req).map_err(|e| {
+        crate::languages::err(
+            paths,
+            Text::CoreErrorRuntimeDownload,
+            &[("error", e.to_string())],
+        )
+    })?;
+    let got = sha256_hex(&bytes);
+    if got != want_sha256 {
+        return Err(crate::languages::err(
+            paths,
+            Text::CoreErrorRuntimeSha256,
+            &[
+                ("id", candidate.id.clone()),
+                ("want", want_sha256.to_string()),
+                ("got", got),
+            ],
+        ));
     }
 
     let tmp = PathBuf::from(format!("{}.tmp", dest.display()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| FogueiraError::io(&tmp, e))?;
     match candidate.archive.as_str() {
-        "zip" => extract_zip(&tmp, &bytes)?,
-        "tar.gz" => extract_tar_gz(&tmp, &bytes)?,
+        "zip" => extract_zip(paths, &tmp, &bytes)?,
+        "tar.gz" => extract_tar_gz(paths, &tmp, &bytes)?,
         other => {
-            return Err(FogueiraError::msg(format!(
-                "formato de arquivo não suportado: {other}"
-            )));
+            return Err(crate::languages::err(
+                paths,
+                Text::CoreErrorRuntimeFormat,
+                &[("other", other.to_string())],
+            ));
         }
     }
     let _ = std::fs::remove_dir_all(&dest);
@@ -173,7 +206,8 @@ pub fn ensure_runtime(
         std::fs::create_dir_all(parent).map_err(|e| FogueiraError::io(parent, e))?;
     }
     std::fs::rename(&tmp, &dest).map_err(|e| FogueiraError::io(&dest, e))?;
-    find_java_exe(&dest).ok_or_else(|| FogueiraError::msg("runtime extraído sem executável java"))
+    find_java_exe(&dest)
+        .ok_or_else(|| crate::languages::err(paths, Text::CoreErrorRuntimeNoExe, &[]))
 }
 
 pub fn ensure_java(
@@ -193,7 +227,7 @@ pub fn ensure_java(
         None => None,
     }
     .or_else(|| registry.first_with_capability("runtime"))
-    .ok_or_else(|| FogueiraError::msg("nenhum driver de runtime disponível"))?;
+    .ok_or_else(|| crate::languages::err(paths, Text::CoreErrorRuntimeNoDriver, &[]))?;
     let runtime = super::runtime::FogoRuntime::new(driver);
     let candidates = runtime.versions(runtime_os(), runtime_arch(), major)?;
     let candidate = candidates
@@ -203,7 +237,7 @@ pub fn ensure_java(
             None => true,
         })
         .or_else(|| candidates.first())
-        .ok_or_else(|| FogueiraError::msg("nenhum runtime encontrado para a versão"))?;
+        .ok_or_else(|| crate::languages::err(paths, Text::CoreErrorRuntimeNone, &[]))?;
     ensure_runtime(paths, http, candidate, major)
 }
 

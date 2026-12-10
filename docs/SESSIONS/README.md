@@ -26,3 +26,5 @@ A documentação do projeto vive em `docs/`:
 - [2026-12-09 — Fase 4: conteúdo, registro de drivers e seletor](2026-12-09-phase-4-content-and-architecture.md)
 - [2026-12-09 — Limpeza e coerência](2026-12-09-cleanup-and-coherence.md)
 - [2026-12-09 — Textos tipados (JSON → enum Text)](2026-12-09-typed-translations.md)
+- [2026-12-09 — Correções: i18n do núcleo, conteúdo, jobs e estado da GUI](2026-12-09-fixes-i18n-jobs-state.md)
+- [2026-12-09 — FINAL STEP: auditoria, polimento e release 0.1.0](2026-12-09-release-final-step.md)

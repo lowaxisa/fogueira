@@ -92,8 +92,9 @@ pub(crate) fn instances_page(state: &App) -> Element<'_, Message> {
 
 pub(crate) fn instance_edit_page(state: &App) -> Element<'_, Message> {
     let name = state
-        .selected
-        .and_then(|index| state.instances.get(index))
+        .editing
+        .and_then(|id| state.instances.iter().find(|instance| instance.id == id))
+        .or_else(|| state.selected.and_then(|index| state.instances.get(index)))
         .map(|instance| instance.name.clone())
         .unwrap_or_default();
     let name_label = state.tr(Text::EditName);

@@ -25,6 +25,8 @@ impl Default for ReqwestClient {
 
 impl HttpClient for ReqwestClient {
     fn request(&self, req: HttpRequest) -> std::result::Result<HttpResponse, String> {
+        super::validate_url(&req.url)?;
+        super::validate_headers(&req.headers)?;
         let method = reqwest::Method::from_bytes(req.method.as_bytes())
             .map_err(|e| format!("método HTTP inválido '{}': {e}", req.method))?;
         let mut builder = self.client.request(method, &req.url);
@@ -51,13 +53,27 @@ impl HttpClient for ReqwestClient {
     }
 
     fn download(&self, req: HttpRequest) -> std::result::Result<Vec<u8>, String> {
+        super::validate_url(&req.url)?;
+        super::validate_headers(&req.headers)?;
         let method = reqwest::Method::from_bytes(req.method.as_bytes())
             .map_err(|e| format!("método HTTP inválido '{}': {e}", req.method))?;
         let mut builder = self.client.request(method, &req.url);
         for (k, v) in &req.headers {
             builder = builder.header(k, v);
         }
+        if let Some(body) = req.body {
+            builder = builder.body(body);
+        }
+        // Mesmo teto do CurlClient para downloads grandes (300 s); o
+        // connect-timeout de 10 s já está no builder do cliente.
+        builder = builder.timeout(std::time::Duration::from_secs(300));
         let resp = builder.send().map_err(|e| e.to_string())?;
+        // Espelha o CurlClient: status fora de 2xx é erro, não sucesso com
+        // o corpo de erro da resposta.
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(format!("HTTP {} ao baixar {}", status.as_u16(), req.url));
+        }
         let bytes = resp.bytes().map_err(|e| e.to_string())?;
         Ok(bytes.to_vec())
     }

@@ -4,6 +4,21 @@ use super::{HttpClient, HttpRequest, HttpResponse};
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
+/// Diretório temporário das requisições: dentro da raiz de dados
+/// (`<root>/cache/http-tmp`), nunca no temp do sistema — o launcher
+/// portátil não deixa rastro fora da pasta `fogueira/`. Só cai para o
+/// temp do SO se a raiz não puder ser resolvida (dev/teste headless).
+fn http_tmp_dir() -> std::path::PathBuf {
+    match crate::paths::Paths::resolve() {
+        Ok(paths) => {
+            let dir = paths.cache().join("http-tmp");
+            let _ = std::fs::create_dir_all(&dir);
+            dir
+        }
+        Err(_) => std::env::temp_dir(),
+    }
+}
+
 /// Transporte baseado no `curl` do sistema.
 ///
 /// Não puxa dependências com build script (útil sob Smart App Control, que
@@ -26,7 +41,7 @@ impl HttpClient for CurlClient {
             std::process::id(),
             SEQ.fetch_add(1, Ordering::Relaxed)
         );
-        let dir = std::env::temp_dir();
+        let dir = http_tmp_dir();
         let headers_path = dir.join(format!("{id}.headers"));
         let body_path = dir.join(format!("{id}.body"));
         let input_path = dir.join(format!("{id}.in"));
@@ -44,7 +59,7 @@ impl HttpClient for CurlClient {
             std::process::id(),
             SEQ.fetch_add(1, Ordering::Relaxed)
         );
-        let dir = std::env::temp_dir();
+        let dir = http_tmp_dir();
         let headers_path = dir.join(format!("{id}.headers"));
         let body_path = dir.join(format!("{id}.body"));
         let input_path = dir.join(format!("{id}.in"));
@@ -91,6 +106,8 @@ impl CurlClient {
     ) -> std::result::Result<HttpResponse, String> {
         use std::process::Command;
 
+        super::validate_url(&req.url)?;
+        super::validate_headers(&req.headers)?;
         let has_agent = req
             .headers
             .iter()
@@ -99,6 +116,14 @@ impl CurlClient {
         let mut cmd = Command::new("curl");
         crate::util::hide_console_window(&mut cmd);
         cmd.arg("-sS").arg("-L");
+        // Só http(s) no pedido e nos redirects (nunca file:// etc.), teto de
+        // redirects; a URL vai depois de `--` para nunca virar opção.
+        cmd.arg("--proto")
+            .arg("=http:https")
+            .arg("--proto-redir")
+            .arg("=http:https")
+            .arg("--max-redirs")
+            .arg("10");
         if download {
             // Arquivos grandes: sem teto curto, mas aborta se travar/lento.
             cmd.arg("--connect-timeout")
@@ -132,7 +157,7 @@ impl CurlClient {
             cmd.arg("--data-binary")
                 .arg(format!("@{}", input_path.display()));
         }
-        cmd.arg(&req.url);
+        cmd.arg("--").arg(&req.url);
 
         let output = cmd
             .output()

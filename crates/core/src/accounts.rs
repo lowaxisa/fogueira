@@ -74,16 +74,18 @@ pub fn offline_uuid(username: &str) -> Uuid {
 
 fn validate_username(username: &str) -> Result<()> {
     if !(3..=16).contains(&username.chars().count()) {
-        return Err(FogueiraError::msg(
-            "o nome de usuário deve ter entre 3 e 16 caracteres",
+        return Err(crate::languages::err_default(
+            crate::languages::Text::CoreErrorUsernameLength,
+            &[],
         ));
     }
     if !username
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '_')
     {
-        return Err(FogueiraError::msg(
-            "o nome de usuário só pode conter letras, números e '_'",
+        return Err(crate::languages::err_default(
+            crate::languages::Text::CoreErrorUsernameChars,
+            &[],
         ));
     }
     Ok(())

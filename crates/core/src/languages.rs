@@ -135,11 +135,32 @@ pub fn tr_repl(text: Text, texts: &HashMap<Text, String>, pairs: &[(&str, String
     out
 }
 
+/// Erro do núcleo já localizado no idioma configurado (`settings.json`).
+/// Usar onde o chamador já tem `paths` — substitui `FogueiraError::msg(format!(...))`
+/// com texto hardcoded.
+pub fn err(paths: &Paths, text: Text, pairs: &[(&str, String)]) -> FogueiraError {
+    FogueiraError::msg(tr_repl(
+        text,
+        &dictionary(paths, current_language(paths)),
+        pairs,
+    ))
+}
+
+/// Erro localizado sem `Paths` disponível (helpers puros, ex.: validação de
+/// conta). Resolve a partir do JSON em inglês embutido (idioma padrão) —
+/// os mesmos textos semeados no boot, então nunca mistura outro idioma.
+pub fn err_default(text: Text, pairs: &[(&str, String)]) -> FogueiraError {
+    let strings: BTreeMap<String, String> = serde_json::from_str(ENGLISH_JSON).unwrap_or_default();
+    let texts: HashMap<Text, String> = strings
+        .into_iter()
+        .filter_map(|(key, value)| Text::from_key(&key).map(|found| (found, value)))
+        .collect();
+    FogueiraError::msg(tr_repl(text, &texts, pairs))
+}
+
 /// Um texto da aplicação (UI e progresso do núcleo), por local de uso.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Text {
-    // -- app.*
-    AppTagline,
     // -- nav.*
     NavHome,
     NavInstances,
@@ -148,6 +169,7 @@ pub enum Text {
     NavExplore,
     NavContent,
     NavConsole,
+    NavAbout,
     // -- status.*
     StatusReady,
     StatusData,
@@ -276,6 +298,47 @@ pub enum Text {
     CoreContentInstalling,
     CoreModpackDownloading,
     CoreModpackFile,
+    // -- core.error.*
+    CoreErrorRequiredField,
+    CoreErrorDriverLoad,
+    CoreErrorDriverMeta,
+    CoreErrorDriverCall,
+    CoreErrorUsernameLength,
+    CoreErrorUsernameChars,
+    CoreErrorNoGameDriver,
+    CoreErrorAssetsTemplate,
+    CoreErrorNativesDownload,
+    CoreErrorNativesSha1,
+    CoreErrorOpenZip,
+    CoreErrorZipEntry,
+    CoreErrorRuntimeDownload,
+    CoreErrorRuntimeSha256,
+    CoreErrorRuntimeFormat,
+    CoreErrorRuntimeTar,
+    CoreErrorRuntimeNoExe,
+    CoreErrorRuntimeNoDriver,
+    CoreErrorRuntimeNone,
+    CoreErrorRuntimeNoChecksum,
+    CoreErrorManifestOpen,
+    CoreErrorManifestMissing,
+    CoreErrorManifestRead,
+    CoreErrorManifestNoMainClass,
+    CoreErrorProcessorJar,
+    CoreErrorProcessorRun,
+    CoreErrorProcessorExit,
+    CoreErrorLaunchKill,
+    CoreErrorLaunchStart,
+    CoreErrorModpackDownload,
+    CoreErrorModpackSha1,
+    CoreErrorModpackOpen,
+    CoreErrorModpackIndexMissing,
+    CoreErrorModpackIndexRead,
+    CoreErrorModpackNoMinecraft,
+    CoreErrorModpackNoDownload,
+    CoreErrorModpackEntry,
+    CoreErrorSourceNoDownload,
+    CoreErrorInvalidFilename,
+    CoreErrorInvalidPath,
     // -- app.*
     AppStarting,
     AppDataRoot,
@@ -391,6 +454,12 @@ pub enum Text {
     MsgStopFailed,
     MsgSettingsSaved,
     MsgLogsFolder,
+    MsgJobLost,
+    // -- about.*
+    AboutTitle,
+    AboutVersion,
+    AboutNote,
+    AboutLicenses,
     // -- language_picker.*
     LanguagePickerTitle,
     LanguagePickerSearchPh,
@@ -401,7 +470,6 @@ impl Text {
     /// A chave deste texto nos JSONs de idioma.
     pub fn key(self) -> &'static str {
         match self {
-            Text::AppTagline => "app.tagline",
             Text::NavHome => "nav.home",
             Text::NavInstances => "nav.instances",
             Text::NavAccount => "nav.account",
@@ -409,6 +477,7 @@ impl Text {
             Text::NavExplore => "nav.explore",
             Text::NavContent => "nav.content",
             Text::NavConsole => "nav.console",
+            Text::NavAbout => "nav.about",
             Text::StatusReady => "status.ready",
             Text::StatusData => "status.data",
             Text::CommonDelete => "common.delete",
@@ -522,6 +591,46 @@ impl Text {
             Text::CoreContentInstalling => "core.content.installing",
             Text::CoreModpackDownloading => "core.modpack.downloading",
             Text::CoreModpackFile => "core.modpack.file",
+            Text::CoreErrorRequiredField => "core.error.required_field",
+            Text::CoreErrorDriverLoad => "core.error.driver_load",
+            Text::CoreErrorDriverMeta => "core.error.driver_meta",
+            Text::CoreErrorDriverCall => "core.error.driver_call",
+            Text::CoreErrorUsernameLength => "core.error.username_length",
+            Text::CoreErrorUsernameChars => "core.error.username_chars",
+            Text::CoreErrorNoGameDriver => "core.error.no_game_driver",
+            Text::CoreErrorAssetsTemplate => "core.error.assets_template",
+            Text::CoreErrorNativesDownload => "core.error.natives_download",
+            Text::CoreErrorNativesSha1 => "core.error.natives_sha1",
+            Text::CoreErrorOpenZip => "core.error.open_zip",
+            Text::CoreErrorZipEntry => "core.error.zip_entry",
+            Text::CoreErrorRuntimeDownload => "core.error.runtime_download",
+            Text::CoreErrorRuntimeSha256 => "core.error.runtime_sha256",
+            Text::CoreErrorRuntimeFormat => "core.error.runtime_format",
+            Text::CoreErrorRuntimeTar => "core.error.runtime_tar",
+            Text::CoreErrorRuntimeNoExe => "core.error.runtime_no_exe",
+            Text::CoreErrorRuntimeNoDriver => "core.error.runtime_no_driver",
+            Text::CoreErrorRuntimeNone => "core.error.runtime_none",
+            Text::CoreErrorRuntimeNoChecksum => "core.error.runtime_no_checksum",
+            Text::CoreErrorManifestOpen => "core.error.manifest_open",
+            Text::CoreErrorManifestMissing => "core.error.manifest_missing",
+            Text::CoreErrorManifestRead => "core.error.manifest_read",
+            Text::CoreErrorManifestNoMainClass => "core.error.manifest_no_main_class",
+            Text::CoreErrorProcessorJar => "core.error.processor_jar",
+            Text::CoreErrorProcessorRun => "core.error.processor_run",
+            Text::CoreErrorProcessorExit => "core.error.processor_exit",
+            Text::CoreErrorLaunchKill => "core.error.launch_kill",
+            Text::CoreErrorLaunchStart => "core.error.launch_start",
+            Text::CoreErrorModpackDownload => "core.error.modpack_download",
+            Text::CoreErrorModpackSha1 => "core.error.modpack_sha1",
+            Text::CoreErrorModpackOpen => "core.error.modpack_open",
+            Text::CoreErrorModpackIndexMissing => "core.error.modpack_index_missing",
+            Text::CoreErrorModpackIndexRead => "core.error.modpack_index_read",
+            Text::CoreErrorModpackNoMinecraft => "core.error.modpack_no_minecraft",
+            Text::CoreErrorModpackNoDownload => "core.error.modpack_no_download",
+            Text::CoreErrorModpackEntry => "core.error.modpack_entry",
+            Text::CoreErrorSourceNoDownload => "core.error.source_no_download",
+            Text::CoreErrorInvalidFilename => "core.error.invalid_filename",
+            Text::CoreErrorInvalidPath => "core.error.invalid_path",
             Text::AppStarting => "app.starting",
             Text::AppDataRoot => "app.data_root",
             Text::AppUserActive => "app.user_active",
@@ -626,6 +735,11 @@ impl Text {
             Text::MsgStopFailed => "msg.stop_failed",
             Text::MsgSettingsSaved => "msg.settings_saved",
             Text::MsgLogsFolder => "msg.logs_folder",
+            Text::MsgJobLost => "msg.job_lost",
+            Text::AboutTitle => "about.title",
+            Text::AboutVersion => "about.version",
+            Text::AboutNote => "about.note",
+            Text::AboutLicenses => "about.licenses",
             Text::LanguagePickerTitle => "language_picker.title",
             Text::LanguagePickerSearchPh => "language_picker.search_ph",
             Text::LanguagePickerCount => "language_picker.count",
@@ -635,7 +749,6 @@ impl Text {
     /// Converte a chave do JSON para a variante (conversão na leitura).
     pub fn from_key(key: &str) -> Option<Text> {
         Some(match key {
-            "app.tagline" => Text::AppTagline,
             "nav.home" => Text::NavHome,
             "nav.instances" => Text::NavInstances,
             "nav.account" => Text::NavAccount,
@@ -643,6 +756,7 @@ impl Text {
             "nav.explore" => Text::NavExplore,
             "nav.content" => Text::NavContent,
             "nav.console" => Text::NavConsole,
+            "nav.about" => Text::NavAbout,
             "status.ready" => Text::StatusReady,
             "status.data" => Text::StatusData,
             "common.delete" => Text::CommonDelete,
@@ -756,6 +870,46 @@ impl Text {
             "core.content.installing" => Text::CoreContentInstalling,
             "core.modpack.downloading" => Text::CoreModpackDownloading,
             "core.modpack.file" => Text::CoreModpackFile,
+            "core.error.required_field" => Text::CoreErrorRequiredField,
+            "core.error.driver_load" => Text::CoreErrorDriverLoad,
+            "core.error.driver_meta" => Text::CoreErrorDriverMeta,
+            "core.error.driver_call" => Text::CoreErrorDriverCall,
+            "core.error.username_length" => Text::CoreErrorUsernameLength,
+            "core.error.username_chars" => Text::CoreErrorUsernameChars,
+            "core.error.no_game_driver" => Text::CoreErrorNoGameDriver,
+            "core.error.assets_template" => Text::CoreErrorAssetsTemplate,
+            "core.error.natives_download" => Text::CoreErrorNativesDownload,
+            "core.error.natives_sha1" => Text::CoreErrorNativesSha1,
+            "core.error.open_zip" => Text::CoreErrorOpenZip,
+            "core.error.zip_entry" => Text::CoreErrorZipEntry,
+            "core.error.runtime_download" => Text::CoreErrorRuntimeDownload,
+            "core.error.runtime_sha256" => Text::CoreErrorRuntimeSha256,
+            "core.error.runtime_format" => Text::CoreErrorRuntimeFormat,
+            "core.error.runtime_tar" => Text::CoreErrorRuntimeTar,
+            "core.error.runtime_no_exe" => Text::CoreErrorRuntimeNoExe,
+            "core.error.runtime_no_driver" => Text::CoreErrorRuntimeNoDriver,
+            "core.error.runtime_none" => Text::CoreErrorRuntimeNone,
+            "core.error.runtime_no_checksum" => Text::CoreErrorRuntimeNoChecksum,
+            "core.error.manifest_open" => Text::CoreErrorManifestOpen,
+            "core.error.manifest_missing" => Text::CoreErrorManifestMissing,
+            "core.error.manifest_read" => Text::CoreErrorManifestRead,
+            "core.error.manifest_no_main_class" => Text::CoreErrorManifestNoMainClass,
+            "core.error.processor_jar" => Text::CoreErrorProcessorJar,
+            "core.error.processor_run" => Text::CoreErrorProcessorRun,
+            "core.error.processor_exit" => Text::CoreErrorProcessorExit,
+            "core.error.launch_kill" => Text::CoreErrorLaunchKill,
+            "core.error.launch_start" => Text::CoreErrorLaunchStart,
+            "core.error.modpack_download" => Text::CoreErrorModpackDownload,
+            "core.error.modpack_sha1" => Text::CoreErrorModpackSha1,
+            "core.error.modpack_open" => Text::CoreErrorModpackOpen,
+            "core.error.modpack_index_missing" => Text::CoreErrorModpackIndexMissing,
+            "core.error.modpack_index_read" => Text::CoreErrorModpackIndexRead,
+            "core.error.modpack_no_minecraft" => Text::CoreErrorModpackNoMinecraft,
+            "core.error.modpack_no_download" => Text::CoreErrorModpackNoDownload,
+            "core.error.modpack_entry" => Text::CoreErrorModpackEntry,
+            "core.error.source_no_download" => Text::CoreErrorSourceNoDownload,
+            "core.error.invalid_filename" => Text::CoreErrorInvalidFilename,
+            "core.error.invalid_path" => Text::CoreErrorInvalidPath,
             "app.starting" => Text::AppStarting,
             "app.data_root" => Text::AppDataRoot,
             "app.user_active" => Text::AppUserActive,
@@ -860,6 +1014,11 @@ impl Text {
             "msg.stop_failed" => Text::MsgStopFailed,
             "msg.settings_saved" => Text::MsgSettingsSaved,
             "msg.logs_folder" => Text::MsgLogsFolder,
+            "msg.job_lost" => Text::MsgJobLost,
+            "about.title" => Text::AboutTitle,
+            "about.version" => Text::AboutVersion,
+            "about.note" => Text::AboutNote,
+            "about.licenses" => Text::AboutLicenses,
             "language_picker.title" => Text::LanguagePickerTitle,
             "language_picker.search_ph" => Text::LanguagePickerSearchPh,
             "language_picker.count" => Text::LanguagePickerCount,
@@ -886,10 +1045,23 @@ mod tests {
 
     #[test]
     fn chave_vai_e_volta() {
-        for text in [Text::StatusReady, Text::NavHome, Text::MsgSettingsSaved] {
+        for text in [
+            Text::StatusReady,
+            Text::NavHome,
+            Text::MsgSettingsSaved,
+            Text::CoreErrorRequiredField,
+            Text::CoreErrorModpackSha1,
+            Text::MsgJobLost,
+        ] {
             assert_eq!(Text::from_key(text.key()), Some(text));
         }
         assert_eq!(Text::from_key("nao-existe"), None);
+    }
+
+    #[test]
+    fn err_default_resolve_do_json_embutido() {
+        let err = err_default(Text::CoreErrorRequiredField, &[("key", "id".to_string())]);
+        assert_eq!(err.to_string(), "Missing required field: id");
     }
 
     #[test]

@@ -450,6 +450,16 @@ end
         Some(&loader),
         ContentKind::Mod,
         &file,
+        Some(&fogueira_core::content::index::ContentEntry {
+            source: Some("test-source".to_string()),
+            project_id: Some("proj-1".to_string()),
+            version_id: Some("v1".to_string()),
+            filename: "mod.jar".to_string(),
+            sha1: Some(sha1_hex(b"mod-bytes")),
+            enabled: true,
+            kind: "mod".to_string(),
+            name: "Mod Teste".to_string(),
+        }),
         &|_| {},
     )
     .expect("instala mod");
@@ -458,6 +468,9 @@ end
         "destino do loader: {dest:?}"
     );
     assert_eq!(std::fs::read(&dest).expect("lê mod"), b"mod-bytes");
+    let entries = fogueira_core::content::index::load_index(&instance.dir(&paths));
+    assert_eq!(entries.len(), 1, "proveniência registrada no índice");
+    assert_eq!(entries[0].project_id.as_deref(), Some("proj-1"));
     let _ = std::fs::remove_dir_all(paths.root());
 }
 
@@ -483,6 +496,7 @@ fn modpack_instala_arquivos_e_overrides() {
         "https://example.test/pack.mrpack",
         Some(&mrpack_hash),
         "Pack",
+        Some("test-source"),
         &|_| {},
     )
     .expect("instala modpack");
@@ -498,6 +512,72 @@ fn modpack_instala_arquivos_e_overrides() {
         std::fs::read(game_dir.join("config/x.cfg")).expect("lê override"),
         b"cfg-bytes"
     );
+    let entries = fogueira_core::content::index::load_index(&instance.dir(&paths));
+    assert_eq!(entries.len(), 1, "arquivo do pack com proveniência");
+    assert_eq!(entries[0].source.as_deref(), Some("test-source"));
+    assert_eq!(entries[0].filename, "a.jar");
+    assert_eq!(entries[0].kind, "mod");
+    let _ = std::fs::remove_dir_all(paths.root());
+}
+
+#[test]
+fn conteudo_rejeita_filename_com_traversal() {
+    let paths = temp_paths("content-traversal");
+    let http: Rc<dyn HttpClient> = Rc::new(MockContent {
+        mrpack_zip: Vec::new(),
+    });
+    let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", uuid::Uuid::nil());
+    let file = VersionFile {
+        url: "https://example.test/mod.jar".to_string(),
+        filename: "../evil.jar".to_string(),
+        sha1: Some(sha1_hex(b"mod-bytes")),
+        sha512: None,
+        size: 9,
+        primary: true,
+    };
+    let result = fogueira_core::content::install_content_file(
+        &paths,
+        &instance,
+        &http,
+        None,
+        ContentKind::Mod,
+        &file,
+        None,
+        &|_| {},
+    );
+    assert!(result.is_err(), "filename com .. deve ser rejeitado");
+    let escaped = instance
+        .game_dir(&paths)
+        .parent()
+        .expect("pai")
+        .join("evil.jar");
+    assert!(!escaped.exists(), "nada pode escapar do game dir");
+    let _ = std::fs::remove_dir_all(paths.root());
+}
+
+#[test]
+fn modpack_rejeita_path_com_traversal() {
+    let jar_bytes: &[u8] = b"jar-bytes";
+    let jar_hash = sha1_hex(jar_bytes);
+    let index_json = format!(
+        r#"{{"name":"Pack Malicioso","dependencies":{{"minecraft":"1.20.1"}},"files":[{{"path":"../evil.jar","hashes":{{"sha1":"{jar_hash}"}},"downloads":["https://example.test/a.jar"],"fileSize":9}}]}}"#
+    );
+    let mrpack_zip = make_zip(&[("modrinth.index.json", index_json.as_bytes())]);
+    let mrpack_hash = sha1_hex(&mrpack_zip);
+
+    let paths = temp_paths("modpack-traversal");
+    let http: Rc<dyn HttpClient> = Rc::new(MockContent { mrpack_zip });
+    let result = fogueira_core::content::install_modpack(
+        &paths,
+        uuid::Uuid::nil(),
+        &http,
+        "https://example.test/pack.mrpack",
+        Some(&mrpack_hash),
+        "Pack",
+        None,
+        &|_| {},
+    );
+    assert!(result.is_err(), "path com .. deve ser rejeitado");
     let _ = std::fs::remove_dir_all(paths.root());
 }
 

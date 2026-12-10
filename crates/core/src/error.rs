@@ -8,14 +8,20 @@ use thiserror::Error;
 pub type Result<T> = std::result::Result<T, FogueiraError>;
 
 /// Erros do domínio do launcher.
+///
+/// As variantes estruturais (`HomeNotFound`/`Io`/`Json`) exibem no idioma
+/// padrão (inglês): não têm `Paths` para resolver o idioma na exibição.
+/// Mensagens específicas de operação devem nascer localizadas via
+/// [`crate::languages::err`] (com `Paths`) ou `err_default`, já resolvidas
+/// na criação e transportadas por [`FogueiraError::Message`].
 #[derive(Debug, Error)]
 pub enum FogueiraError {
     /// Não foi possível resolver o diretório de dados do usuário.
-    #[error("não foi possível determinar o diretório de dados do usuário")]
+    #[error("could not determine the user data directory")]
     HomeNotFound,
 
     /// Erro de I/O associado a um caminho específico.
-    #[error("erro de I/O em {path}: {source}")]
+    #[error("I/O error at {path}: {source}")]
     Io {
         path: PathBuf,
         #[source]
@@ -23,7 +29,7 @@ pub enum FogueiraError {
     },
 
     /// Falha ao (de)serializar JSON.
-    #[error("erro de JSON: {0}")]
+    #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
 
     /// Erro genérico com mensagem descritiva.

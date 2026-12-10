@@ -27,11 +27,6 @@ const DEFAULT_FILES: &[(&str, &str, &str)] = &[
         include_str!("../assets/sources/modrinth.f"),
     ),
     (
-        "sources",
-        "curseforge.f",
-        include_str!("../assets/sources/curseforge.f"),
-    ),
-    (
         "loaders",
         "fabric.f",
         include_str!("../assets/loaders/fabric.f"),
@@ -88,11 +83,18 @@ pub struct Driver {
 
 impl Driver {
     fn load(source: &str, http: Rc<dyn HttpClient>) -> Result<Self> {
-        let mut module = FogoModule::from_source(source, http)
-            .map_err(|e| FogueiraError::msg(format!("carregar driver: {e}")))?;
-        let meta = module
-            .call("meta", Vec::new())
-            .map_err(|e| FogueiraError::msg(format!("meta() do driver: {e}")))?;
+        let mut module = FogoModule::from_source(source, http).map_err(|e| {
+            crate::languages::err_default(
+                crate::languages::Text::CoreErrorDriverLoad,
+                &[("error", e.to_string())],
+            )
+        })?;
+        let meta = module.call("meta", Vec::new()).map_err(|e| {
+            crate::languages::err_default(
+                crate::languages::Text::CoreErrorDriverMeta,
+                &[("error", e.to_string())],
+            )
+        })?;
         let id = req_string(&meta, "id")?;
         let name = opt_string(&meta, "name").unwrap_or_else(|| id.clone());
         let mut capabilities = string_list(&meta, "capabilities");
@@ -131,7 +133,16 @@ impl Driver {
         self.module
             .borrow_mut()
             .call(function, vec![ctx])
-            .map_err(|e| FogueiraError::msg(format!("driver '{}' {function}: {e}", self.id)))
+            .map_err(|e| {
+                crate::languages::err_default(
+                    crate::languages::Text::CoreErrorDriverCall,
+                    &[
+                        ("id", self.id.clone()),
+                        ("function", function.to_string()),
+                        ("error", e.to_string()),
+                    ],
+                )
+            })
     }
 }
 
@@ -238,8 +249,12 @@ fn opt_string(value: &Value, key: &str) -> Option<String> {
 }
 
 fn req_string(value: &Value, key: &str) -> Result<String> {
-    opt_string(value, key)
-        .ok_or_else(|| FogueiraError::msg(format!("campo obrigatório ausente: {key}")))
+    opt_string(value, key).ok_or_else(|| {
+        crate::languages::err_default(
+            crate::languages::Text::CoreErrorRequiredField,
+            &[("key", key.to_string())],
+        )
+    })
 }
 
 fn string_list(value: &Value, key: &str) -> Vec<String> {

@@ -53,8 +53,12 @@ fn opt_string(value: &Value, key: &str) -> Option<String> {
 }
 
 fn req_string(value: &Value, key: &str) -> Result<String> {
-    opt_string(value, key)
-        .ok_or_else(|| FogueiraError::msg(format!("campo obrigatório ausente: {key}")))
+    opt_string(value, key).ok_or_else(|| {
+        crate::languages::err_default(
+            crate::languages::Text::CoreErrorRequiredField,
+            &[("key", key.to_string())],
+        )
+    })
 }
 
 fn opt_u64(value: &Value, key: &str) -> Option<u64> {

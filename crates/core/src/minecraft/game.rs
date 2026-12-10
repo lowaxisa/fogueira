@@ -36,6 +36,9 @@ pub struct PlanAssetIndex {
     pub id: String,
     #[serde(default)]
     pub url: Option<String>,
+    /// SHA-1 do JSON do índice (verificado no download/cache).
+    #[serde(default)]
+    pub sha1: Option<String>,
     /// Modelo de URL dos objetos (`{prefix}` = 2 primeiros hex do hash,
     /// `{hash}` = hash completo), descrito pelo driver do jogo.
     #[serde(default)]
@@ -164,8 +167,12 @@ fn opt_string(value: &Value, key: &str) -> Option<String> {
 }
 
 fn req_string(value: &Value, key: &str) -> Result<String> {
-    opt_string(value, key)
-        .ok_or_else(|| FogueiraError::msg(format!("campo obrigatório ausente: {key}")))
+    opt_string(value, key).ok_or_else(|| {
+        crate::languages::err_default(
+            crate::languages::Text::CoreErrorRequiredField,
+            &[("key", key.to_string())],
+        )
+    })
 }
 
 fn opt_u64(value: &Value, key: &str) -> Option<u64> {
@@ -243,6 +250,7 @@ fn parse_plan(value: &Value) -> Result<GamePlan> {
             Some(PlanAssetIndex {
                 id: opt_string(&index, "id").unwrap_or_default(),
                 url: opt_string(&index, "url"),
+                sha1: opt_string(&index, "sha1"),
                 objects_url: opt_string(&index, "objects_url"),
             })
         } else {

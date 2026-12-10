@@ -1,8 +1,12 @@
 # Fogueira — Plano do Projeto
 
 > Documento de referência para desenvolvimento em múltiplas sessões.
-> Última atualização: 2026-12-09 (limpeza/coerência: sem nomes de drivers no
-> núcleo, i18n completa com seletor de idioma, docs centralizadas aqui).
+> Última atualização: 2026-12-09 (FINAL STEP — release 0.1.0: auditoria
+> completa de segurança/coerência/portabilidade e polimento final; ver
+> §8 "FINAL STEP"). Correções anteriores: i18n completa de erros do
+> núcleo, traversal/proveniência em conteúdo, drenos de jobs da GUI e
+> estado consistente; skins removidas do plano; docs Fogo só com
+> launcher/linguagem/contratos por capacidade.
 >
 > **Fonte única de status/roadmap/arquitetura.** O `AGENTS.md` só aponta
 > para cá; histórico narrado fica em `docs/SESSIONS/`.
@@ -17,7 +21,6 @@ foco em:
 - **Mods, modpacks, resource packs (texturas) e shaders**: buscar, instalar,
   atualizar, excluir, desativar e "inicialização compatível".
 - **Download automático da JVM** mais adequada e **performática** para cada versão.
-- **Skins e capas** para contas offline.
 - Inspiração de UX no **SKLauncher**.
 
 ### Objetivos
@@ -26,7 +29,7 @@ foco em:
 2. Tudo em Rust; um único binário (com GUI opcional via features).
 3. Núcleo de domínio testável sem GUI (headless).
 4. Baixar apenas arquivos oficiais (Mojang/piston) e de fontes públicas
-   (Modrinth/CurseForge). Nunca redistribuir o jogo.
+   (Modrinth). Nunca redistribuir o jogo.
 
 ### Não-objetivos (por agora)
 
@@ -40,7 +43,7 @@ foco em:
 |-------------|----------------------------------|--------|
 | Linguagem   | Rust 2024                        | Segurança, performance, binário único. |
 | GUI         | `iced` 0.13                      | Declarativa, puro Rust, tema escuro, sem webview. |
-| Async       | `tokio` (rt-multi-thread)        | Downloads/concorrência no núcleo. |
+| Async       | `std::thread` + `mpsc`           | Jobs/downloads na GUI e no núcleo; o Fogo é `Rc` (não-`Send`). |
 | HTTP        | `curl` do sistema; `reqwest` opcional | Sem build scripts por padrão; TLS do SO. |
 | JSON        | `serde`/`serde_json`             | Manifestos e configs. |
 | Drivers     | **Fogo** (`.f`, ver `docs/FOGO.md`) | Todo o que varia (fontes, loaders, runtimes) é descrito em linguagem própria; o Rust executa o que não muda. |
@@ -165,7 +168,7 @@ assets/                  # defaults SOMENTE para o boot semear em disco
   sources/*.f  loaders/*.f  runtimes/*.f  games/*.f  languages/*.json
 ```
 
-Futuro (não implementado): `skins/` (Fase 7), `auth/` online — ver roadmap.
+Futuro (não implementado): `auth/` online — ver roadmap.
 
 ### 3.3 Árvore da GUI (`crates/gui/src`) — estado atual
 
@@ -189,6 +192,9 @@ ui/
   console.rs             # console + arquivo de log (limpar / abrir pasta)
   version_picker.rs      # escolher versão do jogo (busca ao digitar)
   loader_picker.rs       # escolher versão do loader (drivers do registro)
+  language_picker.rs     # escolher idioma (aplicação imediata ao clicar)
+  about.rs               # versão do app + licenças de terceiros (LICENSES.md)
+  mod.rs                 # declarações dos módulos de UI + helpers (section)
 ```
 
 Jobs de rede/disco rodam em `std::thread` + `std::sync::mpsc`; a UI drena os
@@ -207,7 +213,11 @@ o interpretador Fogo é `Rc` (não-`Send`), então cada job monta seu registro.
 
 ## 4. Layout de dados em disco
 
-Raiz: `ProjectDirs` (Windows: `%APPDATA%\Fogueira\...`) ou `FOGUEIRA_HOME`.
+Raiz (portátil padrão): pasta `fogueira/` ao lado do exe — tudo fica nela,
+inclusive o temp HTTP (`cache/http-tmp`); nenhum caminho absoluto é
+persistido por padrão. Fora do modo portátil (`FOGUEIRA_NO_PORTABLE=1`,
+modo dev): `FOGUEIRA_HOME` ou `ProjectDirs`
+(Windows: `%APPDATA%\Fogueira\...`).
 
 ```
 <root>/
@@ -287,14 +297,15 @@ Observação: downloads idempotentes e retomáveis; usar `cache/` para `.part`.
    `-Djava.library.path=...`.
 4. **JVM args:** `arguments.jvm` (resolver rules e placeholders) +
    `-Xms/-Xmx` + `-Djava.library.path` + `-cp` + `-Dminecraft.launcher.*`
-   (`version`, `brand`) + `-javaagent` do authlib-injector (skins).
+   (`version`, `brand`).
 5. **Game args:** `arguments.game` substituindo:
    `${auth_player_name}`, `${version_name}`, `${game_directory}`,
    `${assets_root}`, `${assets_index_name}`, `${auth_uuid}`,
    `${auth_access_token}`, `${user_type}`, `${version_type}`,
    `${clientid}`, `${auth_xuid}`, mais `--width`, `--height`.
-6. **Spawn:** `tokio::process::Command`, capturar stdout/stderr e emendar no
-   console da UI (streaming). Registrar código de saída.
+6. **Spawn:** `std::process::Command` (+ threads para stdio), capturar
+   stdout/stderr e emendar no console da UI (streaming). Registrar código
+   de saída.
 7. Suportar `--versionType` e conta offline corretamente (legacy).
 
 ### 5.4 Loaders (drivers `loader` via Fogo)
@@ -367,7 +378,7 @@ Operações por item:
 - Shaders: geralmente Iris/OptiFine; sem metadado de versão padronizado →
   tratar como "desconhecido" (não desativar automaticamente).
 
-`util/version_range.rs` implementa faixas estilo Maven
+`content/version_range.rs` implementa faixas estilo Maven
 (`[1.20,1.21)`, `>=1.20 <1.21`, `1.20.x`, `*`).
 
 ### 5.7 Drivers via **Fogo** (tudo que varia)
@@ -380,7 +391,7 @@ mecânica estável. Especificação/contratos em [`docs/FOGO.md`](FOGO.md) §6.
 
 | Capacidade | Driver | O que o `.f` descreve | O Rust executa |
 |------------|--------|-----------------------|----------------|
-| `source`   | Modrinth, CurseForge | busca/projeto/versões/arquivos | baixar/instalar conteúdo |
+| `source`   | Modrinth | busca/projeto/versões/arquivos | baixar/instalar conteúdo |
 | `loader`   | Fabric, Quilt, Forge, NeoForge | versões + plano (libs/files/processors/args) | merge de version JSON, download, processors, launch |
 | `runtime`  | Temurin, GraalVM, OpenJ9 | versões de JVM + URLs | baixar/extrair/selecionar `java` |
 | `game`     | manifesto Mojang | lista/JSON de versões | instalar/lançar |
@@ -412,7 +423,7 @@ function search(ctx) -> { total, items } end
 function project(ctx) -> project end
 function versions(ctx) -> [version] end
 function hash_lookup(ctx) -> version | nil end   -- opcional
-function download(ctx) -> { url, headers? } end  -- opcional
+-- download(ctx): reservado, NÃO chamado pelo host na 0.1.0 (usa files[].url)
 
 -- capacidade loader (implementada)
 function loader_versions(ctx) -> [ { version_id, stable? } ] end
@@ -433,9 +444,9 @@ function pack_format_max(ctx) -> number|nil end  -- opcional (compat init)
 game_version, loader, sort, limit, offset, project_id, sha1; loader:
 game_version, loader_version; runtime: os, arch, major). O driver pode fazer HTTP
 (`http.request`), ler JSON (`json.parse`/`encode`), usar `str.*`, `push`, `len`.
-Isso cobre Modrinth (facets) e CurseForge (query params + mapa de ids + header de
-API key) **sem nenhum código por fonte no Rust**; loaders/runtimes só devolvem
-planos.
+Isso cobre uma fonte completa (busca com filtros/facets, projeto, versões
+e arquivos) **sem nenhum código por fonte no Rust**; loaders/runtimes só
+devolvem planos.
 
 #### Costura em Rust
 
@@ -467,7 +478,7 @@ pub struct GamePlan { version_id, main_class?, java_major?, jvm_args, game_args,
 #### Tipos normalizados (independentes de fonte)
 
 ```rust
-enum ContentKind { Mod, ResourcePack, Shader, ModPack, Datapack, World }
+enum ContentKind { Mod, ResourcePack, Shader, ModPack, Datapack }
 
 struct SearchQuery { text, kind, game_version, loader, sort, limit, offset }
 struct SearchHit   { id, name, description, author, icon, downloads, kind }
@@ -475,8 +486,8 @@ struct ProjectVersion { id, name, game_versions, loaders, release_type, dependen
 struct VersionFile { url, filename, sha1, sha512, size, primary }
 ```
 
-A UI só conhece esses tipos. Instalar = pegar `VersionFile.url` (ou resolver
-via capability `download`) e salvar em `mods/`, `resourcepacks/`, etc.
+A UI só conhece esses tipos. Instalar = pegar `VersionFile.url` e salvar em
+`mods/`, `resourcepacks/`, etc.
 
 #### Linguagem Fogo (resumo; detalhes em `docs/FOGO.md`)
 
@@ -487,10 +498,6 @@ via capability `download`) e salvar em `mods/`, `resourcepacks/`, etc.
   `keys`, `range`, `log`, `error`, `assert`.
 - Interpretação **tree-walking** (sem bytecode) com limites de passos/recursão
   e sandbox (só `http(s)`, sem arquivos/processos).
-
-**CurseForge:** requer `x-api-key` via `env.get("FOGUEIRA_CURSEFORGE_API_KEY")`.
-Alguns arquivos vêm com `downloadUrl` nulo (distribuição restrita) — tratar como
-erro amigável. Respeitar termos/rate limit.
 
 As capacidades (`ModSource`, `FogoLoader`, `FogoRuntime`, `FogoGame`) são a
 única costura que o resto do código conhece. **Proibido** ramificar no núcleo
@@ -510,27 +517,10 @@ coordenadas Maven) — são specs de arquivo, não lógica de driver.
 - Futuro: manter link para atualizar a instância importada quando o pack
   ganhar versão nova.
 
-### 5.9 Skins e capas (contas offline)
-
-O cliente vanilla busca skins em servidores Mojang por UUID. Para contas
-offline exibirem skins/capas próprias:
-
-- Abordagem planejada: **servidor local de texturas** compatível com o
-  protocolo de perfil (Yggdrasil/skin) + **authlib-injector** como
-  `-javaagent` apontando para esse servidor local.
-  - `skins/store.rs`: armazena `skin.png`/`cape.png` por conta; valida
-    dimensões (skin 64×64/64×32; capa 64×32 ou 22×17 legado, etc.).
-  - `skins/server.rs`: HTTP local servindo texturas e um perfil por conta.
-  - `skins/injector.rs`: baixar `authlib-injector.jar` e adicionar
-    `-javaagent:authlib-injector.jar=<url-do-servidor>` aos JVM args.
-- UI: `ui/skin.rs` — upload de arquivo, preview 2D e (se viável) 3D via
-  malha no iced; aplicar/remover por conta.
-- Fallback: se a injeção estiver desligada, o jogo roda sem skin custom.
-
 ## 6. GUI / UX (inspirada no SKLauncher) — estado atual
 
 - **Barra lateral:** Início, Instâncias, Conta, Configurações, Explorar,
-  Conteúdo, Console.
+  Conteúdo, Console, Sobre.
 - **Início:** conta ativa, instância selecionada (Java/memória efetivos),
   botões **Jogar**, **Jogar seguro** (compat init opt-in) e **Parar**.
 - **Instâncias:** criar (nome, versão via seletor com busca, loader via
@@ -541,9 +531,11 @@ offline exibirem skins/capas próprias:
   (modpack cria instância nova).
 - **Conteúdo instalado:** escanear, ativar/desativar, excluir, atualizar
   (pela proveniência no índice).
-- **Configurações:** idioma (seletor — vale ao salvar), provedor de Java,
-  memória global.
+- **Configurações:** idioma (seletor — aplica e persiste na hora),
+  provedor de Java, memória global.
 - **Console:** saída do jogo + ações, caminho do log, limpar/abrir pasta.
+- **Sobre:** versão do app e licenças de terceiros (dependências com
+  notice obrigatório do `cargo metadata`, em `LICENSES.md`).
 - **i18n:** a base são os `languages/*.json` semeados no boot; o núcleo lê
   os arquivos e os converte para `HashMap<languages::Text, String>` (enum
   tipado por local de uso). UI e progresso usam esse mapa; o idioma ativo
@@ -629,7 +621,7 @@ executa). A stdlib cresce sob demanda quando um driver precisar
 - [x] `fogo/`: lexer, parser, AST, avaliador tree-walking, stdlib.
 - [x] `http/`: `CurlClient` (padrão) + `ReqwestClient` (feature).
 - [x] `sources/runtime.rs`: `FogoSource` (adapta `.f` ao trait `ModSource`).
-- [x] `modrinth.f` (funcional) e `curseforge.f` (implementado; pede API key).
+- [x] `modrinth.f` (funcional).
 - [x] Testes do interpretador + driver Modrinth (mock HTTP).
 - [x] `DriverRegistry` (só disco, após o boot semear `<root>/*/*.f`).
 - [x] GUI Explorar + instalar mod/resourcepack/shader/modpack em instância
@@ -649,18 +641,80 @@ executa). A stdlib cresce sob demanda quando um driver precisar
 - [ ] Atualizar instância importada quando o pack mudar (link de proveniência).
 - **DoD:** instalar um modpack do Modrinth e jogar.
 
-### Fase 7 — Skins e capas
-- [ ] Armazenamento/validação de skins/capas.
-- [ ] Servidor local de texturas + authlib-injector.
-- [ ] Editor/preview na UI.
-- **DoD:** skin custom aparece no jogo offline.
-
-### Fase 8 — Polimento
+### Fase 7 — Polimento
 - [x] i18n: UI e progresso do núcleo via `languages/*.json` + seletor de idioma.
 - [ ] Temas/ícones, atalhos, empacotamento (instalador).
 - [ ] Testes de integração headless (CLI interna só para testes).
 - [ ] Telemetria local de logs (básico feito: arquivo por sessão em
       `logs/`, espelho do console) e tratamento de erro amigável.
+
+### FINAL STEP — Release 0.1.0 ✅ (2026-12-09)
+
+Auditoria completa pré-publicação (núcleo, GUI, docs/drivers, segurança e
+portabilidade) + polimento final. O projeto está preparado para ser
+publicado como **0.1.0**.
+
+- [x] **Licença/publicação:** `LICENSE` (MIT) adicionada; `LICENSES.md`
+      com cabeçalho e como regenerar; `README.md` com requisitos
+      (portátil, `curl` no PATH, sem Java), build e limitações conhecidas.
+- [x] **i18n:** 3 chaves `language_picker.*` que faltavam nos dois JSONs
+      (a tela de idioma exibia as chaves cruas); nova chave
+      `core.error.runtime_no_checksum` (EN + pt-BR, paridade conferida).
+- [x] **HTTP endurecido:** só `http`/`https` absolutos (sem `file://`,
+      opções ou espaços), headers sem CRLF, `curl` com
+      `--proto`/`--proto-redir =http:https`, `--max-redirs 10` e `--`
+      antes da URL — URL vinda de plano/modpack não vira opção do curl.
+- [x] **Integridade:** `assetIndex.sha1` propagado do driver `game` e
+      conferido em download **e** cache; hash de objeto de asset validado
+      como hex (sem panic por fronteira multibyte); download **novo** de
+      JVM exige SHA-256 declarado pelo driver (fail-closed);
+      `sanitize_id` não produz `..`; `range()` do Fogo com teto de 1M;
+      coringa de faixa de versão (`1.x.9`) continua conferindo os
+      segmentos seguintes.
+- [x] **Portabilidade 100% (padrão):** bootstrap portátil com cópia
+      verificada (tamanho + mtime; falha de cópia nunca lança/apaga o exe
+      novo), deleção do original feita pela cópia em Rust com retry (sem
+      shell/`cmd` interpolado, funciona fora do Windows), flags `=0`/
+      `false` desligam os envs; se a cópia falhar, a raiz é a pasta
+      `fogueira/` ao lado do exe (via `FOGUEIRA_HOME`), **nunca**
+      `ProjectDirs` — salvo `FOGUEIRA_NO_PORTABLE=1` explícito. Temp HTTP
+      em `<root>/cache/http-tmp` (nada no temp do sistema). Nenhum caminho
+      absoluto persistido por padrão (`java_path`/`java_override` vazios);
+      a raiz é recalculada do `current_exe` a cada execução — mover a
+      pasta (outro PC/letra de unidade/pendrive) funciona.
+- [x] **GUI:** trocar fonte/tipo no Explorar ou instância selecionada
+      limpa resultados/versões/conteúdo obsoletos (proveniência certa).
+- [x] **Docs coerentes:** árvore §3.3 atualizada (`about`,
+      `language_picker`); §2/§5.3 sem `tokio` fantasma; caminho de
+      `version_range`; idioma "aplica na hora"; `download(ctx)` marcado
+      reservado/não chamado; `world` removido dos kinds documentados.
+- [x] **Verificação:** `cargo test --workspace` (42 verdes, 1 live
+      ignorado), `clippy --workspace --all-targets`, `fmt --all --check`,
+      `check -p fogueira-core --features reqwest`, `build --release` e
+      smoke portátil do exe final (pasta temporária: cria `fogueira/`,
+      copia a si mesmo, apaga o original, dados só dentro dela).
+- Publicar: tag `v0.1.0`, anexar o exe de `target/release` e as notas
+  acima (incluir o aviso de apagar `sources/curseforge.f` em raízes
+  antigas).
+
+**Limitações conhecidas da 0.1.0** (documentadas, não bloqueantes):
+
+- Forge/NeoForge: executor de `processors` pronto, **sem validação ao
+  vivo** contra installers reais — experimental (Fase 3/3.5).
+- Hash fail-open residual onde o driver omite checksum: libraries/
+  processors de loader e objetos de asset já presentes (mitigado em JVM
+  nova, asset index, natives/client com hash). Sandbox Fogo sem
+  allowlist de host/IP: driver `.f` é código do usuário (o curl já é
+  restrito a http/https). Parser do Fogo sem limite de profundidade de
+  aninhamento (driver local malicioso pode travar o processo).
+- Exclusões na GUI sem diálogo de confirmação; "Atualizar" assume a
+  primeira versão retornada como a mais nova.
+- Atualizar instância importada de modpack quando o pack mudar (Fase 6).
+- Seed nunca sobrescreve arquivo existente: raiz antiga mantém
+  `sources/curseforge.f` semeado até apagar à mão.
+- Portabilidade pressupõe: escrita na pasta do exe, `curl` no PATH,
+  internet nos primeiros downloads. Caches de driver de GPU/SO e
+  preferências do processo do jogo (JVM) ficam fora do controle do app.
 
 ## 9. Convenções de código
 
@@ -694,23 +748,19 @@ cargo fmt --all
 
 ## 11. Riscos e questões abertas
 
-1. **"Forge" como fonte:** Forge não é repositório de mods. Drivers Fogo:
-   `curseforge.f` cobre o ecossistema Forge (precisa API key) e `modrinth.f`
-   é o principal. Adicionar outra fonte = escrever um novo `.f` de capacidade
-   `source`. Loaders (Fabric/Quilt/Forge/NeoForge) são drivers de capacidade
-   `loader` que devolvem planos; o núcleo executa a mecânica estável (merge,
-   classpath, processors).
+1. **"Forge" como fonte:** Forge não é repositório de mods; a fonte
+   embarcada é o `modrinth.f`. Adicionar outra fonte = escrever um novo
+   `.f` de capacidade `source`. Loaders (Fabric/Quilt/Forge/NeoForge)
+   são drivers de capacidade `loader` que devolvem planos; o núcleo
+   executa a mecânica estável (merge, classpath, processors).
 2. **JVM:** meta é **desempenho máximo** (resolvido). Padrão Temurin/HotSpot +
    flags de GC estilo Aikar's; OpenJ9/GraalVM como opção. Validar flags por
    versão de Java.
 3. **Forge/NeoForge:** os `processors` exigem execução com a JVM gerenciada.
    O driver devolve o plano; o núcleo roda os processors (mecânica estável).
    Testar em várias versões.
-4. **CurseForge** tem termos/limites de API; manter opcional.
-5. **Skins offline** dependem de authlib-injector/servidor local; validar em
-   versões recentes e com loaders.
-6. **Legal/EULA:** baixar apenas arquivos oficiais; não redistribuir.
-7. **Assets:** grande volume; prever retomada, cache e paralelismo moderado.
+4. **Legal/EULA:** baixar apenas arquivos oficiais; não redistribuir.
+5. **Assets:** grande volume; prever retomada, cache e paralelismo moderado.
 
 ## 12. Como retomar (próxima sessão)
 

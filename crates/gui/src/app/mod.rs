@@ -39,6 +39,7 @@ pub(crate) enum Page {
     Explore,
     Content,
     Console,
+    About,
 }
 
 impl Page {
@@ -51,10 +52,11 @@ impl Page {
             Page::Explore => Text::NavExplore,
             Page::Content => Text::NavContent,
             Page::Console => Text::NavConsole,
+            Page::About => Text::NavAbout,
         }
     }
 
-    const ALL: [Page; 7] = [
+    const ALL: [Page; 8] = [
         Page::Home,
         Page::Instances,
         Page::Account,
@@ -62,6 +64,7 @@ impl Page {
         Page::Explore,
         Page::Content,
         Page::Console,
+        Page::About,
     ];
 }
 
@@ -119,16 +122,41 @@ pub(crate) enum Message {
 }
 
 pub(crate) enum InstallEvent {
-    Progress(String),
-    Done(Result<fogueira_core::minecraft::LaunchSpec, String>),
+    Progress(u64, String),
+    Done(u64, Result<fogueira_core::minecraft::LaunchSpec, String>),
 }
 
 /// Canal da lista de versões do jogo: `(ids, última release)`.
 pub(crate) type VersionsResult = Result<(Vec<String>, Option<String>), String>;
 
+pub(crate) type LoaderVersionsResult = Result<Vec<String>, String>;
+pub(crate) type SearchChannelResult = Result<fogueira_core::sources::SearchResults, String>;
+pub(crate) type ProjectVersionsResult = Result<Vec<fogueira_core::sources::ProjectVersion>, String>;
+pub(crate) type ContentScanResult =
+    Result<Vec<fogueira_core::content::scan::InstalledContent>, String>;
+
 pub(crate) enum ContentEvent {
-    Progress(String),
-    Done(Result<String, String>),
+    Progress(u64, String),
+    Done(u64, Result<String, String>),
+}
+
+/// Resultado de uma sondagem não-bloqueante de canal de job.
+///
+/// `Dead` = remetente caiu sem enviar (thread panickedou): o dreno deve
+/// limpar o `rx` para não travar respawns para sempre atrás da guarda
+/// `rx.is_some()`.
+pub(crate) enum Poll<T> {
+    Ready(T),
+    Pending,
+    Dead,
+}
+
+pub(crate) fn poll<T>(rx: &std::sync::mpsc::Receiver<T>) -> Poll<T> {
+    match rx.try_recv() {
+        Ok(value) => Poll::Ready(value),
+        Err(std::sync::mpsc::TryRecvError::Empty) => Poll::Pending,
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => Poll::Dead,
+    }
 }
 
 pub(crate) struct App {
@@ -153,25 +181,32 @@ pub(crate) struct App {
     pub(crate) loader_kind: String,
     pub(crate) available_loader_versions: Vec<String>,
     pub(crate) loader_versions_loaded_key: String,
-    pub(crate) loader_versions_rx: Option<std::sync::mpsc::Receiver<Result<Vec<String>, String>>>,
+    pub(crate) loader_versions_rx: Option<std::sync::mpsc::Receiver<(u64, LoaderVersionsResult)>>,
     pub(crate) explore_query: String,
     pub(crate) explore_kind: String,
     pub(crate) explore_source: String,
     pub(crate) explore_results: Vec<fogueira_core::sources::SearchHit>,
     pub(crate) explore_selected: Option<String>,
     pub(crate) explore_versions: Vec<fogueira_core::sources::ProjectVersion>,
-    pub(crate) search_rx:
-        Option<std::sync::mpsc::Receiver<Result<fogueira_core::sources::SearchResults, String>>>,
-    pub(crate) project_versions_rx: Option<
-        std::sync::mpsc::Receiver<Result<Vec<fogueira_core::sources::ProjectVersion>, String>>,
-    >,
+    pub(crate) search_rx: Option<std::sync::mpsc::Receiver<(u64, SearchChannelResult)>>,
+    pub(crate) project_versions_rx: Option<std::sync::mpsc::Receiver<(u64, ProjectVersionsResult)>>,
     pub(crate) content_rx: Option<std::sync::mpsc::Receiver<ContentEvent>>,
     pub(crate) installed_content: Vec<fogueira_core::content::scan::InstalledContent>,
-    pub(crate) content_scan_rx: Option<
-        std::sync::mpsc::Receiver<
-            Result<Vec<fogueira_core::content::scan::InstalledContent>, String>,
-        >,
-    >,
+    pub(crate) content_scan_rx: Option<std::sync::mpsc::Receiver<(u64, ContentScanResult)>>,
+    /// Geração monotônica dos jobs (tokens anti-resultado-obsoleto) e a
+    /// geração esperada de cada canal.
+    pub(crate) job_gen: u64,
+    pub(crate) versions_gen: u64,
+    pub(crate) loader_versions_gen: u64,
+    pub(crate) search_gen: u64,
+    pub(crate) project_versions_gen: u64,
+    pub(crate) install_gen: u64,
+    pub(crate) content_gen: u64,
+    pub(crate) content_scan_gen: u64,
+    /// Instância capturada pelo scan em voo (descarta resultado trocado).
+    pub(crate) content_scan_instance: Option<Uuid>,
+    /// Memória global ainda não salva (draft do slider; grava só em SaveSettings).
+    pub(crate) memory_draft_mb: u32,
     pub(crate) driver_infos: Vec<fogueira_core::drivers::DriverInfo>,
     pub(crate) language: Language,
     /// Mapa `Text -> String` convertido dos `languages/*.json` no boot/troca.
@@ -192,7 +227,7 @@ pub(crate) struct App {
     pub(crate) console: Vec<String>,
     pub(crate) handle: Option<LaunchHandle>,
     pub(crate) install_rx: Option<std::sync::mpsc::Receiver<InstallEvent>>,
-    pub(crate) versions_rx: Option<std::sync::mpsc::Receiver<VersionsResult>>,
+    pub(crate) versions_rx: Option<std::sync::mpsc::Receiver<(u64, VersionsResult)>>,
     pub(crate) logo: image::Handle,
 }
 
@@ -211,6 +246,7 @@ impl Default for App {
         };
         let selected = if instances.is_empty() { None } else { Some(0) };
         let java_provider = settings.java_provider.clone().unwrap_or_default();
+        let memory_draft_mb = settings.memory_max_mb;
         let driver_infos = fogueira_core::drivers::DriverRegistry::load(&paths, default_client())
             .map(|registry| registry.infos())
             .unwrap_or_default();
@@ -256,6 +292,16 @@ impl Default for App {
             content_rx: None,
             installed_content: Vec::new(),
             content_scan_rx: None,
+            job_gen: 0,
+            versions_gen: 0,
+            loader_versions_gen: 0,
+            search_gen: 0,
+            project_versions_gen: 0,
+            install_gen: 0,
+            content_gen: 0,
+            content_scan_gen: 0,
+            content_scan_instance: None,
+            memory_draft_mb,
             driver_infos,
             language,
             texts,
@@ -357,6 +403,46 @@ impl App {
             .find(|account| account.id == id)
             .cloned()
     }
+    /// Próximo token de geração para um job novo.
+    pub(crate) fn next_gen(&mut self) -> u64 {
+        self.job_gen += 1;
+        self.job_gen
+    }
+
+    /// Recarrega `driver_infos` do disco (drivers novos/alterados sem
+    /// reiniciar). Falha de leitura mantém o snapshot anterior.
+    pub(crate) fn refresh_driver_infos(&mut self) {
+        let Ok(registry) =
+            fogueira_core::drivers::DriverRegistry::load(&self.paths, default_client())
+        else {
+            return;
+        };
+        self.driver_infos = registry.infos();
+        if !self
+            .driver_infos
+            .iter()
+            .any(|info| info.id == self.explore_source)
+        {
+            self.explore_source = self
+                .driver_infos
+                .iter()
+                .find(|info| info.capabilities.iter().any(|cap| cap == "source"))
+                .map(|info| info.id.clone())
+                .unwrap_or_default();
+        }
+        let loader_ok = self.driver_infos.iter().any(|info| {
+            info.id == self.loader_kind && info.capabilities.iter().any(|cap| cap == "loader")
+        });
+        if !loader_ok {
+            self.loader_kind = self
+                .driver_infos
+                .iter()
+                .find(|info| info.capabilities.iter().any(|cap| cap == "loader"))
+                .map(|info| info.id.clone())
+                .unwrap_or_default();
+        }
+    }
+
     fn refresh_accounts(&mut self) {
         let store = AccountStore::load(&self.paths).unwrap_or_default();
         self.accounts = store.accounts;
@@ -364,15 +450,16 @@ impl App {
         self.reload_instances();
     }
     fn reload_instances(&mut self) {
+        // Preserva a seleção pelo id (índice é derivado): recarregar não
+        // pode pular para a primeira instância sem motivo.
+        let previous_id = self.selected_instance().map(|instance| instance.id);
         self.instances = match self.active_user {
             Some(owner) => load_instances(&self.paths, owner),
             None => Vec::new(),
         };
-        self.selected = if self.instances.is_empty() {
-            None
-        } else {
-            Some(0)
-        };
+        self.selected = previous_id
+            .and_then(|id| self.instances.iter().position(|instance| instance.id == id))
+            .or((!self.instances.is_empty()).then_some(0));
         self.loaded_instance = None;
         self.sync_edit_fields();
     }

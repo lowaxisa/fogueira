@@ -95,14 +95,14 @@ Conventional Commits em **inglês**, imperativo, uma mudança lógica por commit
 ## Status e próximos passos
 
 Ver **§8 Roadmap** e os DoD no [`docs/PLAN.md`](docs/PLAN.md). Resumo:
-Fases 0–6 (import) implementadas; pendentes: validação ao vivo de
-Forge/NeoForge (processors) e do Explorar contra APIs reais, atualização de
-instância importada de modpack, Fase 7 (skins/capas) e polimentos da Fase 8.
+**FINAL STEP concluído — release 0.1.0 preparada e auditada**
+ (segurança, coerência, portabilidade 100% na pasta `fogueira/`).
+Limitações conhecidas da 0.1.0 (detalhe no PLAN §8 FINAL STEP): Forge/
+NeoForge sem validação ao vivo de processors, atualização de instância
+importada de modpack pendente, exclusões sem confirmação na GUI.
 
 ## Pendências conhecidas
 
 - Tudo que varia é driver Fogo (`.f`) — ver [`docs/FOGO.md`](docs/FOGO.md).
   Usuário adiciona/sobrescreve em `<root>/sources/*.f` (e irmãos).
-- **CurseForge** precisa de API key via `FOGUEIRA_CURSEFORGE_API_KEY`
-  (o ecossistema Forge é coberto por esse driver; Forge não é fonte).
 - **JVM:** desempenho máximo — Temurin/HotSpot + flags estilo Aikar's.

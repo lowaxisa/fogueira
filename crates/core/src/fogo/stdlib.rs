@@ -352,6 +352,10 @@ pub fn install(globals: &Env, http: Rc<dyn HttpClient>) {
                 Value::Number(n) if n.is_finite() && *n >= 0.0 && n.fract() == 0.0 => *n as usize,
                 _ => return Err(err("range: argumento deve ser inteiro não-negativo")),
             };
+            // Teto de alocação: nativas não consomem "passos" do avaliador.
+            if n > 1_000_000 {
+                return Err(err("range: máximo de 1000000 elementos"));
+            }
             Ok(Value::list(
                 (0..n).map(|i| Value::Number(i as f64)).collect(),
             ))

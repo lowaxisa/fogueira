@@ -30,11 +30,11 @@ pub(crate) fn settings_page(state: &App) -> Element<'_, Message> {
             text(state.tr(Text::SettingsMemory)),
             slider(
                 512.0..=16384.0,
-                state.settings.memory_max_mb as f32,
+                state.memory_draft_mb as f32,
                 Message::MemoryChanged,
             )
             .width(Length::Fixed(320.0)),
-            text(format!("{} MiB", state.settings.memory_max_mb)),
+            text(format!("{} MiB", state.memory_draft_mb)),
         ]
         .spacing(10)
         .align_y(Alignment::Center),

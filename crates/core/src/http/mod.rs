@@ -60,7 +60,52 @@ pub use curl::CurlClient;
 #[cfg(feature = "reqwest")]
 pub use reqwest::ReqwestClient;
 
+/// Valida a URL antes de qualquer transporte: só `http`/`https` absolutos,
+/// sem espaços/controles e nunca começando com `-` (não pode virar opção
+/// de linha de comando, ex.: no `curl`). Hosts privados/LAN não são
+/// bloqueados aqui — drivers e URLs de planos são dados dos endpoints
+/// oficiais/fontes configuradas pelo usuário.
+pub(crate) fn validate_url(url: &str) -> std::result::Result<(), String> {
+    let url = url.trim();
+    if url.is_empty() || url.starts_with('-') {
+        return Err("invalid URL".to_string());
+    }
+    if url.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+        return Err(format!("invalid URL: {url}"));
+    }
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return Err(format!("URL without scheme: {url}"));
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return Err(format!("unsupported URL scheme '{scheme}': {url}"));
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    let host = host.strip_prefix('[').unwrap_or(host);
+    let host = host.split(']').next().unwrap_or(host);
+    let host = host.split(':').next().unwrap_or(host);
+    if host.is_empty() {
+        return Err(format!("URL without host: {url}"));
+    }
+    Ok(())
+}
+
+/// Rejeita cabeçalhos com CRLF ou nome inválido (injeção de cabeçalho/opção).
+pub(crate) fn validate_headers(headers: &[(String, String)]) -> std::result::Result<(), String> {
+    for (key, value) in headers {
+        if key.is_empty()
+            || key.contains([':', '\r', '\n', ' '])
+            || key.chars().any(|ch| ch.is_control())
+            || value.contains(['\r', '\n'])
+        {
+            return Err(format!("invalid header '{key}'"));
+        }
+    }
+    Ok(())
+}
+
 pub fn get_text(http: &dyn HttpClient, url: &str) -> std::result::Result<String, String> {
+    validate_url(url)?;
     let req = HttpRequest {
         method: "GET".to_string(),
         url: url.to_string(),
@@ -113,6 +158,7 @@ pub fn download_file(
     dest: &Path,
     expected_sha1: Option<&str>,
 ) -> std::result::Result<(), String> {
+    validate_url(url)?;
     let req = HttpRequest {
         method: "GET".to_string(),
         url: url.to_string(),
@@ -144,4 +190,29 @@ pub fn download_file(
     }
     std::fs::write(dest, &bytes).map_err(|e| format!("escrever {}: {e}", dest.display()))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{validate_headers, validate_url};
+
+    #[test]
+    fn url_so_http_e_https() {
+        assert!(validate_url("https://example.com/x.jar").is_ok());
+        assert!(validate_url("http://example.com/x.jar").is_ok());
+        assert!(validate_url("file:///etc/passwd").is_err());
+        assert!(validate_url("-o/tmp/x").is_err());
+        assert!(validate_url("--config=/tmp/x").is_err());
+        assert!(validate_url("https://").is_err());
+        assert!(validate_url("https://exa mple.com/x").is_err());
+        assert!(validate_url("example.com/x").is_err());
+    }
+
+    #[test]
+    fn header_sem_crlf() {
+        assert!(validate_headers(&[("X-Test".into(), "ok".into())]).is_ok());
+        assert!(validate_headers(&[("X-Test".into(), "a\r\nInjected: 1".into())]).is_err());
+        assert!(validate_headers(&[("X-Test: 1".into(), "ok".into())]).is_err());
+        assert!(validate_headers(&[]).is_ok());
+    }
 }

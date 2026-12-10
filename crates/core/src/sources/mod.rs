@@ -1,4 +1,4 @@
-//! Fontes de conteúdo (Modrinth, CurseForge, ...) abstraídas por drivers Fogo.
+//! Fontes de conteúdo (Modrinth, ...) abstraídas por drivers Fogo.
 //!
 //! O núcleo só enxerga o trait [`ModSource`] e os tipos normalizados abaixo. Os
 //! endpoints concretos vivem nos arquivos `.f` embutidos em
@@ -8,7 +8,7 @@ pub mod runtime;
 
 pub use runtime::FogoSource;
 
-use crate::error::{FogueiraError, Result};
+use crate::error::Result;
 
 /// Tipo de conteúdo gerenciável.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -192,9 +192,9 @@ pub trait ModSource {
     /// Baixa os bytes de uma versão (opcional por fonte).
     fn download(&self, version: &ProjectVersion) -> Result<Vec<u8>> {
         let _ = version;
-        Err(FogueiraError::msg(format!(
-            "fonte '{}' ainda não implementa download",
-            self.meta().id
-        )))
+        Err(crate::languages::err_default(
+            crate::languages::Text::CoreErrorSourceNoDownload,
+            &[("id", self.meta().id.clone())],
+        ))
     }
 }

@@ -42,9 +42,12 @@ impl LaunchHandle {
     }
 
     pub fn kill(&mut self) -> Result<()> {
-        self.child
-            .kill()
-            .map_err(|e| FogueiraError::msg(format!("encerrar processo: {e}")))?;
+        self.child.kill().map_err(|e| {
+            crate::languages::err_default(
+                crate::languages::Text::CoreErrorLaunchKill,
+                &[("error", e.to_string())],
+            )
+        })?;
         Ok(())
     }
 }
@@ -200,7 +203,15 @@ pub fn spawn(spec: &LaunchSpec) -> Result<LaunchHandle> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| FogueiraError::msg(format!("iniciar {}: {e}", spec.program.display())))?;
+        .map_err(|e| {
+            crate::languages::err_default(
+                crate::languages::Text::CoreErrorLaunchStart,
+                &[
+                    ("program", spec.program.display().to_string()),
+                    ("error", e.to_string()),
+                ],
+            )
+        })?;
 
     let (tx, rx): (Sender<String>, Receiver<String>) = channel();
     if let Some(stdout) = child.stdout.take() {

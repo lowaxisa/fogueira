@@ -119,6 +119,7 @@ function game_plan(ctx)
     plan.asset_index = {
       id = ver.assetIndex.id,
       url = ver.assetIndex.url,
+      sha1 = ver.assetIndex.sha1,
       objects_url = "https://resources.download.minecraft.net/{prefix}/{hash}",
     }
   end

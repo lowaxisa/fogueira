@@ -11,7 +11,6 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
         row![
             image(state.logo.clone()).width(40).height(40),
             text("Fogueira").size(28),
-            text(state.tr(Text::AppTagline)).size(16),
             Space::with_width(Length::Fill),
             button(text("X").size(18)).on_press(Message::Quit),
         ]
@@ -50,6 +49,7 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
             Page::Explore => crate::ui::explore::explore_page(state),
             Page::Content => crate::ui::content::content_page(state),
             Page::Console => crate::ui::console::console_page(state),
+            Page::About => crate::ui::about::about_page(state),
         }
     };
 

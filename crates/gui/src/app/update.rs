@@ -14,6 +14,9 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             if page != Page::Instances {
                 state.editing = None;
             }
+            if page == Page::Explore {
+                state.refresh_driver_infos();
+            }
             if page == Page::Content {
                 state.spawn_content_scan();
             }
@@ -38,6 +41,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.log(state.tr_repl(Text::MsgVersionChosen, &[("id", id)]));
         }
         Message::OpenLoaderPicker => {
+            state.refresh_driver_infos();
             let current = if state.editing.is_some() {
                 state.edit_loader.clone()
             } else {
@@ -91,9 +95,21 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.log(state.tr_repl(Text::MsgLoaderChosen, &[("loader", picked)]));
         }
         Message::ExploreQueryChanged(value) => state.explore_query = value,
-        Message::ExploreKindChanged(kind) => state.explore_kind = kind,
+        Message::ExploreKindChanged(kind) => {
+            state.explore_kind = kind;
+            // Resultado/versões eram da combinação anterior: limpar para
+            // não instalar (com proveniência errada) a partir deles.
+            state.explore_results.clear();
+            state.explore_selected = None;
+            state.explore_versions.clear();
+            state.project_versions_rx = None;
+        }
         Message::ExploreSourceChanged(source) => {
             state.explore_source = source.clone();
+            state.explore_results.clear();
+            state.explore_selected = None;
+            state.explore_versions.clear();
+            state.project_versions_rx = None;
             // Se o tipo atual não é suportado pela nova fonte, usa o primeiro dela.
             let kinds: Vec<String> = state
                 .driver_infos
@@ -126,7 +142,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
         Message::EditMemoryChanged(value) => state.edit_memory = value,
         Message::EditJavaMajorChanged(value) => state.edit_java_major = value,
         Message::EditJavaPathChanged(value) => state.edit_java_path = value,
-        Message::MemoryChanged(value) => state.settings.memory_max_mb = value as u32,
+        Message::MemoryChanged(value) => state.memory_draft_mb = value as u32,
         Message::CreateUser => state.create_user(),
         Message::ActivateUser(id) => state.activate_user(id),
         Message::DeleteUser(id) => state.delete_user(id),
@@ -178,12 +194,22 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.selected = state.instances.iter().position(|item| item.id == id);
             state.loaded_instance = None;
             state.sync_edit_fields();
+            // Versões do Explorar foram filtradas para a instância anterior
+            // e o conteúdo listado é o dela: nada disso vale para a nova.
+            state.explore_selected = None;
+            state.explore_versions.clear();
+            state.project_versions_rx = None;
+            state.installed_content.clear();
         }
         Message::EditInstance(id) => {
             state.selected = state.instances.iter().position(|item| item.id == id);
             state.editing = Some(id);
             state.loaded_instance = None;
             state.sync_edit_fields();
+            state.explore_selected = None;
+            state.explore_versions.clear();
+            state.project_versions_rx = None;
+            state.installed_content.clear();
         }
         Message::CloseEditor => state.editing = None,
         Message::SaveInstanceConfig => state.save_instance_config(),
@@ -207,17 +233,24 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
         }
         Message::SaveSettings => {
             let provider = state.java_provider.trim().to_string();
-            state.settings.java_provider = if provider.is_empty() {
+            let new_provider = if provider.is_empty() {
                 None
             } else {
                 Some(provider)
             };
+            let old_provider = state.settings.java_provider.clone();
+            let old_memory = state.settings.memory_max_mb;
+            state.settings.java_provider = new_provider;
+            state.settings.memory_max_mb = state.memory_draft_mb;
             match state.settings.save(&state.paths) {
                 Ok(()) => {
                     let message = state.tr(Text::MsgSettingsSaved);
                     state.say(message);
                 }
                 Err(err) => {
+                    // Reverte o estado em memória: arquivo não foi gravado.
+                    state.settings.java_provider = old_provider;
+                    state.settings.memory_max_mb = old_memory;
                     let message = state.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
                     state.say(message);
                 }
@@ -231,6 +264,8 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
         Message::LanguageSearchChanged(value) => state.language_search = value,
         Message::PickLanguage(language) => {
             // Aplicação imediata: persiste o id e troca o idioma na hora.
+            // Se o save falhar, reverte o id em memória (texts já é o antigo).
+            let old_language_id = state.settings.language.clone();
             state.settings.language = language.id().to_string();
             match state.settings.save(&state.paths) {
                 Ok(()) => {
@@ -239,6 +274,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                     state.language_picker_open = false;
                 }
                 Err(err) => {
+                    state.settings.language = old_language_id;
                     let message = state.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
                     state.say(message);
                 }

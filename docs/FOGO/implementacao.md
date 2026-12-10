@@ -6,7 +6,7 @@ Módulo `crates/core/src/fogo/` (**implementado**):
 mod.rs        # FogoModule: carrega código, expõe call("search", ctx)
 lexer.rs      # tokens + posição (linha/coluna)
 ast.rs        # nós (Expr, Stmt)
-parser.rs     # recursive descent + Pratt para expressões
+parser.rs     # recursive descent por precedência (cadeia or/and/comparação/...)
 value.rs      # Value, truthiness, igualdade, conversões, Rc<RefCell> p/ list/map
 interp.rs     # avaliador tree-walking + escopos + limites
 stdlib.rs     # http/json/env/str/log/... (liga ao host Rust)
@@ -15,13 +15,14 @@ error.rs      # FogoError com linha/coluna
 
 - Sem bytecode por enquanto; interpretação direta sobre o AST.
 - `Value::Function` carrega `Rc` do AST + ambiente de captura (closures).
-- Limites: passos máximos, profundidade de chamada, tamanho de string/lista e
-  corpo de resposta HTTP; timeout opcional.
+- Limites do interpretador: passos máximos (5_000_000) e profundidade de
+  chamada (200). Tempo/tamanho de rede pertencem ao transporte do host
+  (timeouts do `CurlClient`/`ReqwestClient`), não ao sandbox da linguagem.
 - Integração de rede: o builtin `http` usa um `HttpClient` injetado
-  (`crates/core/src/http.rs`). Transporte padrão = `curl` do sistema
+  (`crates/core/src/http/`: `mod.rs` com o contrato + helpers,
+  `curl.rs`, `reqwest.rs`). Transporte padrão = `curl` do sistema
   (`CurlClient`, sem build scripts); `reqwest` bloqueante atrás da feature
-  `reqwest`. O interpretador é síncrono; rodar em thread de job quando integrado
-  à UI/async.
+  `reqwest`. O interpretador é síncrono e roda em threads de job na GUI.
 
 ## 9. Integração no núcleo
 

@@ -66,7 +66,7 @@ presença dos mods exigidos.
 
 - **Sem `local`:** atribuição declara no escopo atual (`x = ...`);
   `local` nem é palavra-chave. A linguagem é mistura Lua/Python:
-  `if`/`elif`/`else` com fechamentos `end` estilo Lua.
+  `if`/`elseif`/`else` com fechamentos `end` estilo Lua.
 - **Não existe `~=`** (desigualdade Lua): use `!=`. O lexer rejeita `~`.
 - **Índices de lista são base 0**: `parts[0]` é o primeiro; índice fora do
   alcance é erro em runtime (`índice N fora dos limites (len=M)`).
@@ -92,7 +92,7 @@ usuário já existentes). A partir daí o registro só lê do disco. A mesma
 regra vale para os outros defaults: o boot também semeia os JSONs de idioma
 e o `settings.json` padrão — padrão/embutido sempre vira arquivo em disco.
 
-- Fontes: `sources/{modrinth,curseforge}.f`
+- Fontes: `sources/modrinth.f`
 - Loaders: `loaders/{fabric,quilt,forge,neoforge}.f`
 - Runtime: `runtimes/temurin.f`
 - Jogo: `games/mojang.f`

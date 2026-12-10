@@ -88,18 +88,34 @@ pub fn all_loader_libraries(plan: &LoaderPlan, paths: &Paths) -> Vec<LoaderLibra
     out
 }
 
-fn read_manifest_main_class(jar: &Path) -> Result<String> {
+fn read_manifest_main_class(
+    jar: &Path,
+    texts: &std::collections::HashMap<Text, String>,
+) -> Result<String> {
     let bytes = std::fs::read(jar).map_err(|e| FogueiraError::io(jar, e))?;
     let cursor = std::io::Cursor::new(bytes);
-    let mut archive = zip::ZipArchive::new(cursor)
-        .map_err(|e| FogueiraError::msg(format!("abrir jar {}: {e}", jar.display())))?;
-    let mut entry = archive
-        .by_name("META-INF/MANIFEST.MF")
-        .map_err(|e| FogueiraError::msg(format!("sem manifesto em {}: {e}", jar.display())))?;
+    let mut archive = zip::ZipArchive::new(cursor).map_err(|e| {
+        FogueiraError::msg(crate::languages::tr_repl(
+            Text::CoreErrorManifestOpen,
+            texts,
+            &[("jar", jar.display().to_string()), ("error", e.to_string())],
+        ))
+    })?;
+    let mut entry = archive.by_name("META-INF/MANIFEST.MF").map_err(|e| {
+        FogueiraError::msg(crate::languages::tr_repl(
+            Text::CoreErrorManifestMissing,
+            texts,
+            &[("jar", jar.display().to_string()), ("error", e.to_string())],
+        ))
+    })?;
     let mut text = String::new();
-    entry
-        .read_to_string(&mut text)
-        .map_err(|e| FogueiraError::msg(format!("ler manifesto: {e}")))?;
+    entry.read_to_string(&mut text).map_err(|e| {
+        FogueiraError::msg(crate::languages::tr_repl(
+            Text::CoreErrorManifestRead,
+            texts,
+            &[("error", e.to_string())],
+        ))
+    })?;
     for line in text.lines() {
         if let Some(value) = line.trim().strip_prefix("Main-Class:") {
             let value = value.trim();
@@ -108,9 +124,10 @@ fn read_manifest_main_class(jar: &Path) -> Result<String> {
             }
         }
     }
-    Err(FogueiraError::msg(format!(
-        "sem Main-Class no manifesto de {}",
-        jar.display()
+    Err(FogueiraError::msg(crate::languages::tr_repl(
+        Text::CoreErrorManifestNoMainClass,
+        texts,
+        &[("jar", jar.display().to_string())],
     )))
 }
 
@@ -198,12 +215,13 @@ pub fn ensure_loader_installed(
         }
         let main_jar = libraries_dir.join(&processor.main);
         if !main_jar.exists() {
-            return Err(FogueiraError::msg(format!(
-                "jar do processor ausente: {}",
-                main_jar.display()
+            return Err(FogueiraError::msg(crate::languages::tr_repl(
+                Text::CoreErrorProcessorJar,
+                &texts,
+                &[("jar", main_jar.display().to_string())],
             )));
         }
-        let main_class = read_manifest_main_class(&main_jar)?;
+        let main_class = read_manifest_main_class(&main_jar, &texts)?;
         let mut classpath_entries: Vec<PathBuf> = vec![libraries_dir.join(&processor.main)];
         for entry in &processor.classpath {
             classpath_entries.push(libraries_dir.join(entry));
@@ -245,11 +263,21 @@ pub fn ensure_loader_installed(
             .args(&args)
             .current_dir(instance.dir(paths))
             .status()
-            .map_err(|e| FogueiraError::msg(format!("rodar processor {main_class}: {e}")))?;
+            .map_err(|e| {
+                FogueiraError::msg(crate::languages::tr_repl(
+                    Text::CoreErrorProcessorRun,
+                    &texts,
+                    &[("main", main_class.clone()), ("error", e.to_string())],
+                ))
+            })?;
         if !status.success() {
-            return Err(FogueiraError::msg(format!(
-                "processor {main_class} saiu com código {:?}",
-                status.code()
+            return Err(FogueiraError::msg(crate::languages::tr_repl(
+                Text::CoreErrorProcessorExit,
+                &texts,
+                &[
+                    ("main", main_class.clone()),
+                    ("code", format!("{:?}", status.code())),
+                ],
             )));
         }
     }
@@ -285,7 +313,8 @@ mod tests {
         let jar = dir.join("proc.jar");
         std::fs::write(&jar, &buf).expect("escreve jar");
         assert_eq!(
-            read_manifest_main_class(&jar).expect("lê manifesto"),
+            read_manifest_main_class(&jar, &std::collections::HashMap::new())
+                .expect("lê manifesto"),
             "cpw.mods.Bootstrap"
         );
         let _ = std::fs::remove_dir_all(&dir);

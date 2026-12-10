@@ -202,9 +202,11 @@ pub fn ensure_version_installed(
                 &[("version", version_id.to_string())],
             ));
             let registry = crate::drivers::DriverRegistry::load(paths, http.clone())?;
-            let driver = registry
-                .first_with_capability("game")
-                .ok_or_else(|| FogueiraError::msg("nenhum driver de jogo disponível"))?;
+            let driver = registry.first_with_capability("game").ok_or_else(|| {
+                FogueiraError::msg(
+                    crate::languages::tr(Text::CoreErrorNoGameDriver, &texts).to_string(),
+                )
+            })?;
             let plan = FogoGame::new(driver).plan(version_id)?;
             let text = serde_json::to_string_pretty(&plan)?;
             std::fs::write(&cache_json, text).map_err(|e| FogueiraError::io(&cache_json, e))?;
@@ -278,24 +280,38 @@ pub fn ensure_version_installed(
         let indexes_dir = paths.assets().join("indexes");
         std::fs::create_dir_all(&indexes_dir).map_err(|e| FogueiraError::io(&indexes_dir, e))?;
         let index_path = indexes_dir.join(format!("{}.json", index.id));
-        if !index_path.exists() {
+        // Com SHA-1 declarado, o cache também é conferido: divergente
+        // força novo download (que já verifica o hash antes de gravar).
+        let index_ok = index_path.exists()
+            && match &index.sha1 {
+                Some(want) => crate::http::sha1_file(&index_path)
+                    .map(|got| got.eq_ignore_ascii_case(want))
+                    .unwrap_or(false),
+                None => true,
+            };
+        if !index_ok {
             progress(crate::languages::tr(Text::CoreInstallAssetsIndex, &texts).to_string());
-            download_file(http.as_ref(), url, &index_path, None).map_err(FogueiraError::msg)?;
+            download_file(http.as_ref(), url, &index_path, index.sha1.as_deref())
+                .map_err(FogueiraError::msg)?;
         }
         let text =
             std::fs::read_to_string(&index_path).map_err(|e| FogueiraError::io(&index_path, e))?;
         let parsed: AssetIndexFile = serde_json::from_str(&text)?;
         let objects_template = index.objects_url.as_deref().ok_or_else(|| {
-            FogueiraError::msg(format!(
-                "plano da versão {} sem modelo de URL dos objetos de assets",
-                plan.version_id
+            FogueiraError::msg(crate::languages::tr_repl(
+                Text::CoreErrorAssetsTemplate,
+                &texts,
+                &[("version", plan.version_id.clone())],
             ))
         })?;
         let objects_dir = paths.assets().join("objects");
         let mut needed_assets: Vec<(String, PathBuf, Option<String>)> = Vec::new();
         let mut total_assets = 0usize;
         for obj in parsed.objects.values() {
-            if obj.hash.len() < 2 {
+            // Hash de objeto é sempre hex ASCII (40 no padrão Mojang);
+            // qualquer outra forma é ignorada em vez de virar prefixo/
+            // caminho inválido (nada de `&hash[..2]` em multibyte).
+            if obj.hash.len() < 2 || !obj.hash.bytes().all(|b| b.is_ascii_hexdigit()) {
                 continue;
             }
             total_assets += 1;
@@ -384,26 +400,44 @@ pub fn ensure_natives_installed(
             headers: Vec::new(),
             body: None,
         };
-        let bytes = http
-            .download(req)
-            .map_err(|e| FogueiraError::msg(format!("download de natives: {e}")))?;
+        let bytes = http.download(req).map_err(|e| {
+            FogueiraError::msg(crate::languages::tr_repl(
+                Text::CoreErrorNativesDownload,
+                &texts,
+                &[("error", e.to_string())],
+            ))
+        })?;
         if let Some(want) = &artifact.sha1 {
             let got = sha1_hex(&bytes);
             if got != *want {
-                return Err(FogueiraError::msg(format!(
-                    "SHA-1 divergente em natives de {}: esperado {want}, obtido {got}",
-                    lib.name
+                return Err(FogueiraError::msg(crate::languages::tr_repl(
+                    Text::CoreErrorNativesSha1,
+                    &texts,
+                    &[
+                        ("name", lib.name.clone()),
+                        ("want", want.clone()),
+                        ("got", got),
+                    ],
                 )));
             }
         }
 
         let cursor = std::io::Cursor::new(bytes);
-        let mut archive = zip::ZipArchive::new(cursor)
-            .map_err(|e| FogueiraError::msg(format!("abrir zip de natives: {e}")))?;
+        let mut archive = zip::ZipArchive::new(cursor).map_err(|e| {
+            FogueiraError::msg(crate::languages::tr_repl(
+                Text::CoreErrorOpenZip,
+                &texts,
+                &[("error", e.to_string())],
+            ))
+        })?;
         for index in 0..archive.len() {
-            let mut entry = archive
-                .by_index(index)
-                .map_err(|e| FogueiraError::msg(format!("ler entrada do zip: {e}")))?;
+            let mut entry = archive.by_index(index).map_err(|e| {
+                FogueiraError::msg(crate::languages::tr_repl(
+                    Text::CoreErrorZipEntry,
+                    &texts,
+                    &[("error", e.to_string())],
+                ))
+            })?;
             if entry.is_dir() {
                 continue;
             }

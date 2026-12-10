@@ -1,4 +1,4 @@
-use super::{App, ContentEvent};
+use super::{App, ContentEvent, Poll, poll};
 use fogueira_core::http::default_client;
 use fogueira_core::languages::{Text, tr, tr_repl};
 use fogueira_core::sources::{ContentKind, FogoSource, ModSource};
@@ -38,14 +38,16 @@ impl App {
             .unwrap_or_default();
         let paths = self.paths.clone();
         let texts = self.texts.clone();
+        let generation = self.next_gen();
+        self.content_gen = generation;
         let (tx, rx) = std::sync::mpsc::channel();
         self.content_rx = Some(rx);
         std::thread::spawn(move || {
             let progress = |message: String| {
-                let _ = tx.send(ContentEvent::Progress(message));
+                let _ = tx.send(ContentEvent::Progress(generation, message));
             };
             let fail = |message: String| {
-                let _ = tx.send(ContentEvent::Done(Err(message)));
+                let _ = tx.send(ContentEvent::Done(generation, Err(message)));
             };
             let http = default_client();
             let file = match version.primary_file().cloned() {
@@ -67,17 +69,21 @@ impl App {
                     &file.url,
                     file.sha1.as_deref(),
                     &version.name,
+                    Some(record_source.as_str()),
                     &progress,
                 ) {
                     Ok(installed) => {
-                        let _ = tx.send(ContentEvent::Done(Ok(tr_repl(
-                            Text::MsgModpackInstalledInstance,
-                            &texts,
-                            &[
-                                ("name", installed.name.clone()),
-                                ("version", installed.game_version.clone()),
-                            ],
-                        ))));
+                        let _ = tx.send(ContentEvent::Done(
+                            generation,
+                            Ok(tr_repl(
+                                Text::MsgModpackInstalledInstance,
+                                &texts,
+                                &[
+                                    ("name", installed.name.clone()),
+                                    ("version", installed.game_version.clone()),
+                                ],
+                            )),
+                        ));
                     }
                     Err(err) => fail(tr_repl(
                         Text::MsgInstallModpackFailed,
@@ -105,6 +111,18 @@ impl App {
                 registry.by_id(&instance.loader.kind)
             };
             let loader = driver.map(fogueira_core::loaders::FogoLoader::new);
+            let provenance = record_project.as_ref().map(|project_id| {
+                fogueira_core::content::index::ContentEntry {
+                    source: Some(record_source.clone()),
+                    project_id: Some(project_id.clone()),
+                    version_id: Some(version.id.clone()),
+                    filename: file.filename.clone(),
+                    sha1: file.sha1.clone(),
+                    enabled: true,
+                    kind: record_kind.clone(),
+                    name: record_name.clone(),
+                }
+            });
             match fogueira_core::content::install_content_file(
                 &paths,
                 &instance,
@@ -112,29 +130,18 @@ impl App {
                 loader.as_ref(),
                 kind,
                 &file,
+                provenance.as_ref(),
                 &progress,
             ) {
                 Ok(dest) => {
-                    if let Some(project_id) = &record_project {
-                        let _ = fogueira_core::content::index::record_install(
-                            &instance.dir(&paths),
-                            fogueira_core::content::index::ContentEntry {
-                                source: Some(record_source.clone()),
-                                project_id: Some(project_id.clone()),
-                                version_id: Some(version.id.clone()),
-                                filename: file.filename.clone(),
-                                sha1: file.sha1.clone(),
-                                enabled: true,
-                                kind: record_kind.clone(),
-                                name: record_name.clone(),
-                            },
-                        );
-                    }
-                    let _ = tx.send(ContentEvent::Done(Ok(tr_repl(
-                        Text::MsgContentInstalled,
-                        &texts,
-                        &[("path", dest.display().to_string())],
-                    ))));
+                    let _ = tx.send(ContentEvent::Done(
+                        generation,
+                        Ok(tr_repl(
+                            Text::MsgContentInstalled,
+                            &texts,
+                            &[("path", dest.display().to_string())],
+                        )),
+                    ));
                 }
                 Err(err) => fail(tr_repl(
                     Text::MsgInstallContentFailed,
@@ -150,23 +157,29 @@ impl App {
             Some(rx) => rx.try_iter().collect(),
             None => return,
         };
-        if events.is_empty() {
-            return;
-        }
         let mut done = false;
         for event in events {
             match event {
-                ContentEvent::Progress(message) => {
+                ContentEvent::Progress(event_gen, message) => {
+                    if event_gen != self.content_gen {
+                        continue;
+                    }
                     self.status = message.clone();
                     self.log(message);
                 }
-                ContentEvent::Done(Ok(message)) => {
+                ContentEvent::Done(event_gen, Ok(message)) => {
+                    if event_gen != self.content_gen {
+                        continue;
+                    }
                     done = true;
                     self.status = message.clone();
                     self.log(message);
                     self.reload_instances();
                 }
-                ContentEvent::Done(Err(message)) => {
+                ContentEvent::Done(event_gen, Err(message)) => {
+                    if event_gen != self.content_gen {
+                        continue;
+                    }
                     done = true;
                     self.status = message.clone();
                     self.log(message);
@@ -175,18 +188,34 @@ impl App {
         }
         if done {
             self.content_rx = None;
+            return;
+        }
+        let dead = matches!(
+            match &self.content_rx {
+                Some(rx) => poll(rx),
+                None => Poll::Pending,
+            },
+            Poll::Dead
+        );
+        if dead {
+            self.content_rx = None;
+            let message = self.tr(Text::MsgJobLost);
+            self.say(message);
         }
     }
 
     pub(crate) fn spawn_content_scan(&mut self) {
-        if self.content_scan_rx.is_some() {
-            return;
-        }
+        // Scan novo substitui o anterior; o dreno confere a instância
+        // capturada para nunca atribuir lista de outra instância.
+        self.content_scan_rx = None;
         let Some(instance) = self.selected_instance() else {
             let message = self.tr(Text::MsgSelectInstanceForContent);
             self.log(message);
             return;
         };
+        let generation = self.next_gen();
+        self.content_scan_gen = generation;
+        self.content_scan_instance = Some(instance.id);
         let paths = self.paths.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         self.content_scan_rx = Some(rx);
@@ -209,27 +238,43 @@ impl App {
                     fogueira_core::content::scan::scan_installed(&paths, &instance, &loader_paths)
                         .map_err(|err| err.to_string())
                 })();
-            let _ = tx.send(result);
+            let _ = tx.send((generation, result));
         });
     }
 
     pub(crate) fn drain_content_scan(&mut self) {
-        let result = match &self.content_scan_rx {
-            Some(rx) => rx.try_recv().ok(),
-            None => None,
+        let polled = match &self.content_scan_rx {
+            Some(rx) => poll(rx),
+            None => return,
         };
-        let Some(result) = result else {
-            return;
-        };
-        self.content_scan_rx = None;
-        match result {
-            Ok(list) => {
-                let count = list.len().to_string();
-                self.installed_content = list;
-                self.log(self.tr_repl(Text::MsgContentLoaded, &[("count", count)]));
+        match polled {
+            Poll::Pending => {}
+            Poll::Dead => {
+                self.content_scan_rx = None;
+                self.content_scan_instance = None;
+                let message = self.tr(Text::MsgJobLost);
+                self.log(message);
             }
-            Err(err) => {
-                self.log(self.tr_repl(Text::MsgLoadContentFailed, &[("error", err)]));
+            Poll::Ready((generation, result)) => {
+                let scanned_instance = self.content_scan_instance.take();
+                self.content_scan_rx = None;
+                if generation != self.content_scan_gen {
+                    return;
+                }
+                let current_id = self.selected_instance().map(|instance| instance.id);
+                if scanned_instance != current_id {
+                    return;
+                }
+                match result {
+                    Ok(list) => {
+                        let count = list.len().to_string();
+                        self.installed_content = list;
+                        self.log(self.tr_repl(Text::MsgContentLoaded, &[("count", count)]));
+                    }
+                    Err(err) => {
+                        self.log(self.tr_repl(Text::MsgLoadContentFailed, &[("error", err)]));
+                    }
+                }
             }
         }
     }
@@ -328,14 +373,16 @@ impl App {
         let kind = item.kind;
         let paths = self.paths.clone();
         let texts = self.texts.clone();
+        let generation = self.next_gen();
+        self.content_gen = generation;
         let (tx, rx) = std::sync::mpsc::channel();
         self.content_rx = Some(rx);
         std::thread::spawn(move || {
             let progress = |message: String| {
-                let _ = tx.send(ContentEvent::Progress(message));
+                let _ = tx.send(ContentEvent::Progress(generation, message));
             };
             let fail = |message: String| {
-                let _ = tx.send(ContentEvent::Done(Err(message)));
+                let _ = tx.send(ContentEvent::Done(generation, Err(message)));
             };
             let http = default_client();
             let registry = match fogueira_core::drivers::DriverRegistry::load(&paths, http.clone())
@@ -383,9 +430,10 @@ impl App {
                 .find(|version| Some(version.id.as_str()) != entry.version_id.as_deref())
                 .cloned()
             else {
-                let _ = tx.send(ContentEvent::Done(Ok(
-                    tr(Text::MsgAlreadyLatest, &texts).to_string()
-                )));
+                let _ = tx.send(ContentEvent::Done(
+                    generation,
+                    Ok(tr(Text::MsgAlreadyLatest, &texts).to_string()),
+                ));
                 return;
             };
             let Some(new_file) = new_version.primary_file().cloned() else {
@@ -399,6 +447,16 @@ impl App {
                     .by_id(&instance.loader.kind)
                     .map(fogueira_core::loaders::FogoLoader::new)
             };
+            let new_entry = fogueira_core::content::index::ContentEntry {
+                source: Some(source_id.clone()),
+                project_id: Some(project_id.clone()),
+                version_id: Some(new_version.id.clone()),
+                filename: new_file.filename.clone(),
+                sha1: new_file.sha1.clone(),
+                enabled: true,
+                kind: kind.as_str().to_string(),
+                name: entry.name.clone(),
+            };
             if let Err(err) = fogueira_core::content::install_content_file(
                 &paths,
                 &instance,
@@ -406,6 +464,7 @@ impl App {
                 loader_driver.as_ref(),
                 kind,
                 &new_file,
+                Some(&new_entry),
                 &progress,
             ) {
                 fail(tr_repl(
@@ -415,25 +474,24 @@ impl App {
                 ));
                 return;
             }
-            let _ = fogueira_core::content::manage::delete_content(&paths, &instance, &item);
-            let _ = fogueira_core::content::index::record_install(
-                &instance.dir(&paths),
-                fogueira_core::content::index::ContentEntry {
-                    source: Some(source_id),
-                    project_id: Some(project_id),
-                    version_id: Some(new_version.id.clone()),
-                    filename: new_file.filename.clone(),
-                    sha1: new_file.sha1.clone(),
-                    enabled: true,
-                    kind: kind.as_str().to_string(),
-                    name: entry.name.clone(),
-                },
-            );
-            let _ = tx.send(ContentEvent::Done(Ok(tr_repl(
-                Text::MsgContentUpdated,
-                &texts,
-                &[("filename", new_file.filename.clone())],
-            ))));
+            if let Err(err) =
+                fogueira_core::content::manage::delete_content(&paths, &instance, &item)
+            {
+                fail(tr_repl(
+                    Text::MsgInstallUpdateFailed,
+                    &texts,
+                    &[("error", err.to_string())],
+                ));
+                return;
+            }
+            let _ = tx.send(ContentEvent::Done(
+                generation,
+                Ok(tr_repl(
+                    Text::MsgContentUpdated,
+                    &texts,
+                    &[("filename", new_file.filename.clone())],
+                )),
+            ));
         });
     }
 }
