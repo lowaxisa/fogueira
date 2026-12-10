@@ -255,6 +255,77 @@ fn regras_filtram_libraries_e_args() {
     );
 }
 
+#[test]
+fn legado_usa_minecraft_arguments() {
+    struct MockLegacy;
+
+    impl HttpClient for MockLegacy {
+        fn request(&self, req: HttpRequest) -> Result<HttpResponse, String> {
+            let body = if req.url.contains("version_manifest_v2") {
+                r#"{"latest":{"release":"1.12.2","snapshot":"x"},"versions":[{"id":"1.12.2","type":"release","url":"https://meta.test/1.12.2.json"}]}"#
+            } else if req.url.contains("1.12.2.json") {
+                // Formato pré-1.13: sem `arguments`, com a string legada
+                // (espaço duplo incluído de propósito: token vazio é pulado).
+                r#"{"id":"1.12.2","name":"1.12.2","mainClass":"net.minecraft.client.main.Main","minecraftArguments":"--username ${auth_player_name}  --gameDir ${game_directory}","downloads":{"client":{"url":"https://meta.test/client.jar","sha1":"abc","size":1}},"libraries":[]}"#
+            } else {
+                return Err(format!("URL inesperada: {}", req.url));
+            };
+            Ok(HttpResponse {
+                status: 200,
+                headers: Vec::new(),
+                body: body.to_string(),
+            })
+        }
+
+        fn download(&self, _req: HttpRequest) -> Result<Vec<u8>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    let http: Rc<dyn HttpClient> = Rc::new(MockLegacy);
+    let driver_paths = temp_paths("legado-driver");
+    fogueira_core::boot::ensure_defaults(&driver_paths).expect("semeia defaults");
+    let registry = fogueira_core::drivers::DriverRegistry::load(&driver_paths, http)
+        .expect("carrega registro");
+    let game = FogoGame::new(registry.by_id("mojang").expect("driver mojang"));
+    let plan = game.plan("1.12.2").expect("plano legado");
+    assert_eq!(
+        plan.game_args,
+        vec![
+            "--username".to_string(),
+            "${auth_player_name}".to_string(),
+            "--gameDir".to_string(),
+            "${game_directory}".to_string()
+        ]
+    );
+    assert!(plan.jvm_args.is_empty(), "legado não tem arguments.jvm");
+}
+
+/// Regressão do erro crítico da release 0.1.0: o CurlClient montava
+/// `--proto =http:https` (dois-pontos), o que fazia o curl sair com código 2
+/// em toda requisição — o sintoma aparecia como erro do driver `mojang`
+/// (game_versions/game_plan). O teste unitário em `http::curl` cobre a
+/// sintaxe; este cobre o driver real de ponta a ponta (rede real).
+#[test]
+#[ignore = "rede real: usa a API da Mojang via curl do sistema"]
+fn live_mojang_versions_e_plano() {
+    let paths = temp_paths("live-mojang");
+    let http = fogueira_core::http::default_client();
+    let registry = fogueira_core::drivers::DriverRegistry::load(&paths, http.clone())
+        .expect("carrega registro");
+    let game = FogoGame::new(registry.by_id("mojang").expect("driver mojang"));
+    let versions = game.versions().expect("game_versions live");
+    assert!(!versions.is_empty(), "manifesto vazio");
+    let latest = &versions[0];
+    let plan = game.plan(&latest.id).expect("game_plan live");
+    assert_eq!(plan.version_id, latest.id);
+    assert!(plan.main_class.is_some(), "mainClass presente");
+    assert!(plan.client.is_some(), "client presente");
+    assert!(plan.asset_index.is_some(), "assetIndex presente");
+    assert!(!plan.game_args.is_empty(), "game args presentes");
+    let _ = std::fs::remove_dir_all(paths.root());
+}
+
 fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     use std::io::Write as _;
     let mut buf = Vec::new();

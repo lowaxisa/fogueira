@@ -97,6 +97,10 @@ Conventional Commits em **inglês**, imperativo, uma mudança lógica por commit
 Ver **§8 Roadmap** e os DoD no [`docs/PLAN.md`](docs/PLAN.md). Resumo:
 **FINAL STEP concluído — release 0.1.0 preparada e auditada**
  (segurança, coerência, portabilidade 100% na pasta `fogueira/`).
+**Correção pós-release aplicada:** `--proto` do curl estava
+`=http:https` (quebrava toda a rede; sintoma no driver `mojang`) →
+`=http,https`, e o `mojang.f` passou a ler o legado
+`minecraftArguments` (pré-1.13) — ver PLAN §8 "Correção pós-release".
 Limitações conhecidas da 0.1.0 (detalhe no PLAN §8 FINAL STEP): Forge/
 NeoForge sem validação ao vivo de processors, atualização de instância
 importada de modpack pendente, exclusões sem confirmação na GUI.

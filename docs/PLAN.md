@@ -3,7 +3,9 @@
 > Documento de referência para desenvolvimento em múltiplas sessões.
 > Última atualização: 2026-12-09 (FINAL STEP — release 0.1.0: auditoria
 > completa de segurança/coerência/portabilidade e polimento final; ver
-> §8 "FINAL STEP"). Correções anteriores: i18n completa de erros do
+> §8 "FINAL STEP"; **correção pós-release do `--proto` do curl e do
+> legado pré-1.13 no `mojang.f`** logo abaixo). Correções anteriores:
+> i18n completa de erros do
 > núcleo, traversal/proveniência em conteúdo, drenos de jobs da GUI e
 > estado consistente; skins removidas do plano; docs Fogo só com
 > launcher/linguagem/contratos por capacidade.
@@ -662,7 +664,7 @@ publicado como **0.1.0**.
       `core.error.runtime_no_checksum` (EN + pt-BR, paridade conferida).
 - [x] **HTTP endurecido:** só `http`/`https` absolutos (sem `file://`,
       opções ou espaços), headers sem CRLF, `curl` com
-      `--proto`/`--proto-redir =http:https`, `--max-redirs 10` e `--`
+      `--proto`/`--proto-redir =http,https`, `--max-redirs 10` e `--`
       antes da URL — URL vinda de plano/modpack não vira opção do curl.
 - [x] **Integridade:** `assetIndex.sha1` propagado do driver `game` e
       conferido em download **e** cache; hash de objeto de asset validado
@@ -715,6 +717,39 @@ publicado como **0.1.0**.
 - Portabilidade pressupõe: escrita na pasta do exe, `curl` no PATH,
   internet nos primeiros downloads. Caches de driver de GPU/SO e
   preferências do processo do jogo (JVM) ficam fora do controle do app.
+
+### Correção pós-release (2026-12-09) — `--proto` do curl e legado pré-1.13
+
+- [x] **Erro crítico da 0.1.0 (corrigido):** o endurecimento HTTP da
+  release montou `--proto`/`--proto-redir` como `=http:https`
+  (dois-pontos). A sintaxe do curl é lista separada por **vírgula**
+  (`=http,https`); com `:` o curl sai com código 2
+  ("unrecognized protocol 'http:https'") em **toda** requisição —
+  sintoma visível como erro do driver `mojang`
+  (`game_versions`/`game_plan` são o primeiro tráfego de rede), sem
+  baixar versões, jogo, JVM ou conteúdo. Corrigido em
+  `http/curl.rs` (flags extraídas em `proto_flags()` + teste unitário
+  de regressão). O smoke portátil do FINAL STEP só conferiu a
+  listagem da pasta — nunca exercitou rede com o exe da release;
+  lição registrada na sessão. Verificação ao vivo (rede real,
+  `--release` e debug): `game_versions` (931) e `game_plan` para
+  26.4/26.4-rc-2/1.21.4/1.20.1/1.16.5/1.12.2/1.8.9, com o SHA-1 do
+  asset index conferindo em todas; novo teste live ignorado
+  `live_mojang_versions_e_plano` cobre o driver real de ponta a ponta.
+- [x] **Legado pré-1.13 no `mojang.f`:** versões sem `arguments`
+  (≤1.12.2) retornavam `game_args` vazio (o driver ignorava
+  `minecraftArguments`) e não lançariam o jogo. O driver agora
+  divide a string legada (pulando tokens vazios) em `game_args`;
+  `jvm_args` segue vazio de propósito (o host adiciona `-cp`/flags).
+  Confirmado ao vivo (1.12.2/1.8.9 com 18 game args) + teste mockado
+  `legado_usa_minecraft_arguments`. Raízes já semeadas mantêm o
+  `games/mojang.f` antigo até o arquivo ser apagado (seed nunca
+  sobrescreve) — a correção do curl vai no exe e não depende disso.
+- Natives nas versões atuais (≥1.19.3): conferido ao vivo que a
+  Mojang divide natives em libraries separadas
+  (`<coord>:natives-<os>`, com `rules`); o plano as inclui como
+  artifacts no classpath e o LWJGL extrai — `com_natives=0` é o
+  formato esperado, sem mudança.
 
 ## 9. Convenções de código
 

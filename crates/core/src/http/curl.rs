@@ -118,12 +118,7 @@ impl CurlClient {
         cmd.arg("-sS").arg("-L");
         // Só http(s) no pedido e nos redirects (nunca file:// etc.), teto de
         // redirects; a URL vai depois de `--` para nunca virar opção.
-        cmd.arg("--proto")
-            .arg("=http:https")
-            .arg("--proto-redir")
-            .arg("=http:https")
-            .arg("--max-redirs")
-            .arg("10");
+        cmd.args(proto_flags()).arg("--max-redirs").arg("10");
         if download {
             // Arquivos grandes: sem teto curto, mas aborta se travar/lento.
             cmd.arg("--connect-timeout")
@@ -194,6 +189,15 @@ impl CurlClient {
     }
 }
 
+/// Flags de protocolo do curl: só http(s), no pedido e nos redirects.
+/// A sintaxe do curl é lista separada por **vírgula** com `=` de restrição
+/// exata (`=http,https`); com `:` o curl sai com código 2
+/// ("unrecognized protocol") em toda requisição — foi o erro crítico da
+/// release 0.1.0, descoberto via driver `mojang` (primeiro tráfego de rede).
+fn proto_flags() -> [&'static str; 4] {
+    ["--proto", "=http,https", "--proto-redir", "=http,https"]
+}
+
 fn parse_headers(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for line in text.lines() {
@@ -210,4 +214,20 @@ fn parse_headers(text: &str) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::proto_flags;
+
+    #[test]
+    fn proto_flags_usam_virgula() {
+        let flags = proto_flags();
+        // Regressão da release 0.1.0: `=http:https` (dois-pontos) quebrava
+        // toda requisição do CurlClient com código 2 no curl.
+        assert!(flags.contains(&"=http,https"));
+        assert!(!flags.iter().any(|flag| flag.contains("http:https")));
+        assert_eq!(flags[0], "--proto");
+        assert_eq!(flags[2], "--proto-redir");
+    }
 }

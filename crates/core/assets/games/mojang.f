@@ -94,6 +94,12 @@ function game_plan(ctx)
   if ver.arguments != nil then
     if ver.arguments.jvm != nil then plan.jvm_args = flatten_args(ver.arguments.jvm, ctx) end
     if ver.arguments.game != nil then plan.game_args = flatten_args(ver.arguments.game, ctx) end
+  elseif ver.minecraftArguments != nil then
+    // Legado (pré-1.13): argumentos do jogo numa única string separada por
+    // espaços, sem suporte a `arguments.jvm` (o host adiciona -cp/flags).
+    for _, token in str.split(str.trim(ver.minecraftArguments), " ") do
+      if token != "" then push(plan.game_args, token) end
+    end
   end
 
   plan.client = nil

@@ -207,6 +207,13 @@ function game_plan(ctx) -> plan end                              -- obrigatória
   (`${classpath}`, `${auth_player_name}` etc.), baixa/verifica tudo, extrai
   natives do classifier do SO e lança. A URL de cada objeto de asset é
   montada do modelo `objects_url` do plano (`{prefix}`/`{hash}`).
+- Versões legadas (pré-1.13) não têm `arguments`: nelas o driver do jogo
+  divide a string `minecraftArguments` em `game_args` (`jvm_args` fica
+  vazio; o host adiciona `-cp` e as flags de JVM).
+- Natives nas versões atuais vêm como libraries separadas
+  (`<coord>:natives-<os>` com `rules`): entram como artifacts comuns no
+  classpath e o LWJGL extrai; o campo `natives` legado (mapa OS→classifier)
+  segue suportado pelo host quando presente.
 - `pack_format_max(ctx)` (opcional): `ctx.game_version` → maior
   `pack_format` de resource pack aceito (ou `nil` se desconhecido). Usado só
   pela inicialização compatível; o núcleo nunca desativa pack por versão
