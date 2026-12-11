@@ -7,7 +7,7 @@ use iced::widget::{button, column, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use crate::app::{App, Message};
-use crate::ui::section;
+use crate::ui::{safe_text, section};
 
 pub(crate) fn account_page(state: &App) -> Element<'_, Message> {
     if let Some(editing) = state.editing_user
@@ -39,7 +39,8 @@ pub(crate) fn account_page(state: &App) -> Element<'_, Message> {
         let marker = if active { "> " } else { "" };
         list = list.push(
             row![
-                text(format!("{marker}{}", account.username)).width(Length::Fixed(300.0)),
+                text(format!("{marker}{}", safe_text(&account.username)))
+                    .width(Length::Fixed(300.0)),
                 button(text(state.tr(Text::CommonEdit)))
                     .on_press(Message::OpenUserEditor(account.id)),
                 button(text(state.tr(Text::CommonDelete)))
@@ -81,7 +82,7 @@ fn account_edit_page<'a>(state: &'a App, account: &'a Account) -> Element<'a, Me
     let uuid_ph = state.tr(Text::AccountCustomUuidPh);
 
     let mut col = column![
-        section(account.username.clone()),
+        section(safe_text(&account.username)),
         text(state.tr(generated_by)),
         row![
             text(shown_uuid),

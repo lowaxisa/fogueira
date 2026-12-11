@@ -114,7 +114,7 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     // empurrar o layout para cima.
     let footer = container(
         row![
-            text(one_line(&state.status, 110)).width(Length::Fill),
+            text(crate::ui::safe_text(&one_line(&state.status, 110))).width(Length::Fill),
             text(one_line(
                 &state.tr_repl(
                     Text::StatusData,

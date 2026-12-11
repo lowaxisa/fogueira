@@ -3,7 +3,7 @@ use iced::widget::{button, column, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use crate::app::{App, Message};
-use crate::ui::section;
+use crate::ui::{safe_text, section};
 
 pub(crate) fn version_picker_page(state: &App) -> Element<'_, Message> {
     let search_ph = state.tr(Text::PickerSearchPh);
@@ -20,7 +20,7 @@ pub(crate) fn version_picker_page(state: &App) -> Element<'_, Message> {
     }
     for id in shown {
         list = list.push(
-            button(text((*id).to_string()).size(16))
+            button(text(safe_text(*id)).size(16))
                 .on_press(Message::PickVersion((*id).to_string()))
                 .width(Length::Fill),
         );
