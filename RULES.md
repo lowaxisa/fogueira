@@ -17,6 +17,11 @@
   usando subagentes para isso quando a mudança for grande. Se a
   auditoria achar violação, corrija antes de concluir/commitar.
   Sem auditoria, não feche a tarefa.
+- Toda tarefa com mais de um passo mantém uma lista de TODO viva:
+  crie no começo, mantenha exatamente um item `in_progress`, atualize
+  imediatamente ao concluir ou cancelar cada item e nunca encerre com
+  item pendente. Atualizar o TODO faz parte de cada passo — não é um
+  passo separado.
 
 ## Quem sabe o quê
 
