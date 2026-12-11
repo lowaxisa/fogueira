@@ -157,7 +157,7 @@ boot.rs                  # ensure_defaults: semeia drivers+idiomas (só onde fal
 settings.rs              # preferências por usuário (users/<username>/settings.json)
 accounts.rs              # contas offline; pasta pelo nome literal, player_uuid v4 padrão (v3/v4/custom na edição)
 instance.rs              # Instance (folder é a identidade; sem id/UUID) + LoaderRef opaca (kind:version)
-logging.rs               # logs/fogueira-<sessão>.log + espelho fogueira.log (32 arqs/10 MB)
+logging.rs               # logs/fogueira-<sessão>.log + espelho fogueira.log (32 arqs/10 MB; BufWriter 64 KiB, flush a cada 64 linhas ou em ERROR)
 util.rs                  # filter_version_ids (busca por trecho)
 drivers.rs               # DriverRegistry genérico (só lê do disco) + tabela de seed/recriação do boot
   tests.rs                 # (drivers/) testes de gating de capacidades e registro
@@ -245,13 +245,17 @@ o interpretador Fogo é `Rc` (não-`Send`), então cada job monta seu registro.
 
 ### 3.4 Modelo de concorrência
 
-- **UI (iced):** thread principal; re-renderiza por mensagens/tick (250 ms).
+- **UI (iced):** thread principal; re-renderiza por mensagens/tick em dois
+  ritmos — 250 ms com job ativo ou console pendente, 1000 ms ocioso
+  (nunca `none`: as rotinas `root` seguem disparando no tick).
 - **Jobs:** `std::thread` + `std::sync::mpsc` por operação (instalar, buscar,
   escanear...) — o Fogo é `Rc` (não-`Send`), então cada job monta seu
   `DriverRegistry`. Paralelismo interno de downloads usa `thread::scope`.
 - **Comunicação:** canais `std::sync::mpsc` (`InstallEvent`/`ContentEvent`,
   receivers vários) drenados a cada `Tick`; o núcleo recebe progresso como
-  `Fn(String)` já traduzido.
+  `Fn(String)` já traduzido. O `pump_console` processa no máximo 500 linhas
+  do console por tick e enfileira o excedente (`pending_console_lines`) para
+  os ticks seguintes.
 
 ## 4. Layout de dados em disco
 
@@ -435,6 +439,12 @@ Operações por item:
 `content/version_range.rs` implementa faixas estilo Maven
 (`[1.20,1.21)`, `>=1.20 <1.21`, `1.20.x`, `*`).
 
+Custo de leitura/escrita: `read_mod_metadata` abre o zip **uma vez** por jar
+e sonda as 4 entradas (`fabric.mod.json`, `quilt.mod.json`,
+`META-INF/mods.toml`, `META-INF/neoforge.mods.toml`); a instalação de
+modpack grava o índice em lote (`record_install_many`: um load+save só —
+numa falha no meio, o lote parcial já baixado é gravado antes do erro).
+
 ### 5.7 Drivers via **Fogo** (tudo que varia)
 
 **Princípio:** o núcleo Rust gerencia o que **não muda** (estado, arquivos,
@@ -574,6 +584,20 @@ pub struct GamePlan { version_id, main_class?, java_major?, jvm_args, game_args,
   genérico `iter_where(|d| !d.has_capability("module"))`
   (`is_domain_driver()`), sem checar pasta de novo. O boot semeia
   os defaults antes; o registro nunca lê embutidos.
+- **Custo de carga (2026-12-11):** cada carga de driver faz **um parse só**
+  — sonda do `meta()` e carga gated compartilham a mesma AST
+  (`parse_source`/`probe_meta_from_program`/`from_program_gated`, sonda
+  ainda antes dos namespaces); os rótulos de erro do parser são closures
+  lazy (zero resolução de dicionário no caminho de sucesso); o dicionário
+  de idiomas é cacheado com chave `(raiz, idioma)` validada por
+  fingerprint de metadados (nome+tamanho+mtime — edição e reescrita
+  forçada invalidam; o embutido virou `OnceLock`); e `archive.json_at`
+  memoiza a última URL por carga do módulo. Na GUI, `refresh_driver_infos`
+  reusa o snapshot `App.drivers` (só lê do disco se `None`; a recriação
+  forçada dos drivers padrão invalida antes) — `.f` editado à mão com o
+  app rodando só entra após recriação forçada ou reinício. O registro
+  segue reconstruído por job em background (3–5 cargas por Jogar), agora
+  barato.
 
 #### Tipos normalizados (independentes de fonte)
 

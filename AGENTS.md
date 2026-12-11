@@ -15,7 +15,7 @@ shaders/modpacks, JVM gerenciada por desempenho. Inspirado no SKLauncher.
 
 - **Rust** (edition 2024), workspace com `fogueira-core` (sem GUI) + `fogueira` (binário iced 0.14).
 - **Rede:** `curl` do sistema por padrão (`http::CurlClient`); `reqwest` bloqueante atrás da feature `reqwest`.
-- **Config:** `serde` + JSON em disco. Jobs em `std::thread` + `mpsc` (tick de 250 ms na GUI).
+- **Config:** `serde` + JSON em disco. Jobs em `std::thread` + `mpsc` (tick da GUI em camadas: 250 ms com job ativo, 1000 ms ocioso).
 
 ## Layout
 
@@ -137,7 +137,9 @@ cargo fmt --all
   do cosmic-text). Texto dinâmico (Modrinth/console/nomes) passa por
   `ui::safe_text` (ranges dos subsets) antes de renderizar.
 - **Tema:** `iced::Theme::Dark`; estado implementa `Default`; atualizações
-  periódicas via `subscription` + `iced::time::every` (`Message::Tick`, 250 ms).
+  periódicas via `subscription` + `iced::time::every` (`Message::Tick` em
+  camadas: 250 ms com job ativo, 1000 ms ocioso — nunca `none`, p/ as
+  rotinas `root` continuarem disparando).
 - **Exe único/portátil:** fora de uma pasta `fogueira/`, o app cria
   `fogueira/` ao lado do exe (com `users/`, `java/`, `libraries/`, `assets/`,
   `versions/`, `cache/`, `logs/`, pastas de drivers/idiomas), copia a si

@@ -48,3 +48,4 @@ A documentação do projeto vive em `docs/`:
 - [2026-12-10 — Preparação da v2: leitura completa (subagentes), squash temático, WIP fatiado, tags v1/v2, Cargo 2.0.0](2026-12-10-v2-preparation.md)
 - [2026-12-10 — Polimento pré-push da v2: diagnósticos via Text, gating estrito do register, -cp/major nos drivers, content_paths obrigatório](2026-12-10-v2-polish-details.md)
 - [2026-12-11 — Auditoria do RULES.md, correções por cluster e diagnóstico de performance (sem correções de perf)](2026-12-11-rules-audit-fixes-perf-diagnosis.md)
+- [2026-12-11 — Correções de performance: parser lazy/parse único, cache de dicionário, I/O em lote e ticks da GUI](2026-12-11-performance-fixes.md)
