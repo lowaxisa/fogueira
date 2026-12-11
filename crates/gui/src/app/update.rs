@@ -375,6 +375,10 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             // extras do usuário ficam intactos.
             match fogueira_core::drivers::force_default_drivers(&state.paths) {
                 Ok(count) => {
+                    // Arquivos padrão foram reescritos no disco:
+                    // invalida o snapshot antes do refresh para ele
+                    // recarregar do disco (único ponto de frescor).
+                    state.drivers = None;
                     state.refresh_driver_infos();
                     let message =
                         state.tr_repl(Text::MsgDriversRecreated, &[("count", count.to_string())]);

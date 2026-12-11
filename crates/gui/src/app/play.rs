@@ -243,6 +243,19 @@ impl App {
     }
 
     pub(crate) fn pump_console(&mut self) {
+        // Cap por tick: inundação do jogo não pode travar a thread da
+        // UI processando milhares de linhas de uma vez. O resto fica
+        // em `pending_console_lines` e vai primeiro no próximo tick.
+        const MAX_CONSOLE_LINES_PER_TICK: usize = 500;
+        if !self.pending_console_lines.is_empty() {
+            for _ in 0..MAX_CONSOLE_LINES_PER_TICK {
+                let Some(line) = self.pending_console_lines.pop_front() else {
+                    break;
+                };
+                self.log(line);
+            }
+            return;
+        }
         let mut fresh: Vec<String> = Vec::new();
         let mut finished: Option<i32> = None;
         if let Some(handle) = &mut self.handle {
@@ -251,6 +264,18 @@ impl App {
             if finished.is_some() {
                 fresh.extend(handle.lines());
             }
+        }
+        if fresh.len() > MAX_CONSOLE_LINES_PER_TICK {
+            let mut iter = fresh.into_iter();
+            for line in iter.by_ref().take(MAX_CONSOLE_LINES_PER_TICK) {
+                self.log(line);
+            }
+            self.pending_console_lines.extend(iter);
+            // Saída detectada fica para quando a fila esvaziar: o
+            // `handle` continua vivo e o `try_wait` dos ticks
+            // seguintes volta a reportar o mesmo código — a ordem
+            // linha-a-linha se mantém.
+            return;
         }
         for line in fresh {
             self.log(line);

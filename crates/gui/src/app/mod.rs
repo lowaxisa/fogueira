@@ -286,6 +286,9 @@ pub(crate) struct App {
     pub(crate) edit_java_path: String,
     pub(crate) edit_java_args: String,
     pub(crate) console: Vec<String>,
+    /// Linhas do jogo já lidas do canal mas ainda não processadas
+    /// (cap de linhas por tick no `pump_console` — ver `play.rs`).
+    pub(crate) pending_console_lines: std::collections::VecDeque<String>,
     /// Offset Y (px) do scroll da página Sobre — renderiza só a janela
     /// de linhas visível (o texto inteiro travava o layout).
     pub(crate) about_offset_y: f32,
@@ -403,6 +406,7 @@ impl Default for App {
             edit_java_path: String::new(),
             edit_java_args: String::new(),
             console: Vec::new(),
+            pending_console_lines: std::collections::VecDeque::new(),
             about_offset_y: 0.0,
             handle: None,
             install_rx: None,
@@ -448,10 +452,12 @@ impl App {
         let line = line.into();
         // Sem roteamento por prefixo de idioma: a severidade do log
         // não pode depender da palavra "erro" no texto traduzido.
-        fogueira_core::logging::info(line.clone());
         if self.last_console_line.as_deref() == Some(line.as_str()) {
             self.repeat_count += 1;
             if self.repeat_count >= 50 {
+                // Linha que fecha o ciclo de repetições: mantém o
+                // comportamento anterior (disco + nota no console).
+                fogueira_core::logging::info(line.clone());
                 let note = self.tr_repl(
                     Text::LogRepeated,
                     &[("count", self.repeat_count.to_string())],
@@ -460,9 +466,14 @@ impl App {
                 self.last_console_line = Some(note);
                 self.repeat_count = 0;
                 self.trim_console();
+                return;
             }
+            // Repetição suprimida (< 50): retorna sem tocar o console
+            // (como antes) e sem gravar no disco — o arquivo de log
+            // não recebe cada repetição colapsada.
             return;
         }
+        fogueira_core::logging::info(line.clone());
         self.last_console_line = Some(line.clone());
         self.repeat_count = 0;
         // Sanitiza uma vez na entrada (não por frame na view).
@@ -506,16 +517,22 @@ impl App {
         self.project_versions_rx = None;
     }
 
-    /// Recarrega `driver_infos` do disco (drivers novos/alterados sem
-    /// reiniciar). Falha de leitura mantém o snapshot anterior.
+    /// Deriva `driver_infos` do snapshot vivo (`drivers`), **sem**
+    /// recarregar do disco na thread da UI (a navegação chamava isto a
+    /// cada ida ao Explorar/picker). Só carrega do disco quando não há
+    /// snapshot (falha no boot, ou invalidação após recriar os drivers
+    /// padrão) — aí guarda o registro novo como snapshot. Falha de
+    /// leitura mantém os `driver_infos` anteriores.
     pub(crate) fn refresh_driver_infos(&mut self) {
-        let Ok(registry) =
-            fogueira_core::drivers::DriverRegistry::load(&self.paths, default_client())
-        else {
-            return;
-        };
-        self.driver_infos = registry.infos();
-        self.drivers = Some(registry);
+        if self.drivers.is_none() {
+            match fogueira_core::drivers::DriverRegistry::load(&self.paths, default_client()) {
+                Ok(registry) => self.drivers = Some(registry),
+                Err(_) => return,
+            }
+        }
+        if let Some(registry) = &self.drivers {
+            self.driver_infos = registry.infos();
+        }
         if !self
             .driver_infos
             .iter()
@@ -660,6 +677,22 @@ impl App {
             .collect();
         fogueira_core::languages::tr_repl(text, &self.texts, &cleaned)
     }
+
+    /// Há trabalho em voo (jogo rodando, canal de job aberto ou linha
+    /// de console pendente)? É o que escolhe o ritmo do Tick na
+    /// `subscription`: ativo = 250 ms; ocioso = 1000 ms.
+    pub(crate) fn has_active_jobs(&self) -> bool {
+        self.handle.is_some()
+            || self.install_rx.is_some()
+            || self.versions_rx.is_some()
+            || self.loader_versions_rx.is_some()
+            || self.search_rx.is_some()
+            || self.project_versions_rx.is_some()
+            || self.content_rx.is_some()
+            || self.content_scan_rx.is_some()
+            || self.content_update_rx.is_some()
+            || !self.pending_console_lines.is_empty()
+    }
 }
 
 /// F11 entra/sai da tela cheia (tecla padrão universal para isso).
@@ -675,9 +708,19 @@ fn fullscreen_key(
     }
 }
 
-pub(crate) fn subscription(_state: &App) -> Subscription<Message> {
+pub(crate) fn subscription(state: &App) -> Subscription<Message> {
+    // Dois ritmos: com job ativo o Tick de 250 ms mantém progresso e
+    // console responsivos; ocioso, 1000 ms corta os rebuilds da view
+    // de 4x/s para 1x/s. Nunca `Subscription::none` — as rotinas
+    // periódicas dos drivers `root` precisam continuar disparando
+    // (o sleep shipped é de 30 s; atraso de até 1 s é aceitável).
+    let tick = if state.has_active_jobs() {
+        Duration::from_millis(250)
+    } else {
+        Duration::from_millis(1000)
+    };
     Subscription::batch([
-        iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick),
+        iced::time::every(tick).map(|_| Message::Tick),
         iced::event::listen_with(|event, _status, _window| match event {
             iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
                 fullscreen_key(key, modifiers)
