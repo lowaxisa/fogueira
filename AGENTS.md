@@ -1,6 +1,7 @@
 # AGENTS.md — Fogueira
 
 Guia rápido para agentes/sessões que trabalham neste repositório.
+**Regras de estado (quem pode saber o quê): [`RULES.md`](RULES.md) — ler antes de tudo.**
 **Fonte única de status, arquitetura e roadmap: [`docs/PLAN.md`](docs/PLAN.md).**
 Este arquivo não duplica status — só convenções e armadilhas.
 
@@ -96,9 +97,12 @@ cargo fmt --all
 - **Ícone procedural:** `fire_icon(size)` em `crates/gui/src/main.rs` gera os
   pixels RGBA da chama (ícone da janela + logo). Sem arquivo externo.
 - **Fontes embutidas:** Noto subsetadas (OFL-1.1) em `crates/gui/assets/fonts/`
-  + `OFL.txt`, registradas com `.font()`/`.default_font("Noto Sans")` — nunca
-  depender da fonte de sistema p/ árabe/CJK/cirílico (o fallback estourava a
-  cache de glifos do cosmic-text). Glyphs de UI são ASCII (`>`, `[]`/`[[]]`).
+  + `OFL.txt` (Sans, Naskh Arabic, Sans JP, Sans SC completo p/ Han
+  comum e Sans Symbols 2 p/ `▶`/`▢`/`❐`/`▾`), registradas com
+  `.font()`/`.default_font("Noto Sans")` — nunca depender da fonte de
+  sistema p/ árabe/CJK/cirílico (o fallback estourava a cache de glifos
+  do cosmic-text). Texto dinâmico (Modrinth/console/nomes) passa por
+  `ui::safe_text` (ranges dos subsets) antes de renderizar.
 - **Tema:** `iced::Theme::Dark`; estado implementa `Default`; atualizações
   periódicas via `subscription` + `iced::time::every` (`Message::Tick`, 250 ms).
 - **Exe único/portátil:** fora de uma pasta `fogueira/`, o app cria

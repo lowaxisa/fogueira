@@ -18,7 +18,9 @@ fn check_common(version: &str, plan: &GamePlan) {
     assert!(plan.asset_index.is_some(), "{version}: sem assetIndex");
     for arg in &plan.game_args {
         assert!(
-            !arg.contains("${auth_session}") && !arg.contains("${game_assets}"),
+            !arg.contains("${auth_session}")
+                && !arg.contains("${game_assets}")
+                && !arg.contains("${user_properties}"),
             "{version}: placeholder antigo não normalizado: {arg}"
         );
     }
@@ -51,8 +53,10 @@ fn live_plan_por_era_de_args() {
         );
     }
 
-    // Era legada (rd → 1.12.2): sem jvm args; Java 8 (explícito ou da
-    // era 1.6.x sem javaVersion).
+    // Era legada (rd → 1.12.2): o driver declara o
+    // `-Djava.library.path=${natives_directory}` que o manifesto
+    // moderno traria (sem isso o LWJGL legado nem carrega); Java 8
+    // (explícito ou da era 1.6.x sem javaVersion).
     for version in [
         "1.12.2",
         "1.11.2",
@@ -71,8 +75,11 @@ fn live_plan_por_era_de_args() {
         check_common(version, &plan);
         assert_eq!(plan.java_major, Some(8), "{version}: legado roda em Java 8");
         assert!(
-            plan.jvm_args.is_empty(),
-            "{version}: legado não tem jvm args"
+            plan.jvm_args
+                .iter()
+                .any(|a| a == "-Djava.library.path=${natives_directory}"),
+            "{version}: legado sem java.library.path no plano: {:?}",
+            plan.jvm_args
         );
         assert!(!plan.game_args.is_empty(), "{version}: sem game args");
     }

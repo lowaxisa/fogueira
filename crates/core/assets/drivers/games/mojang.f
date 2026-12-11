@@ -103,10 +103,12 @@ function game_plan(ctx)
     if ver.arguments.game != nil then plan.game_args = flatten_args(ver.arguments.game, ctx) end
   elseif ver.minecraftArguments != nil then
     // Legado (pré-1.13, rd-160052 → 1.12.2): argumentos do jogo numa
-    // única string separada por espaços, sem `arguments.jvm` (o host
-    // adiciona -cp/flags). Placeholders antigos são normalizados para
-    // os nomes atuais que o host substitui no lançamento.
+    // única string separada por espaços, sem `arguments.jvm` — o
+    // driver declara o que o manifesto moderno declararia (classpath
+    // o host monta; natives_directory o host substitui). Placeholders
+    // antigos são normalizados para os nomes atuais.
     if plan.java_major == nil then plan.java_major = 8 end
+    push(plan.jvm_args, "-Djava.library.path=${natives_directory}")
     for _, token in str.split(str.trim(ver.minecraftArguments), " ") do
       if token != "" then
         token = str.replace(token, "${auth_session}", "${auth_access_token}")

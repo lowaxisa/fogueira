@@ -59,7 +59,7 @@ pub(crate) fn instances_page(state: &App) -> Element<'_, Message> {
     }
     for (index, instance) in state.instances.iter().enumerate() {
         let marker = if state.selected == Some(index) {
-            "▶ "
+            "> "
         } else {
             ""
         };

@@ -40,7 +40,7 @@ pub(crate) fn loader_picker_page(state: &App) -> Element<'_, Message> {
     }
     for info in loaders {
         let marker = if state.loader_kind == info.id {
-            "▶ "
+            "> "
         } else {
             ""
         };

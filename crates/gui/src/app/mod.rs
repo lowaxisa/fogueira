@@ -149,6 +149,7 @@ pub(crate) enum Message {
     LanguageSearchChanged(String),
     PickLanguage(Language),
     ClearConsole,
+    AboutScrolled(f32),
     OpenLogs,
     Tick,
     WindowMinimize,
@@ -286,6 +287,9 @@ pub(crate) struct App {
     pub(crate) edit_java_path: String,
     pub(crate) edit_java_args: String,
     pub(crate) console: Vec<String>,
+    /// Offset Y (px) do scroll da página Sobre — renderiza só a janela
+    /// de linhas visível (o texto inteiro travava o layout).
+    pub(crate) about_offset_y: f32,
     pub(crate) handle: Option<LaunchHandle>,
     pub(crate) install_rx: Option<std::sync::mpsc::Receiver<InstallEvent>>,
     pub(crate) versions_rx: Option<std::sync::mpsc::Receiver<(u64, VersionsResult)>>,
@@ -397,6 +401,7 @@ impl Default for App {
             edit_java_path: String::new(),
             edit_java_args: String::new(),
             console: Vec::new(),
+            about_offset_y: 0.0,
             handle: None,
             install_rx: None,
             versions_rx: None,
@@ -460,7 +465,8 @@ impl App {
         }
         self.last_console_line = Some(line.clone());
         self.repeat_count = 0;
-        self.console.push(line);
+        // Sanitiza uma vez na entrada (não por frame na view).
+        self.console.push(crate::ui::safe_text(&line));
         self.trim_console();
     }
     /// Define a mensagem de status e grava a mesma linha no console/log.
@@ -643,7 +649,12 @@ fn fullscreen_key(
 pub(crate) fn subscription(_state: &App) -> Subscription<Message> {
     Subscription::batch([
         iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick),
-        iced::keyboard::on_key_press(fullscreen_key),
+        iced::event::listen_with(|event, _status, _window| match event {
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                fullscreen_key(key, modifiers)
+            }
+            _ => None,
+        }),
     ])
 }
 

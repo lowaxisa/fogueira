@@ -2,9 +2,7 @@ use super::{App, Message, Page};
 use fogueira_core::languages::Text;
 use iced::Element;
 use iced::Length;
-use iced::widget::{
-    Space, button, column, container, horizontal_rule, image, mouse_area, row, text, vertical_rule,
-};
+use iced::widget::{Space, button, column, container, image, mouse_area, row, text};
 
 pub(crate) fn view(state: &App) -> Element<'_, Message> {
     // Sem decorações do sistema: minimizar/maximizar/fechar moram aqui,
@@ -15,7 +13,7 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     let mut header_row = row![
         image(state.logo.clone()).width(40).height(40),
         text("Fogueira").size(28),
-        Space::with_width(Length::Fill),
+        Space::new().width(Length::Fill),
     ]
     .spacing(12)
     .align_y(iced::Alignment::Center);
@@ -30,7 +28,7 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     let mut nav = column![].spacing(8).padding(12).width(Length::Fixed(200.0));
     for page in Page::ALL {
         let label = if state.page == page {
-            format!("▶ {}", state.tr(page.text()))
+            format!("> {}", state.tr(page.text()))
         } else {
             state.tr(page.text())
         };
@@ -40,7 +38,7 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
                 .width(Length::Fill),
         );
     }
-    let nav = column![nav, Space::with_height(Length::Fill)];
+    let nav = column![nav, Space::new().height(Length::Fill)];
 
     // Páginas por usuário pedem só a conta; Home/Content/Explore pedem
     // instância também — sem usuário ou sem instância, a janela escura
@@ -94,7 +92,7 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
 
     let body = row![
         container(nav).height(Length::Fill),
-        vertical_rule(1),
+        iced::widget::rule::vertical(1),
         container(content)
             .padding(16)
             .width(Length::Fill)
@@ -121,7 +119,14 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     .height(Length::Fixed(36.0))
     .padding([8, 12]);
 
-    column![header, horizontal_rule(1), body, horizontal_rule(1), footer].into()
+    column![
+        header,
+        iced::widget::rule::horizontal(1),
+        body,
+        iced::widget::rule::horizontal(1),
+        footer
+    ]
+    .into()
 }
 
 /// Trunca para caber numa linha (com reticências quando corta).

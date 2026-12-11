@@ -6,13 +6,16 @@ use crate::app::{App, Message};
 use crate::ui::section;
 
 pub(crate) fn console_page(state: &App) -> Element<'_, Message> {
-    let mut lines = column![].spacing(2);
-    if state.console.is_empty() {
-        lines = lines.push(text(state.tr(Text::ConsoleEmpty)));
-    }
-    for line in &state.console {
-        lines = lines.push(text(crate::ui::safe_text(line)).size(14));
-    }
+    // Um parágrafo só com as últimas linhas: 500 widgets de texto
+    // custavam o layout inteiro a cada frame.
+    let visible_from = state.console.len().saturating_sub(150);
+    let body: Element<'_, Message> = if state.console.is_empty() {
+        text(state.tr(Text::ConsoleEmpty)).into()
+    } else {
+        text(state.console[visible_from..].join("\n"))
+            .size(14)
+            .into()
+    };
     let log_path = fogueira_core::logging::current_path()
         .map(|path| path.display().to_string())
         .unwrap_or_else(|| state.tr(Text::ConsoleNoLog));
@@ -24,7 +27,7 @@ pub(crate) fn console_page(state: &App) -> Element<'_, Message> {
             button(text(state.tr(Text::ConsoleOpenLogs))).on_press(Message::OpenLogs),
         ]
         .spacing(8),
-        scrollable(lines).height(Length::Fill),
+        scrollable(body).height(Length::Fill),
     ]
     .spacing(10)
     .into()

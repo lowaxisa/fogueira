@@ -24,7 +24,7 @@ flate2 = "1"
 tar = "0.4"
 
 # --- GUI ---
-iced = { version = "0.13", features = ["image", "tokio"] }
+iced = { version = "0.14", features = ["image", "tokio"] }
 
 # --- A serem ativadas nas próximas fases ---
 # tracing = "0.1"

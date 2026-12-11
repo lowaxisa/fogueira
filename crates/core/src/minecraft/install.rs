@@ -221,12 +221,25 @@ pub fn ensure_version_installed(
     std::fs::create_dir_all(&versions_dir).map_err(|e| FogueiraError::io(&versions_dir, e))?;
 
     let cache_json = cache_dir.join(format!("{safe_id}.json"));
+    // Hash do fonte do driver de jogo atual: plano em cache gerado por
+    // outra versão do `.f` é refeito (sem isso, fix no driver nunca
+    // chegava a quem já tinha a versão instalada).
+    let driver_hash = crate::drivers::DriverRegistry::load(paths, http.clone())
+        .ok()
+        .and_then(|registry| {
+            registry
+                .first_with_capability("game")
+                .map(|driver| crate::http::sha1_file(driver.filepath()).unwrap_or_default())
+        })
+        .unwrap_or_default();
     // Plano em cache antigo (sem o modelo de URL dos objetos) é refeito.
     let cached = load_cached_plan(&cache_json).filter(|plan| {
-        plan.asset_index
-            .as_ref()
-            .map(|index| index.url.is_none() || index.objects_url.is_some())
-            .unwrap_or(true)
+        plan.driver_hash == driver_hash
+            && plan
+                .asset_index
+                .as_ref()
+                .map(|index| index.url.is_none() || index.objects_url.is_some())
+                .unwrap_or(true)
     });
     let plan = match cached {
         Some(plan) => plan,
@@ -242,7 +255,8 @@ pub fn ensure_version_installed(
                     crate::languages::tr(Text::CoreErrorNoGameDriver, &texts).to_string(),
                 )
             })?;
-            let plan = FogoGame::new(driver).plan(version_id)?;
+            let mut plan = FogoGame::new(driver).plan(version_id)?;
+            plan.driver_hash = driver_hash.clone();
             let text = serde_json::to_string_pretty(&plan)?;
             std::fs::write(&cache_json, text).map_err(|e| FogueiraError::io(&cache_json, e))?;
             plan

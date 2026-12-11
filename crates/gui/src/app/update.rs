@@ -11,14 +11,14 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.version_picker_open = false;
             state.loader_picker_open = false;
             state.language_picker_open = false;
-            // Confirmação pendente, subpágina de edição e UUID visível não
-            // sobrevivem à troca de página.
+            // ConfirmaÃ§Ã£o pendente, subpÃ¡gina de ediÃ§Ã£o e UUID visÃ­vel nÃ£o
+            // sobrevivem Ã  troca de pÃ¡gina.
             state.pending_delete = None;
             if page != Page::Account {
                 state.editing_user = None;
                 state.show_uuid = false;
             }
-            // Sair do Explorar zera busca/paginação: voltar é página 1 limpa.
+            // Sair do Explorar zera busca/paginaÃ§Ã£o: voltar Ã© pÃ¡gina 1 limpa.
             if page != Page::Explore {
                 state.reset_explore();
             }
@@ -108,15 +108,15 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
         Message::ExploreQueryChanged(value) => state.explore_query = value,
         Message::ExploreKindChanged(kind) => {
             state.explore_kind = kind;
-            // Resultado/versões eram da combinação anterior: limpar para
-            // não instalar (com proveniência errada) a partir deles.
-            // A paginação volta para a primeira página.
+            // Resultado/versÃµes eram da combinaÃ§Ã£o anterior: limpar para
+            // nÃ£o instalar (com proveniÃªncia errada) a partir deles.
+            // A paginaÃ§Ã£o volta para a primeira pÃ¡gina.
             state.reset_explore();
         }
         Message::ExploreSourceChanged(source) => {
             state.explore_source = source.clone();
             state.reset_explore();
-            // Se o tipo atual não é suportado pela nova fonte, usa o primeiro dela.
+            // Se o tipo atual nÃ£o Ã© suportado pela nova fonte, usa o primeiro dela.
             let kinds: Vec<String> = state
                 .driver_infos
                 .iter()
@@ -134,7 +134,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             }
         }
         Message::SearchClicked => {
-            // Busca nova sempre começa na primeira página.
+            // Busca nova sempre comeÃ§a na primeira pÃ¡gina.
             state.explore_offset = 0;
             state.spawn_search();
         }
@@ -158,7 +158,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
         Message::InstallContentVersion(version_id) => state.spawn_content_install(&version_id),
         Message::RefreshContent => state.spawn_content_scan(),
         Message::ToggleContent(key) => state.toggle_content(&key),
-        // Excluir pede confirmação antes de qualquer remoção.
+        // Excluir pede confirmaÃ§Ã£o antes de qualquer remoÃ§Ã£o.
         Message::DeleteContent(key) => {
             let label = state
                 .installed_content
@@ -232,8 +232,8 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.selected = state.instances.iter().position(|item| item.id == id);
             state.loaded_instance = None;
             state.sync_edit_fields();
-            // Versões do Explorar foram filtradas para a instância anterior
-            // e o conteúdo listado é o dela: nada disso vale para a nova.
+            // VersÃµes do Explorar foram filtradas para a instÃ¢ncia anterior
+            // e o conteÃºdo listado Ã© o dela: nada disso vale para a nova.
             state.reset_explore();
             state.installed_content.clear();
             state.content_updates.clear();
@@ -319,7 +319,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                     state.say(message);
                 }
                 Err(err) => {
-                    // Reverte o estado em memória: arquivo não foi gravado.
+                    // Reverte o estado em memÃ³ria: arquivo nÃ£o foi gravado.
                     state.settings.java_provider = old_provider;
                     let message = state.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
                     state.say(message);
@@ -336,8 +336,8 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
         Message::CloseLanguagePicker => state.language_picker_open = false,
         Message::LanguageSearchChanged(value) => state.language_search = value,
         Message::PickLanguage(language) => {
-            // Aplicação imediata: persiste o id e troca o idioma na hora.
-            // Se o save falhar, reverte o id em memória (texts já é o antigo).
+            // AplicaÃ§Ã£o imediata: persiste o id e troca o idioma na hora.
+            // Se o save falhar, reverte o id em memÃ³ria (texts jÃ¡ Ã© o antigo).
             let old_language_id = state.settings.language.clone();
             state.settings.language = language.id().to_string();
             match state
@@ -357,8 +357,8 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             }
         }
         Message::ForceRecreateDrivers => {
-            // Sobrescreve só os drivers padrão shipped em drivers/;
-            // extras do usuário ficam intactos.
+            // Sobrescreve sÃ³ os drivers padrÃ£o shipped em drivers/;
+            // extras do usuÃ¡rio ficam intactos.
             match fogueira_core::drivers::force_default_drivers(&state.paths) {
                 Ok(count) => {
                     state.refresh_driver_infos();
@@ -376,9 +376,9 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             }
         }
         Message::ForceRecreateLanguages => {
-            // Sobrescreve só os JSONs padrão shipped em languages/;
-            // idiomas extras do usuário ficam intactos. Depois recarrega
-            // o dicionário do idioma ativo para valer na hora.
+            // Sobrescreve sÃ³ os JSONs padrÃ£o shipped em languages/;
+            // idiomas extras do usuÃ¡rio ficam intactos. Depois recarrega
+            // o dicionÃ¡rio do idioma ativo para valer na hora.
             match fogueira_core::languages::force_default_languages(&state.paths) {
                 Ok(count) => {
                     state.languages = fogueira_core::languages::available_languages(&state.paths);
@@ -401,6 +401,9 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             }
         }
         Message::ClearConsole => state.console.clear(),
+        Message::AboutScrolled(offset_y) => {
+            state.about_offset_y = offset_y.max(0.0);
+        }
         Message::OpenLogs => {
             let dir = fogueira_core::logging::current_path()
                 .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
@@ -409,8 +412,8 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.log(state.tr_repl(Text::MsgLogsFolder, &[("path", dir.display().to_string())]));
         }
         Message::Tick => {
-            // Rotinas periódicas vencidas (`routine(ctx)` a cada
-            // `interval_ms` do meta); erro é logado no núcleo.
+            // Rotinas periÃ³dicas vencidas (`routine(ctx)` a cada
+            // `interval_ms` do meta); erro Ã© logado no nÃºcleo.
             if let Some(drivers) = &state.drivers {
                 drivers.run_due_routines();
             }
@@ -425,14 +428,14 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.drain_content_update_check();
         }
         Message::WindowMinimize => {
-            return iced::window::get_latest().then(|id| match id {
+            return iced::window::latest().then(|id| match id {
                 Some(id) => iced::window::minimize(id, true),
                 None => Task::none(),
             });
         }
         Message::WindowToggleMaximize => {
             state.window_maximized = !state.window_maximized;
-            return iced::window::get_latest().then(|id| match id {
+            return iced::window::latest().then(|id| match id {
                 Some(id) => iced::window::toggle_maximize(id),
                 None => Task::none(),
             });
@@ -444,19 +447,19 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             } else {
                 iced::window::Mode::Windowed
             };
-            return iced::window::get_latest().then(move |id| match id {
-                Some(id) => iced::window::change_mode(id, mode),
+            return iced::window::latest().then(move |id| match id {
+                Some(id) => iced::window::set_mode(id, mode),
                 None => Task::none(),
             });
         }
         Message::WindowDragStart => {
-            return iced::window::get_latest().then(|id| match id {
+            return iced::window::latest().then(|id| match id {
                 Some(id) => iced::window::drag(id),
                 None => Task::none(),
             });
         }
         Message::Quit => {
-            // Sem órfão: derruba o jogo rodando antes de sair.
+            // Sem Ã³rfÃ£o: derruba o jogo rodando antes de sair.
             if let Some(handle) = &mut state.handle {
                 let _ = handle.kill();
             }

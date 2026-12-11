@@ -298,7 +298,11 @@ fn legado_usa_minecraft_arguments() {
             "${game_directory}".to_string()
         ]
     );
-    assert!(plan.jvm_args.is_empty(), "legado não tem arguments.jvm");
+    assert_eq!(
+        plan.jvm_args,
+        vec!["-Djava.library.path=${natives_directory}".to_string()],
+        "o driver declara o natives no plano legado (sem manifesto JVM)"
+    );
 }
 
 /// Regressão do erro crítico da release 0.1.0: o CurlClient montava

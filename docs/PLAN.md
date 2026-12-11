@@ -680,7 +680,13 @@ Fogo ganhou `try ... except ... end`; auditoria dos drivers shipped
 (3 subagentes) corrigiu `mojang` (`${user_properties}`), `temurin`
 (macOS `mac`+fallback x64), versões Fabric por jogo, `stable` do Quilt,
 URLs Maven vazias e `data`/tokens de processors no Forge/NeoForge e no
-`boot.f` (isolamento por arquivo, escrita atômica).
+`boot.f` (isolamento por arquivo, escrita atômica). **iced 0.14**
+(cosmic-text novo: a 0.13 paniquava com overflow da glyph cache na
+página Configurações em árabe) e **`RULES.md`** fixando a fronteira:
+Rust = UI + gerenciamento básico + linguagem Fogo; drivers `.f`
+sabem de linguagem/JVM/instalação (ex.: o `mojang.f` legado declara
+o `-Djava.library.path` no plano; cache de plano invalidado por
+hash do fonte do driver).
 
 ### Próximos passos
 

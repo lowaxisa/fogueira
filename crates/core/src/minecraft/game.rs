@@ -62,6 +62,10 @@ pub struct GamePlan {
     pub libraries: Vec<PlanLibrary>,
     #[serde(default)]
     pub asset_index: Option<PlanAssetIndex>,
+    /// Hash do fonte do driver que gerou o plano (invalidação do cache
+    /// em disco quando o `.f` muda). Genérico: o core não interpreta.
+    #[serde(default)]
+    pub driver_hash: String,
 }
 
 #[derive(Debug, Clone)]
@@ -252,5 +256,6 @@ fn parse_plan(value: &Value) -> Result<GamePlan> {
         client: get(value, "client").and_then(|client| parse_file(&client)),
         libraries,
         asset_index,
+        driver_hash: opt_string(value, "driver_hash").unwrap_or_default(),
     })
 }

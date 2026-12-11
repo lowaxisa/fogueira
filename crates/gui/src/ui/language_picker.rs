@@ -20,7 +20,7 @@ pub(crate) fn language_picker_page(state: &App) -> Element<'_, Message> {
     let mut list = column![].spacing(4);
     for lang in &filtered {
         let marker = if state.language.id() == lang.id() {
-            "▶ "
+            "> "
         } else {
             ""
         };

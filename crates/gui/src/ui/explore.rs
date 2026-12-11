@@ -24,7 +24,7 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
     }
     for info in sources {
         let marker = if state.explore_source == info.id {
-            "▶ "
+            "> "
         } else {
             ""
         };
@@ -58,7 +58,7 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
     };
     for kind in &kinds {
         let marker = if state.explore_kind == *kind {
-            "▶ "
+            "> "
         } else {
             ""
         };
@@ -117,7 +117,7 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
     }
     for hit in &state.explore_results {
         let marker = if state.explore_selected.as_deref() == Some(hit.id.as_str()) {
-            "▶ "
+            "> "
         } else {
             ""
         };

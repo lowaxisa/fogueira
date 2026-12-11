@@ -36,7 +36,7 @@ pub(crate) fn account_page(state: &App) -> Element<'_, Message> {
     }
     for account in &state.accounts {
         let active = state.active_user.as_deref() == Some(account.username.as_str());
-        let marker = if active { "▶ " } else { "" };
+        let marker = if active { "> " } else { "" };
         list = list.push(
             row![
                 text(format!("{marker}{}", account.username)).width(Length::Fixed(300.0)),

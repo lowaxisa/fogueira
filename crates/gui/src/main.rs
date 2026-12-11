@@ -39,35 +39,40 @@ fn main() -> iced::Result {
     install_panic_hook();
     let (pixels, size) = fire_icon(128);
     let icon = iced::window::icon::from_rgba(pixels, size, size).ok();
-    iced::application("Fogueira", app::update, app::view)
-        .theme(|_| Theme::Dark)
-        // Fontes Noto embutidas (subset p/ os idiomas shipped; licença
-        // OFL-1.1 em assets/fonts/OFL.txt) — sem depender da fonte de
-        // sistema p/ árabe/CJK/cirílico (o fallback do sistema estourava
-        // a cache de glifos do cosmic-text ao abrir o seletor de idioma).
-        .font(include_bytes!("../assets/fonts/NotoSans-Regular.ttf") as &[u8])
-        .font(include_bytes!("../assets/fonts/NotoNaskhArabic-Regular.ttf") as &[u8])
-        .font(include_bytes!("../assets/fonts/NotoSansJP-Regular.ttf") as &[u8])
-        .font(include_bytes!("../assets/fonts/NotoSansSC-Regular.ttf") as &[u8])
-        .font(include_bytes!("../assets/fonts/NotoSansSymbols2-Regular.ttf") as &[u8])
-        .default_font(iced::Font::with_name("Noto Sans"))
-        .window(iced::window::Settings {
-            size: iced::Size {
-                width: 1100.0,
-                height: 740.0,
-            },
-            // Sem moldura/botões do sistema: fechar, maximizar e minimizar
-            // são os botões customizados do header (ao lado do X).
-            decorations: false,
-            min_size: Some(iced::Size {
-                width: 720.0,
-                height: 500.0,
-            }),
-            icon,
-            ..Default::default()
-        })
-        .subscription(app::subscription)
-        .run()
+    iced::application(
+        || (app::App::default(), iced::Task::none()),
+        app::update,
+        app::view,
+    )
+    .title("Fogueira")
+    .theme(|_: &app::App| Theme::Dark)
+    // Fontes Noto embutidas (subset p/ os idiomas shipped; licença
+    // OFL-1.1 em assets/fonts/OFL.txt) — sem depender da fonte de
+    // sistema p/ árabe/CJK/cirílico (o fallback do sistema estourava
+    // a cache de glifos do cosmic-text ao abrir o seletor de idioma).
+    .font(include_bytes!("../assets/fonts/NotoSans-Regular.ttf") as &[u8])
+    .font(include_bytes!("../assets/fonts/NotoNaskhArabic-Regular.ttf") as &[u8])
+    .font(include_bytes!("../assets/fonts/NotoSansJP-Regular.ttf") as &[u8])
+    .font(include_bytes!("../assets/fonts/NotoSansSC-Regular.ttf") as &[u8])
+    .font(include_bytes!("../assets/fonts/NotoSansSymbols2-Regular.ttf") as &[u8])
+    .default_font(iced::Font::with_name("Noto Sans"))
+    .window(iced::window::Settings {
+        size: iced::Size {
+            width: 1100.0,
+            height: 740.0,
+        },
+        // Sem moldura/botões do sistema: fechar, maximizar e minimizar
+        // são os botões customizados do header (ao lado do X).
+        decorations: false,
+        min_size: Some(iced::Size {
+            width: 720.0,
+            height: 500.0,
+        }),
+        icon,
+        ..Default::default()
+    })
+    .subscription(app::subscription)
+    .run()
 }
 
 /// `VAR=1` liga; ausente, vazia, `0`, `false` ou `no` desliga.
