@@ -1,4 +1,4 @@
-// Driver loader Forge (maven.minecraftforge.net). Contrato: docs/FOGO.md §6.3.
+// Driver loader Forge (maven.minecraftforge.net). Contrato: docs/FOGO/contratos.md §6.3.
 
 function meta()
   return { id = "forge", name = "Minecraft Forge",

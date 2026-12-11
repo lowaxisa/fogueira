@@ -1,4 +1,4 @@
-// Driver loader Quilt (meta.quiltmc.org). Contrato: docs/FOGO.md §6.3.
+// Driver loader Quilt (meta.quiltmc.org). Contrato: docs/FOGO/contratos.md §6.3.
 
 function meta()
   return { id = "quilt", name = "Quilt Loader",

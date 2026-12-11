@@ -2,7 +2,7 @@
 // como o Minecraft cru inicializa — main class, argumentos de JVM/jogo de
 // cada era de convenção do manifesto e o major do Java. O download do jogo
 // em si é do driver `mojang` (categoria `find`); aqui só o plano de init.
-// Contrato: docs/FOGO.md (loader_versions + loader_plan).
+// Contrato: docs/FOGO/contratos.md §6.3 (loader_versions + loader_plan).
 //
 // `mods = false`: vanilla não carrega mods (hoje). Se um dia tiver suporte
 // nativo, é este arquivo que muda — a página de Conteúdo lê o meta.

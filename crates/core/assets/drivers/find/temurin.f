@@ -3,7 +3,7 @@
 // a JVM baixada (flags + detecção) é o par `load/generic_runner.f`
 // (capacidade `runtime`, meta `default = true`): o núcleo emparelha
 // pelo id do meta ou, sem par por id, pelo runner default.
-// Contrato: docs/FOGO.md (runtime_versions).
+// Contrato: docs/FOGO/contratos.md §6.4 (runtime_versions).
 
 function meta()
   return { id = "temurin", name = "Eclipse Temurin",

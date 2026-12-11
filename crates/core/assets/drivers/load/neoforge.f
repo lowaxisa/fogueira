@@ -1,4 +1,4 @@
-// Driver loader NeoForge (maven.neoforged.net). Contrato: docs/FOGO.md §6.3.
+// Driver loader NeoForge (maven.neoforged.net). Contrato: docs/FOGO/contratos.md §6.3.
 
 function meta()
   return { id = "neoforge", name = "NeoForge",

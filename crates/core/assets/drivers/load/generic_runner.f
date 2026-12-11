@@ -12,7 +12,7 @@
 // - `java_major(ctx)`: major a partir da saída de `java -version`
 //   (`"1.8.0_392"` → 8 no esquema legado, `"17.0.9"` → 17 direto).
 // O download das JVMs é o par em `find/` (ex.: temurin.f).
-// Contrato: docs/FOGO.md (java_exe + runtime_flags).
+// Contrato: docs/FOGO/contratos.md §6.4 (java_exe + runtime_flags).
 
 function meta()
   return { id = "generic_runner", name = "Generic Runner",
