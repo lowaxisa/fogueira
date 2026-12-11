@@ -219,7 +219,7 @@ fn java_exe_name() -> &'static str {
 /// sem nome de fornecedor): `$JAVA_HOME/bin`, cada entrada do `PATH` e,
 /// por SO, as raízes padrão de JVM enumeradas um nível (filho/bin +
 /// filho/Contents/Home/bin pelo layout macOS). Quem escolhe entre eles
-/// é o driver detector (`load/runtime.f`), não este código.
+/// é o driver detector `load` com `meta.default` + `java_exe`, não este código.
 fn java_candidate_paths() -> Vec<PathBuf> {
     let exe = java_exe_name();
     let mut out: Vec<PathBuf> = Vec::new();
@@ -342,7 +342,7 @@ pub fn ensure_java(
     }
     let registry = crate::drivers::DriverRegistry::load(paths, http.clone())?;
     // Sem provedor pinado, uma JVM de sistema detectada pelo driver
-    // genérico (`load/runtime.f`) vale antes de baixar outra.
+    // detector `load` com `meta.default` + `java_exe` vale antes de baixar outra.
     if provider.is_none()
         && let Some(exe) = detect_system_java(&registry, paths, major)
     {

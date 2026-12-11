@@ -326,6 +326,12 @@ pub fn err(paths: &Paths, text: Text, pairs: &[(&str, String)]) -> FogueiraError
 
 /// Textos do JSON embutido marcado `meta.default` (seleção estrita
 /// pelo meta, nunca pela posição na tabela de seed).
+///
+/// Exceção consciente à regra "nada embutido no runtime": estes textos
+/// servem **só como fallback** quando a resolução em disco via
+/// `tr_default` falha porque os caminhos não são resolvíveis. A seleção
+/// é estritamente por `meta.default`, nunca por nome de idioma; o fluxo
+/// normal é o dos JSONs semeados em disco no boot (como em `boot.rs`).
 fn embedded_default_texts() -> HashMap<Text, String> {
     let contents = DEFAULT_FILES
         .iter()
@@ -372,6 +378,7 @@ pub fn err_default(text: Text, pairs: &[(&str, String)]) -> FogueiraError {
 
 pub mod text;
 pub mod text_from;
+pub mod text_key;
 
 pub use text::Text;
 

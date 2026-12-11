@@ -1,6 +1,6 @@
 //! Instâncias: cada instância é um *game directory* isolado com seu próprio
 //! conjunto de mods, configs e saves, além de um `instance.json` que descreve
-//! a versão do Minecraft, o loader e a alocação de memória.
+//! nome, versão do jogo, loader, `java_args` editáveis pelo usuário e dono.
 //!
 //! Layout em disco (pasta da instância **já é** o game dir):
 //!

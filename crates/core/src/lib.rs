@@ -9,7 +9,7 @@
 //! - [`instance`]  — modelo e diretórios de instâncias.
 //! - [`settings`]  — preferências globais persistidas.
 //! - [`paths`]     — resolução de diretórios de dados.
-//! - [`boot`]      — semear defaults (drivers, idiomas, configurações).
+//! - [`boot`]      — semear defaults (drivers, idiomas).
 //! - [`drivers`]   — registro genérico de drivers Fogo (só disco).
 //! - [`languages`] — idiomas da UI (`languages/*.json`).
 //! - [`logging`]   — log de sessão + espelho contínuo.
