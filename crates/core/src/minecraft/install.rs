@@ -2,7 +2,7 @@
 //! client jar, libraries e assets com verificação SHA-1, idempotente.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -172,6 +172,40 @@ pub fn enforce_version_cache_limit(paths: &Paths, keep_id: &str) {
     }
 }
 
+/// `version_id`/`index.id` como nome de arquivo/pasta: separadores e
+/// qualquer caractere fora de `[A-Za-z0-9._-]` viram `-`; nunca
+/// "."/".."/vazio. O id cru continua indo para o driver e as mensagens.
+fn sanitize_file_id(id: &str) -> String {
+    let cleaned: String = id
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '.' || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim_start_matches('.');
+    if cleaned.is_empty() {
+        "version".to_string()
+    } else {
+        cleaned.to_string()
+    }
+}
+
+/// Junta `rel` a `base` mantendo só componentes normais (idem a
+/// `loaders::plan::safe_join_rel`): nada de `..`/absoluto vindo do plano.
+fn safe_join_rel(base: &Path, rel: &str) -> PathBuf {
+    let mut out = base.to_path_buf();
+    for component in Path::new(rel).components() {
+        if let Component::Normal(part) = component {
+            out.push(part);
+        }
+    }
+    out
+}
+
 pub fn ensure_version_installed(
     paths: &Paths,
     instance: &Instance,
@@ -179,13 +213,14 @@ pub fn ensure_version_installed(
     version_id: &str,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<InstalledVersion> {
-    let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
-    let cache_dir = paths.versions().join(version_id);
+    let texts = crate::languages::dictionary(paths, &crate::languages::current_language(paths));
+    let safe_id = sanitize_file_id(version_id);
+    let cache_dir = paths.versions().join(&safe_id);
     std::fs::create_dir_all(&cache_dir).map_err(|e| FogueiraError::io(&cache_dir, e))?;
-    let versions_dir = instance.dir(paths).join("versions").join(version_id);
+    let versions_dir = instance.dir(paths).join("versions").join(&safe_id);
     std::fs::create_dir_all(&versions_dir).map_err(|e| FogueiraError::io(&versions_dir, e))?;
 
-    let cache_json = cache_dir.join(format!("{version_id}.json"));
+    let cache_json = cache_dir.join(format!("{safe_id}.json"));
     // Plano em cache antigo (sem o modelo de URL dos objetos) é refeito.
     let cached = load_cached_plan(&cache_json).filter(|plan| {
         plan.asset_index
@@ -213,11 +248,11 @@ pub fn ensure_version_installed(
             plan
         }
     };
-    enforce_version_cache_limit(paths, version_id);
+    enforce_version_cache_limit(paths, &safe_id);
 
     let mut client_jar: Option<PathBuf> = None;
     if let Some(client) = &plan.client {
-        let cache_jar = cache_dir.join(format!("{version_id}.jar"));
+        let cache_jar = cache_dir.join(format!("{safe_id}.jar"));
         if !ensure_sha1_file(&cache_jar, client.sha1.as_deref()) {
             progress(crate::languages::tr(Text::CoreInstallClientCache, &texts).to_string());
             download_file(
@@ -229,8 +264,8 @@ pub fn ensure_version_installed(
             .map_err(FogueiraError::msg)?;
             progress(crate::languages::tr(Text::CoreInstallClientCached, &texts).to_string());
         }
-        enforce_version_cache_limit(paths, version_id);
-        let dest = versions_dir.join(format!("{version_id}.jar"));
+        enforce_version_cache_limit(paths, &safe_id);
+        let dest = versions_dir.join(format!("{safe_id}.jar"));
         if !ensure_sha1_file(&dest, client.sha1.as_deref()) {
             progress(crate::languages::tr(Text::CoreInstallCopyToInstance, &texts).to_string());
             if let Some(parent) = dest.parent() {
@@ -241,7 +276,7 @@ pub fn ensure_version_installed(
         client_jar = Some(dest);
     }
 
-    let version_json = versions_dir.join(format!("{version_id}.json"));
+    let version_json = versions_dir.join(format!("{safe_id}.json"));
     copy_file_if_different(&cache_json, &version_json)?;
 
     let mut needed_libs: Vec<(String, PathBuf, Option<String>)> = Vec::new();
@@ -253,7 +288,7 @@ pub fn ensure_version_installed(
             .path
             .clone()
             .unwrap_or_else(|| maven_path_from_name(&lib.name));
-        let dest = paths.libraries().join(&rel);
+        let dest = safe_join_rel(&paths.libraries(), &rel);
         if !ensure_sha1_file(&dest, artifact.sha1.as_deref()) {
             needed_libs.push((artifact.url.clone(), dest, artifact.sha1.clone()));
         }
@@ -279,7 +314,7 @@ pub fn ensure_version_installed(
     {
         let indexes_dir = paths.assets().join("indexes");
         std::fs::create_dir_all(&indexes_dir).map_err(|e| FogueiraError::io(&indexes_dir, e))?;
-        let index_path = indexes_dir.join(format!("{}.json", index.id));
+        let index_path = indexes_dir.join(format!("{}.json", sanitize_file_id(&index.id)));
         // Com SHA-1 declarado, o cache também é conferido: divergente
         // força novo download (que já verifica o hash antes de gravar).
         let index_ok = index_path.exists()
@@ -359,7 +394,7 @@ pub fn ensure_natives_installed(
     http: &Rc<dyn HttpClient>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<PathBuf> {
-    let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
+    let texts = crate::languages::dictionary(paths, &crate::languages::current_language(paths));
     let (os, _arch) = platform();
     let natives_dir = instance.game_dir(paths).join("natives");
     std::fs::create_dir_all(&natives_dir).map_err(|e| FogueiraError::io(&natives_dir, e))?;

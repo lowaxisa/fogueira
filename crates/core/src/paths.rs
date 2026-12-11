@@ -134,7 +134,7 @@ impl Paths {
         self.root.join("logs")
     }
 
-    /// Diretório de drivers Fogo (`drivers/{sources,loaders,runtimes,games}/`).
+    /// Diretório de drivers Fogo (`drivers/{sources,loaders,runtimes,games,routines}/`).
     pub fn drivers_dir(&self) -> PathBuf {
         self.root.join("drivers")
     }

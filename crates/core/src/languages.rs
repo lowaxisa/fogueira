@@ -6,70 +6,212 @@
 //! [`Text`] (nome em inglês descrevendo onde o texto aparece) guarda
 //! a chave do JSON, e a string vem do arquivo do idioma.
 //!
-//! Para adicionar um texto: nova variante + entrada nos dois JSONs.
+//! **O núcleo não conhece nenhum idioma pelo nome** (igual aos drivers):
+//! cada JSON declara o seu `meta` (`id`, `name`, `default`, `aliases`) e
+//! os idiomas disponíveis são descobertos varrendo `languages/` em disco
+//! ([`available_languages`]). Adicionar/mudar um idioma = soltar/editar
+//! um JSON em `languages/` e rodar o exe de novo — nada recompila.
+//!
+//! Para adicionar um texto: nova variante + entrada em todos os JSONs
+//! de `assets/languages/` (o teste de paridade cobra as mesmas chaves).
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::error::{FogueiraError, Result};
 use crate::paths::Paths;
 
-/// Idioma da interface. O `id` é o arquivo em `languages/<id>.json` e
-/// também o valor persistido em `settings.json`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Language {
-    /// Inglês (padrão, base de fallback).
-    #[default]
-    English,
-    /// Português brasileiro.
-    PortugueseBrazil,
+/// Um idioma disponível, **descoberto do disco**: os dados vêm do bloco
+/// `meta` do JSON (`id`, nome de exibição, `default`, `aliases`) — o
+/// núcleo não tem variantes nem nomes de idioma embutidos. O `id` é o
+/// valor persistido em `settings.json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Language {
+    id: String,
+    name: String,
+    is_default: bool,
+    aliases: Vec<String>,
+    path: PathBuf,
 }
 
 impl Language {
-    /// Todos os idiomas disponíveis (lista do seletor).
-    pub const ALL: [Language; 2] = [Language::English, Language::PortugueseBrazil];
-
-    /// Nome de exibição (para o seletor de idioma).
-    pub fn display_name(self) -> &'static str {
-        match self {
-            Language::English => "English",
-            Language::PortugueseBrazil => "Português (Brasil)",
-        }
+    /// Id do idioma (do `meta.id` do JSON, ou do nome do arquivo).
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
-    /// Nome-base do arquivo JSON (`languages/<id>.json`).
-    pub fn id(self) -> &'static str {
-        match self {
-            Language::English => "english",
-            Language::PortugueseBrazil => "portuguese-brazil",
-        }
+    /// Nome de exibição (do `meta.name`; sem meta, o próprio id).
+    pub fn display_name(&self) -> &str {
+        &self.name
     }
 
-    /// Interpreta o valor de `settings.language` (aceita aliases legados
-    /// `en`/`en-US`/`pt-BR`/etc.; desconhecido cai para o padrão).
-    pub fn from_id(value: &str) -> Language {
-        let lowered = value.trim().to_lowercase().replace('_', "-");
-        match lowered.as_str() {
-            "portuguese-brazil" | "portuguese" | "pt" | "pt-br" => Language::PortugueseBrazil,
-            _ => Language::English,
-        }
+    /// Este é o idioma padrão (base de fallback: `meta.default`).
+    pub fn is_default(&self) -> bool {
+        self.is_default
     }
 
-    /// O idioma contém o texto de busca (nome de exibição ou id), sem caixa.
-    pub fn matches_search(self, query: &str) -> bool {
+    /// O idioma contém o texto de busca (nome, id ou alias), sem caixa.
+    pub fn matches_search(&self, query: &str) -> bool {
         let q = query.trim().to_lowercase();
-        q.is_empty() || self.display_name().to_lowercase().contains(&q) || self.id().contains(&q)
+        q.is_empty()
+            || self.name.to_lowercase().contains(&q)
+            || self.id.to_lowercase().contains(&q)
+            || self
+                .aliases
+                .iter()
+                .any(|alias| alias.to_lowercase().contains(&q))
     }
 }
 
-/// Idioma configurado **do usuário ativo** (padrão: inglês). As
-/// configurações são por usuário: sem conta ativa, vale o legado da raiz.
+fn normalize_id(value: &str) -> String {
+    value.trim().to_lowercase().replace('_', "-")
+}
+
+/// Lê o `meta` de um JSON de idioma (id/nome/default/aliases). Sem meta
+/// válido, o id cai para `fallback_id` (o stem do arquivo) — arquivos
+/// antigos do usuário continuam descobertos.
+fn parse_language(contents: &str, fallback_id: &str, path: PathBuf) -> Language {
+    let empty = |id: &str| Language {
+        id: id.to_string(),
+        name: id.to_string(),
+        is_default: false,
+        aliases: Vec::new(),
+        path: path.clone(),
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(contents) else {
+        return empty(fallback_id);
+    };
+    let Some(meta) = value.get("meta") else {
+        return empty(fallback_id);
+    };
+    let text = |key: &str| {
+        meta.get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    let id = text("id").unwrap_or(fallback_id).to_string();
+    let name = text("name").unwrap_or(&id).to_string();
+    let is_default = meta
+        .get("default")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let aliases = meta
+        .get("aliases")
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    Language {
+        id,
+        name,
+        is_default,
+        aliases,
+        path,
+    }
+}
+
+/// Textos de um JSON de idioma (tudo exceto o bloco `meta`).
+fn parse_strings(contents: &str) -> BTreeMap<String, String> {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(contents)
+    else {
+        return BTreeMap::new();
+    };
+    map.into_iter()
+        .filter(|(key, _)| key != "meta")
+        .filter_map(|(key, value)| value.as_str().map(|s| (key, s.to_string())))
+        .collect()
+}
+
+fn read_strings(path: &Path) -> BTreeMap<String, String> {
+    std::fs::read_to_string(path)
+        .map_or_else(|_| BTreeMap::new(), |contents| parse_strings(&contents))
+}
+
+/// Descobre os idiomas em `<raiz>/languages/*.json`, lendo o `meta` de
+/// cada arquivo (id duplicado: o arquivo posterior na ordem do nome
+/// sobrescreve, como no registro de drivers). Ordem: o padrão
+/// (`meta.default`) primeiro, depois por nome de exibição.
+pub fn available_languages(paths: &Paths) -> Vec<Language> {
+    let dir = languages_dir(paths);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        })
+        .collect();
+    files.sort();
+
+    let mut by_id: BTreeMap<String, Language> = BTreeMap::new();
+    for path in files {
+        let Ok(contents) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let lang = parse_language(&contents, &stem, path);
+        by_id.insert(normalize_id(&lang.id), lang);
+    }
+
+    let mut langs: Vec<Language> = by_id.into_values().collect();
+    langs.sort_by(|a, b| {
+        b.is_default
+            .cmp(&a.is_default)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    langs
+}
+
+/// Resolve o id pedido (de `settings.json`) contra os idiomas descobertos:
+/// casa por id ou alias do `meta` (sem caixa, `_`/`-` equivalentes);
+/// desconhecido/vazio cai para o idioma padrão descoberto.
+pub fn resolve_language(available: &[Language], wanted: &str) -> Language {
+    let norm = normalize_id(wanted);
+    if !norm.is_empty()
+        && let Some(found) = available.iter().find(|lang| {
+            normalize_id(&lang.id) == norm
+                || lang.aliases.iter().any(|alias| normalize_id(alias) == norm)
+        })
+    {
+        return found.clone();
+    }
+    if let Some(found) = available.iter().find(|lang| lang.is_default) {
+        return found.clone();
+    }
+    if let Some(found) = available.first() {
+        return found.clone();
+    }
+    Language {
+        id: norm.clone(),
+        name: norm,
+        is_default: false,
+        aliases: Vec::new(),
+        path: PathBuf::new(),
+    }
+}
+
+/// Idioma configurado **do usuário ativo** (padrão: o descoberto com
+/// `meta.default`). As configurações são por usuário: sem conta ativa,
+/// vale o legado da raiz.
 pub fn current_language(paths: &Paths) -> Language {
     let owner = crate::accounts::AccountStore::load(paths)
         .ok()
         .and_then(|store| store.active);
     let settings = crate::settings::Settings::load_for(paths, owner.as_deref()).unwrap_or_default();
-    Language::from_id(&settings.language)
+    resolve_language(&available_languages(paths), &settings.language)
 }
 
 pub fn languages_dir(paths: &Paths) -> PathBuf {
@@ -78,44 +220,79 @@ pub fn languages_dir(paths: &Paths) -> PathBuf {
 
 const ENGLISH_JSON: &str = include_str!("../assets/languages/english.json");
 const PORTUGUESE_BRAZIL_JSON: &str = include_str!("../assets/languages/portuguese-brazil.json");
+const SPANISH_JSON: &str = include_str!("../assets/languages/spanish.json");
+const GERMAN_JSON: &str = include_str!("../assets/languages/german.json");
+const FRENCH_JSON: &str = include_str!("../assets/languages/french.json");
+const RUSSIAN_JSON: &str = include_str!("../assets/languages/russian.json");
+const JAPANESE_JSON: &str = include_str!("../assets/languages/japanese.json");
+const CHINESE_SIMPLIFIED_JSON: &str = include_str!("../assets/languages/chinese-simplified.json");
+const ARABIC_JSON: &str = include_str!("../assets/languages/arabic.json");
 
-const DEFAULT_FILES: [(&str, &str); 2] = [
+const DEFAULT_FILES: [(&str, &str); 9] = [
     ("english.json", ENGLISH_JSON),
     ("portuguese-brazil.json", PORTUGUESE_BRAZIL_JSON),
+    ("spanish.json", SPANISH_JSON),
+    ("german.json", GERMAN_JSON),
+    ("french.json", FRENCH_JSON),
+    ("russian.json", RUSSIAN_JSON),
+    ("japanese.json", JAPANESE_JSON),
+    ("chinese-simplified.json", CHINESE_SIMPLIFIED_JSON),
+    ("arabic.json", ARABIC_JSON),
 ];
 
 /// Boot: escreve os JSONs default onde ainda faltarem (nunca sobrescreve).
 /// Retorna quantos arquivos criou.
 pub fn ensure_language_files(paths: &Paths) -> Result<usize> {
+    write_language_files(paths, false)
+}
+
+/// Configurações: **força** a reescrita dos idiomas padrão, sobrescrevendo
+/// os JSONs shipped em `<raiz>/languages/`. Arquivos extras do usuário
+/// (outros nomes) não são tocados. Retorna quantos reescreveu.
+pub fn force_default_languages(paths: &Paths) -> Result<usize> {
+    write_language_files(paths, true)
+}
+
+fn write_language_files(paths: &Paths, overwrite: bool) -> Result<usize> {
     let dir = languages_dir(paths);
-    let mut created = 0usize;
+    let mut written = 0usize;
     for (filename, contents) in DEFAULT_FILES {
         let dest = dir.join(filename);
-        if dest.exists() {
+        if dest.exists() && !overwrite {
             continue;
         }
         std::fs::create_dir_all(&dir).map_err(|e| FogueiraError::io(&dir, e))?;
         std::fs::write(&dest, contents).map_err(|e| FogueiraError::io(&dest, e))?;
-        created += 1;
+        written += 1;
     }
-    Ok(created)
-}
-
-fn read_language_file(paths: &Paths, lang: Language) -> BTreeMap<String, String> {
-    let path = languages_dir(paths).join(format!("{}.json", lang.id()));
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return BTreeMap::new();
-    };
-    serde_json::from_str::<BTreeMap<String, String>>(&text).unwrap_or_default()
+    Ok(written)
 }
 
 /// Lê os JSONs do disco e converte para o mapa tipado `Text -> String`
-/// do idioma pedido (sobre a base em inglês: chave faltando cai para o EN).
-pub fn dictionary(paths: &Paths, lang: Language) -> HashMap<Text, String> {
-    let mut strings = read_language_file(paths, Language::English);
-    if lang != Language::English {
-        strings.extend(read_language_file(paths, lang));
-    }
+/// do idioma pedido (sobre a base do idioma padrão descoberto —
+/// `meta.default`: chave faltando no idioma cai para a base).
+pub fn dictionary(paths: &Paths, lang: &Language) -> HashMap<Text, String> {
+    let available = available_languages(paths);
+    let base = available
+        .iter()
+        .find(|l| l.is_default)
+        .or_else(|| available.first());
+    let mut strings = base.map_or_else(BTreeMap::new, |l| read_strings(&l.path));
+
+    let target = available
+        .iter()
+        .find(|l| normalize_id(&l.id) == normalize_id(&lang.id))
+        .map(|l| l.path.clone())
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| {
+            if lang.path.as_os_str().is_empty() {
+                languages_dir(paths).join(format!("{}.json", lang.id()))
+            } else {
+                lang.path.clone()
+            }
+        });
+    strings.extend(read_strings(&target));
+
     strings
         .into_iter()
         .filter_map(|(key, value)| Text::from_key(&key).map(|text| (text, value)))
@@ -143,19 +320,21 @@ pub fn tr_repl(text: Text, texts: &HashMap<Text, String>, pairs: &[(&str, String
 /// Usar onde o chamador já tem `paths` — substitui `FogueiraError::msg(format!(...))`
 /// com texto hardcoded.
 pub fn err(paths: &Paths, text: Text, pairs: &[(&str, String)]) -> FogueiraError {
-    FogueiraError::msg(tr_repl(
-        text,
-        &dictionary(paths, current_language(paths)),
-        pairs,
-    ))
+    let lang = current_language(paths);
+    FogueiraError::msg(tr_repl(text, &dictionary(paths, &lang), pairs))
 }
 
 /// Erro localizado sem `Paths` disponível (helpers puros, ex.: validação de
-/// conta). Resolve a partir do JSON em inglês embutido (idioma padrão) —
+/// conta). Resolve a partir do JSON embutido marcado `meta.default` —
 /// os mesmos textos semeados no boot, então nunca mistura outro idioma.
 pub fn err_default(text: Text, pairs: &[(&str, String)]) -> FogueiraError {
-    let strings: BTreeMap<String, String> = serde_json::from_str(ENGLISH_JSON).unwrap_or_default();
-    let texts: HashMap<Text, String> = strings
+    let contents = DEFAULT_FILES
+        .iter()
+        .find(|(_, contents)| parse_language(contents, "", PathBuf::new()).is_default)
+        .map(|(_, contents)| *contents)
+        .or_else(|| DEFAULT_FILES.first().map(|(_, contents)| *contents))
+        .unwrap_or("");
+    let texts: HashMap<Text, String> = parse_strings(contents)
         .into_iter()
         .filter_map(|(key, value)| Text::from_key(&key).map(|found| (found, value)))
         .collect();
@@ -255,6 +434,8 @@ pub enum Text {
     SettingsSave,
     SettingsForceDrivers,
     SettingsForceDriversHint,
+    SettingsForceLanguages,
+    SettingsForceLanguagesHint,
     // -- console.*
     ConsoleTitle,
     ConsoleClear,
@@ -466,6 +647,8 @@ pub enum Text {
     MsgVersionChosen,
     MsgLoaderChosen,
     MsgCreateUserFirst,
+    MsgCreateUserOverlay,
+    MsgCreateInstanceOverlay,
     MsgInstanceNameVersionRequired,
     MsgInstanceCreated,
     MsgCreateInstanceFailed,
@@ -476,6 +659,8 @@ pub enum Text {
     MsgJobLost,
     MsgDriversRecreated,
     MsgRecreateDriversFailed,
+    MsgLanguagesRecreated,
+    MsgRecreateLanguagesFailed,
     MsgCheckingUpdates,
     MsgUuidRegenerated,
     MsgUuidCustomSet,
@@ -575,6 +760,8 @@ impl Text {
             Text::SettingsSave => "settings.save",
             Text::SettingsForceDrivers => "settings.force_drivers",
             Text::SettingsForceDriversHint => "settings.force_drivers_hint",
+            Text::SettingsForceLanguages => "settings.force_languages",
+            Text::SettingsForceLanguagesHint => "settings.force_languages_hint",
             Text::ConsoleTitle => "console.title",
             Text::ConsoleClear => "console.clear",
             Text::ConsoleOpenLogs => "console.open_logs",
@@ -768,6 +955,8 @@ impl Text {
             Text::MsgVersionChosen => "msg.version_chosen",
             Text::MsgLoaderChosen => "msg.loader_chosen",
             Text::MsgCreateUserFirst => "msg.create_user_first",
+            Text::MsgCreateUserOverlay => "msg.create_user_overlay",
+            Text::MsgCreateInstanceOverlay => "msg.create_instance_overlay",
             Text::MsgInstanceNameVersionRequired => "msg.instance_name_version_required",
             Text::MsgInstanceCreated => "msg.instance_created",
             Text::MsgCreateInstanceFailed => "msg.create_instance_failed",
@@ -778,6 +967,8 @@ impl Text {
             Text::MsgJobLost => "msg.job_lost",
             Text::MsgDriversRecreated => "msg.drivers_recreated",
             Text::MsgRecreateDriversFailed => "msg.recreate_drivers_failed",
+            Text::MsgLanguagesRecreated => "msg.languages_recreated",
+            Text::MsgRecreateLanguagesFailed => "msg.recreate_languages_failed",
             Text::MsgCheckingUpdates => "msg.checking_updates",
             Text::MsgUuidRegenerated => "msg.uuid_regenerated",
             Text::MsgUuidCustomSet => "msg.uuid_custom_set",
@@ -875,6 +1066,8 @@ impl Text {
             "settings.save" => Text::SettingsSave,
             "settings.force_drivers" => Text::SettingsForceDrivers,
             "settings.force_drivers_hint" => Text::SettingsForceDriversHint,
+            "settings.force_languages" => Text::SettingsForceLanguages,
+            "settings.force_languages_hint" => Text::SettingsForceLanguagesHint,
             "console.title" => Text::ConsoleTitle,
             "console.clear" => Text::ConsoleClear,
             "console.open_logs" => Text::ConsoleOpenLogs,
@@ -1068,6 +1261,8 @@ impl Text {
             "msg.version_chosen" => Text::MsgVersionChosen,
             "msg.loader_chosen" => Text::MsgLoaderChosen,
             "msg.create_user_first" => Text::MsgCreateUserFirst,
+            "msg.create_user_overlay" => Text::MsgCreateUserOverlay,
+            "msg.create_instance_overlay" => Text::MsgCreateInstanceOverlay,
             "msg.instance_name_version_required" => Text::MsgInstanceNameVersionRequired,
             "msg.instance_created" => Text::MsgInstanceCreated,
             "msg.create_instance_failed" => Text::MsgCreateInstanceFailed,
@@ -1078,6 +1273,8 @@ impl Text {
             "msg.job_lost" => Text::MsgJobLost,
             "msg.drivers_recreated" => Text::MsgDriversRecreated,
             "msg.recreate_drivers_failed" => Text::MsgRecreateDriversFailed,
+            "msg.languages_recreated" => Text::MsgLanguagesRecreated,
+            "msg.recreate_languages_failed" => Text::MsgRecreateLanguagesFailed,
             "msg.checking_updates" => Text::MsgCheckingUpdates,
             "msg.uuid_regenerated" => Text::MsgUuidRegenerated,
             "msg.uuid_custom_set" => Text::MsgUuidCustomSet,
@@ -1100,15 +1297,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_e_aliases() {
-        assert_eq!(Language::default(), Language::English);
-        assert_eq!(Language::from_id(""), Language::English);
-        assert_eq!(Language::from_id("en-US"), Language::English);
-        assert_eq!(Language::from_id("pt-BR"), Language::PortugueseBrazil);
-        for lang in Language::ALL {
-            assert_eq!(Language::from_id(lang.id()), lang);
-            assert!(!lang.display_name().is_empty());
-        }
+    fn descobre_idioma_custom_pelo_meta_e_resolve_por_alias() {
+        let root =
+            std::env::temp_dir().join(format!("fogueira-lang-discovery-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let paths = Paths::with_root(&root);
+        let dir = languages_dir(&paths);
+        std::fs::create_dir_all(&dir).expect("cria languages/");
+        std::fs::write(
+            dir.join("base.json"),
+            r#"{"meta":{"id":"base","name":"Base","default":true,"aliases":["base-alias"]},"nav.home":"Home","status.ready":"Ready."}"#,
+        )
+        .expect("escreve base");
+        std::fs::write(
+            dir.join("klingon.json"),
+            r#"{"meta":{"id":"tlh","name":"tlhIngan","aliases":["klingon"]},"nav.home":"pa'"}"#,
+        )
+        .expect("escreve custom");
+
+        // Descoberta só pelo meta em disco: nenhum nome é conhecido a priori.
+        let available = available_languages(&paths);
+        assert_eq!(available.len(), 2);
+        assert_eq!(available[0].id(), "base"); // padrão primeiro
+        assert!(available[0].is_default());
+        let custom = available.iter().find(|l| l.id() == "tlh").expect("custom");
+        assert_eq!(custom.display_name(), "tlhIngan");
+        assert!(custom.matches_search("klingon"));
+
+        // Resolução por id/alias (sem caixa), desconhecido/vazio -> padrão.
+        assert_eq!(resolve_language(&available, "KLINGON").id(), "tlh");
+        assert_eq!(resolve_language(&available, "tlh").id(), "tlh");
+        assert_eq!(resolve_language(&available, "").id(), "base");
+        assert_eq!(resolve_language(&available, "nao-existe").id(), "base");
+
+        // Dicionário do custom sobre a base padrão descoberta.
+        let texts = dictionary(&paths, &resolve_language(&available, "tlh"));
+        assert_eq!(tr(Text::NavHome, &texts), "pa'");
+        assert_eq!(tr(Text::StatusReady, &texts), "Ready.");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1133,6 +1360,88 @@ mod tests {
     }
 
     #[test]
+    fn todos_os_idiomas_tem_as_mesmas_chaves_do_en() {
+        fn placeholders(value: &str) -> Vec<&str> {
+            // Conjunto (a ordem pode variar entre idiomas, ex.: "{total}中{shown}").
+            let mut tokens: Vec<&str> = value
+                .split('{')
+                .skip(1)
+                .filter_map(|rest| rest.split('}').next())
+                .collect();
+            tokens.sort();
+            tokens
+        }
+
+        let english = parse_strings(ENGLISH_JSON);
+        assert!(!english.is_empty());
+        // Só empacotamento (igual à tabela de drivers): o núcleo não pode
+        // depender do nome destes arquivos — quem manda é o `meta` dentro.
+        let mut defaults = 0usize;
+        for (filename, contents) in DEFAULT_FILES {
+            let stem = filename.trim_end_matches(".json");
+            let meta = parse_language(contents, stem, PathBuf::new());
+            assert_eq!(meta.id(), stem, "meta.id de {stem}");
+            assert!(!meta.display_name().is_empty(), "meta.name de {stem}");
+            if meta.is_default() {
+                defaults += 1;
+            }
+            let map = parse_strings(contents);
+            assert_eq!(map.len(), english.len(), "{stem}");
+            for (key, en_value) in &english {
+                let value = map
+                    .get(key)
+                    .unwrap_or_else(|| panic!("chave {key} faltando em {stem}"));
+                assert!(!value.is_empty(), "valor vazio em {stem} ({key})");
+                assert_eq!(
+                    placeholders(value),
+                    placeholders(en_value),
+                    "placeholders de {key} em {stem}"
+                );
+                assert!(Text::from_key(key).is_some(), "chave sem variante: {key}");
+            }
+        }
+        assert_eq!(defaults, 1, "exatamente um idioma padrão shipped");
+    }
+
+    #[test]
+    fn force_reescreve_so_os_padrao_e_boot_nao_toca_nos_existentes() {
+        let root = std::env::temp_dir().join(format!("fogueira-lang-force-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let paths = Paths::with_root(&root);
+        let dir = languages_dir(&paths);
+
+        assert_eq!(
+            ensure_language_files(&paths).expect("semeia"),
+            DEFAULT_FILES.len()
+        );
+        std::fs::write(dir.join("english.json"), "editado").expect("edita en");
+        std::fs::write(dir.join("custom.json"), "extra").expect("cria extra");
+
+        // Boot não sobrescreve o que já existe.
+        assert_eq!(ensure_language_files(&paths).expect("boot"), 0);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("english.json")).expect("lê en"),
+            "editado"
+        );
+
+        // Forçar reescreve só os shipped; o extra do usuário fica intacto.
+        assert_eq!(
+            force_default_languages(&paths).expect("força"),
+            DEFAULT_FILES.len()
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("english.json")).expect("lê en"),
+            ENGLISH_JSON
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("custom.json")).expect("lê extra"),
+            "extra"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn dictionary_converte_json_com_fallback() {
         let root = std::env::temp_dir().join(format!("fogueira-lang-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -1150,14 +1459,15 @@ mod tests {
         )
         .expect("escreve pt");
 
-        let pt = dictionary(&paths, Language::PortugueseBrazil);
+        let available = available_languages(&paths);
+        let pt = dictionary(&paths, &resolve_language(&available, "portuguese-brazil"));
         assert_eq!(tr(Text::NavHome, &pt), "Início");
-        // faltando no pt, cai para a base em inglês
+        // faltando no pt, cai para a base (primeiro descoberto, sem meta.default)
         assert_eq!(tr(Text::StatusReady, &pt), "Ready.");
         // chave desconhecida no JSON é ignorada na conversão
         std::fs::write(dir.join("english.json"), r#"{"nav.home":"Home","x.y":"z"}"#)
             .expect("reescreve en");
-        let en = dictionary(&paths, Language::English);
+        let en = dictionary(&paths, &resolve_language(&available, "english"));
         assert_eq!(tr(Text::NavHome, &en), "Home");
         assert_eq!(tr_repl(Text::NavHome, &en, &[]), "Home");
 

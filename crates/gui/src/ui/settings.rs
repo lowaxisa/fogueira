@@ -29,6 +29,9 @@ pub(crate) fn settings_page(state: &App) -> Element<'_, Message> {
         button(text(state.tr(Text::SettingsSave))).on_press(Message::SaveSettings),
         text(state.tr(Text::SettingsForceDriversHint)),
         button(text(state.tr(Text::SettingsForceDrivers))).on_press(Message::ForceRecreateDrivers),
+        text(state.tr(Text::SettingsForceLanguagesHint)),
+        button(text(state.tr(Text::SettingsForceLanguages)))
+            .on_press(Message::ForceRecreateLanguages),
     ]
     .spacing(12)
     .into()

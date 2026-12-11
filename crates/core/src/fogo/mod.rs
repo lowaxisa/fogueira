@@ -13,6 +13,7 @@ mod parser;
 pub mod stdlib;
 pub mod value;
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::http::HttpClient;
@@ -22,23 +23,64 @@ use interp::{Env, Interpreter, new_env};
 use value::Value;
 
 /// Módulo Fogo já inicializado: globais + interpretador reutilizável.
+/// Tudo compartilhável via `&self` (interpretador com `Cell`, escopos
+/// com `Rc<RefCell>`): chamadas aninhadas entre módulos — inclusive do
+/// módulo para si mesmo, via `core.register_call` — não borram nada.
 pub struct FogoModule {
     globals: Env,
     interp: Interpreter,
+    api_state: Rc<stdlib::ModuleApiState>,
+    calls: Rc<stdlib::CallRegistry>,
 }
 
 impl FogoModule {
+    /// Estado da API `core` deste módulo (allowlist + chamador).
+    pub fn api_state(&self) -> &Rc<stdlib::ModuleApiState> {
+        &self.api_state
+    }
+
+    /// Registro compartilhado de chamadas (`core.register_call`).
+    pub fn call_registry(&self) -> &Rc<stdlib::CallRegistry> {
+        &self.calls
+    }
+
     /// Compila e executa o código de inicialização, expondo a biblioteca padrão
     /// com o transporte HTTP informado.
     pub fn from_source(source: &str, http: Rc<dyn HttpClient>) -> Result<Self, FogoError> {
+        Self::from_source_with_fs(
+            source,
+            http,
+            None,
+            Rc::new(stdlib::CallRegistry::default()),
+            "",
+        )
+    }
+
+    /// Como [`Self::from_source`], expondo também o namespace `fs`
+    /// (arquivos relativos a `fs_root`) — só para drivers `routines`.
+    /// `calls` é o registro compartilhado do `DriverRegistry` dono;
+    /// `caller_path` é o caminho do arquivo `.f` deste módulo.
+    pub fn from_source_with_fs(
+        source: &str,
+        http: Rc<dyn HttpClient>,
+        fs_root: Option<PathBuf>,
+        calls: Rc<stdlib::CallRegistry>,
+        caller_path: impl Into<String>,
+    ) -> Result<Self, FogoError> {
         let source = source.strip_prefix('\u{feff}').unwrap_or(source);
         let tokens = lexer::tokenize(source)?;
         let stmts = parser::parse(tokens)?;
         let globals = new_env(None);
-        stdlib::install(&globals, http);
-        let mut interp = Interpreter::new();
+        let api_state = Rc::new(stdlib::ModuleApiState::new(caller_path));
+        stdlib::install(&globals, http, fs_root, api_state.clone(), calls.clone());
+        let interp = Interpreter::new();
         interp.run_module(&stmts, &globals)?;
-        Ok(Self { globals, interp })
+        Ok(Self {
+            globals,
+            interp,
+            api_state,
+            calls,
+        })
     }
 
     /// Escopo global do módulo.
@@ -54,16 +96,26 @@ impl FogoModule {
         )
     }
 
-    /// Chama uma função de topo com os argumentos dados.
-    pub fn call(&mut self, name: &str, args: Vec<Value>) -> Result<Value, FogoError> {
+    /// Chama uma função de topo com os argumentos dados (chamada externa:
+    /// reinicia os limites de passos/profundidade).
+    pub fn call(&self, name: &str, args: Vec<Value>) -> Result<Value, FogoError> {
         let function = interp::env_get(&self.globals, name)
             .ok_or_else(|| FogoError::runtime(format!("função '{name}' não definida"), 0, 0))?;
         self.interp.begin_call();
         self.interp.call_value(&function, args, 0, 0)
     }
 
+    /// Como [`Self::call`] **sem** reiniciar os limites — para chamadas
+    /// aninhadas via `core.register_call` (outro módulo ou este mesmo),
+    /// mantendo passos/profundidade acumulados da chamada externa.
+    pub fn call_nested(&self, name: &str, args: Vec<Value>) -> Result<Value, FogoError> {
+        let function = interp::env_get(&self.globals, name)
+            .ok_or_else(|| FogoError::runtime(format!("função '{name}' não definida"), 0, 0))?;
+        self.interp.call_value(&function, args, 0, 0)
+    }
+
     /// Executa um script de teste/uso (comandos soltos) no escopo global.
-    pub fn run_script(&mut self, stmts: &[Stmt]) -> Result<Value, FogoError> {
+    pub fn run_script(&self, stmts: &[Stmt]) -> Result<Value, FogoError> {
         self.interp.begin_call();
         self.interp.run_script(&self.globals, stmts)
     }
@@ -94,7 +146,7 @@ mod tests {
 
     #[test]
     fn aritmetica_e_chamadas() {
-        let mut module = module(
+        let module = module(
             "function soma(a, b)\n  return a + b\nend\nfunction dobro(x)\n  return soma(x, x)\nend\n",
         );
         let value = module
@@ -108,7 +160,7 @@ mod tests {
 
     #[test]
     fn if_elif_else() {
-        let mut module = module(
+        let module = module(
             "function sinal(x)\n  if x < 0 then\n    return \"neg\"\n  elseif x == 0 then\n    return \"zero\"\n  else\n    return \"pos\"\n  end\nend\n",
         );
         for (input, expected) in [(-1.0, "neg"), (0.0, "zero"), (7.0, "pos")] {
@@ -127,7 +179,7 @@ mod tests {
 
     #[test]
     fn for_em_lista_e_mapa() {
-        let mut module = module(
+        let module = module(
             "function total(items)\n  sum = 0\n  for _, n in items do\n    sum = sum + n\n  end\n  return sum\nend\nfunction pares(m)\n  out = []\n  for k, v in m do\n    push(out, k .. \"=\" .. tostring(v))\n  end\n  return out\nend\n",
         );
         let list = Value::list(vec![
@@ -151,7 +203,7 @@ mod tests {
 
     #[test]
     fn concat_e_veracidade() {
-        let mut module = module(
+        let module = module(
             "function rotulo(x)\n  return (x and \"sim\") or \"nao\"\nend\nfunction nome(n)\n  return \"mod-\" .. n\nend\n",
         );
         match module.call("rotulo", vec![Value::Bool(true)]).unwrap() {

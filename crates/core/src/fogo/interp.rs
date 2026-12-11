@@ -1,6 +1,6 @@
 //! Interpretador tree-walking da linguagem Fogo.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -72,10 +72,13 @@ enum Flow {
 }
 
 /// Interpretador com limites de passos e de profundidade de chamadas.
+/// Estado (steps/depth) em `Cell`: chamadas aninhadas entre módulos
+/// (ex.: `core.register_call`, inclusive de um módulo para si mesmo)
+/// compartilham o mesmo interpretador sem conflito de borrow.
 pub struct Interpreter {
-    steps: u64,
+    steps: Cell<u64>,
     max_steps: u64,
-    depth: usize,
+    depth: Cell<usize>,
     max_depth: usize,
 }
 
@@ -83,28 +86,28 @@ impl Interpreter {
     /// Cria um interpretador com limites padrão.
     pub fn new() -> Self {
         Self {
-            steps: 0,
+            steps: Cell::new(0),
             max_steps: 5_000_000,
-            depth: 0,
+            depth: Cell::new(0),
             max_depth: 200,
         }
     }
 
     /// Reinicia os contadores antes de uma chamada de topo.
-    pub fn begin_call(&mut self) {
-        self.steps = 0;
-        self.depth = 0;
+    pub fn begin_call(&self) {
+        self.steps.set(0);
+        self.depth.set(0);
     }
 
     /// Executa um conjunto de comandos no escopo global (inicialização).
-    pub fn run_module(&mut self, stmts: &[Stmt], globals: &Env) -> Result<(), FogoError> {
+    pub fn run_module(&self, stmts: &[Stmt], globals: &Env) -> Result<(), FogoError> {
         self.begin_call();
         self.run_block(globals, stmts)?;
         Ok(())
     }
 
     /// Executa comandos soltos e devolve o valor da última expressão.
-    pub fn run_script(&mut self, env: &Env, stmts: &[Stmt]) -> Result<Value, FogoError> {
+    pub fn run_script(&self, env: &Env, stmts: &[Stmt]) -> Result<Value, FogoError> {
         let mut last = Value::Nil;
         for stmt in stmts {
             if let Stmt::Expr(expr) = stmt {
@@ -116,9 +119,10 @@ impl Interpreter {
         Ok(last)
     }
 
-    fn tick(&mut self, line: usize, col: usize) -> Result<(), FogoError> {
-        self.steps += 1;
-        if self.steps > self.max_steps {
+    fn tick(&self, line: usize, col: usize) -> Result<(), FogoError> {
+        let steps = self.steps.get() + 1;
+        self.steps.set(steps);
+        if steps > self.max_steps {
             return Err(FogoError::runtime(
                 "limite de passos excedido (possível laço infinito)",
                 line,
@@ -128,7 +132,7 @@ impl Interpreter {
         Ok(())
     }
 
-    fn run_block(&mut self, env: &Env, stmts: &[Stmt]) -> Result<Flow, FogoError> {
+    fn run_block(&self, env: &Env, stmts: &[Stmt]) -> Result<Flow, FogoError> {
         for stmt in stmts {
             match self.exec(env, stmt)? {
                 Flow::Normal => {}
@@ -138,7 +142,7 @@ impl Interpreter {
         Ok(Flow::Normal)
     }
 
-    fn exec(&mut self, env: &Env, stmt: &Stmt) -> Result<Flow, FogoError> {
+    fn exec(&self, env: &Env, stmt: &Stmt) -> Result<Flow, FogoError> {
         match stmt {
             Stmt::Assign { target, value } => {
                 let value = self.eval(env, value)?;
@@ -254,7 +258,7 @@ impl Interpreter {
         }
     }
 
-    fn eval(&mut self, env: &Env, expr: &Expr) -> Result<Value, FogoError> {
+    fn eval(&self, env: &Env, expr: &Expr) -> Result<Value, FogoError> {
         self.tick(expr.line, expr.col)?;
         match &expr.kind {
             ExprKind::Nil => Ok(Value::Nil),
@@ -342,7 +346,7 @@ impl Interpreter {
     }
 
     fn eval_binary(
-        &mut self,
+        &self,
         op: BinOp,
         left: &Expr,
         right: &Expr,
@@ -398,7 +402,7 @@ impl Interpreter {
 
     /// Invoca um valor chamável.
     pub fn call_value(
-        &mut self,
+        &self,
         callee: &Value,
         args: Vec<Value>,
         line: usize,
@@ -406,16 +410,16 @@ impl Interpreter {
     ) -> Result<Value, FogoError> {
         match callee {
             Value::Function(function) => {
-                if self.depth >= self.max_depth {
+                if self.depth.get() >= self.max_depth {
                     return Err(FogoError::runtime(
                         "profundidade de chamadas excedida",
                         line,
                         col,
                     ));
                 }
-                self.depth += 1;
+                self.depth.set(self.depth.get() + 1);
                 let result = self.call_function(function, args, line, col);
-                self.depth -= 1;
+                self.depth.set(self.depth.get() - 1);
                 result
             }
             Value::Native(native) => native(args).map_err(|e| e.at(line, col)),
@@ -428,7 +432,7 @@ impl Interpreter {
     }
 
     fn call_function(
-        &mut self,
+        &self,
         function: &Function,
         args: Vec<Value>,
         line: usize,

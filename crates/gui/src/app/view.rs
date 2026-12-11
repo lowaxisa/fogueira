@@ -3,21 +3,29 @@ use fogueira_core::languages::Text;
 use iced::Element;
 use iced::Length;
 use iced::widget::{
-    Space, button, column, container, horizontal_rule, image, row, text, vertical_rule,
+    Space, button, column, container, horizontal_rule, image, mouse_area, row, text, vertical_rule,
 };
 
 pub(crate) fn view(state: &App) -> Element<'_, Message> {
-    let header = container(
-        row![
-            image(state.logo.clone()).width(40).height(40),
-            text("Fogueira").size(28),
-            Space::with_width(Length::Fill),
-            button(text("X").size(18)).on_press(Message::Quit),
-        ]
-        .spacing(12)
-        .align_y(iced::Alignment::Center),
-    )
-    .padding(10);
+    // Sem decorações do sistema: minimizar/maximizar/fechar moram aqui,
+    // ao lado do X; arrastar a janela é pela barra do topo inteira
+    // (mouse_area em volta da linha toda — os botões capturam o próprio
+    // clique). Tela cheia é F11 (entra/sai) e esconde os botões daqui.
+    let maximize_glyph = if state.window_maximized { "❐" } else { "▢" };
+    let mut header_row = row![
+        image(state.logo.clone()).width(40).height(40),
+        text("Fogueira").size(28),
+        Space::with_width(Length::Fill),
+    ]
+    .spacing(12)
+    .align_y(iced::Alignment::Center);
+    if !state.window_fullscreen {
+        header_row = header_row
+            .push(button(text("−").size(18)).on_press(Message::WindowMinimize))
+            .push(button(text(maximize_glyph).size(18)).on_press(Message::WindowToggleMaximize))
+            .push(button(text("X").size(18)).on_press(Message::Quit));
+    }
+    let header = container(mouse_area(header_row).on_press(Message::WindowDragStart)).padding(10);
 
     let mut nav = column![].spacing(8).padding(12).width(Length::Fixed(200.0));
     for page in Page::ALL {
@@ -34,6 +42,21 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     }
     let nav = column![nav, Space::with_height(Length::Fill)];
 
+    // Páginas por usuário pedem só a conta; Home/Content/Explore pedem
+    // instância também — sem usuário ou sem instância, a janela escura
+    // explica os dois passos (Explore precisa de um destino para instalar).
+    // A Conta nunca entra aqui.
+    let missing_user = state.active_account().is_none();
+    let overlay_text = if matches!(state.page, Page::Home | Page::Content | Page::Explore)
+        && (missing_user || state.instances.is_empty())
+    {
+        Some(Text::MsgCreateInstanceOverlay)
+    } else if matches!(state.page, Page::Instances | Page::Settings) && missing_user {
+        Some(Text::MsgCreateUserOverlay)
+    } else {
+        None
+    };
+
     let content: Element<'_, Message> = if let Some(pending) = &state.pending_delete {
         crate::ui::confirm::delete_confirm_page(state, pending.label())
     } else if state.language_picker_open {
@@ -42,6 +65,20 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
         crate::ui::version_picker::version_picker_page(state)
     } else if state.loader_picker_open {
         crate::ui::loader_picker::loader_picker_page(state)
+    } else if let Some(overlay_text) = overlay_text {
+        // Janela escura por cima de toda a página em vez do conteúdo.
+        container(text(state.tr(overlay_text)).size(20))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(iced::Alignment::Center)
+            .align_y(iced::Alignment::Center)
+            .style(|_| container::Style {
+                background: Some(iced::Background::Color(iced::Color::from_rgba(
+                    0.0, 0.0, 0.0, 0.72,
+                ))),
+                ..Default::default()
+            })
+            .into()
     } else {
         match state.page {
             Page::Home => crate::ui::home::home_page(state),

@@ -4,15 +4,26 @@
 //! só carrega módulos `.f` **do disco**, lê o `meta()` de cada um (id, nome,
 //! capacidades) e expõe chamadas genéricas por nome de função. Nada vem
 //! embutido no runtime: o **boot** semeia os arquivos default desta versão
-//! do executável em `<raiz>/drivers/{sources,loaders,runtimes,games}/` (só se
+//! do executável em `<raiz>/drivers/{sources,loaders,runtimes,games,routines}/` (só se
 //! faltarem) — ver [`ensure_default_drivers`]. Depois disso, o registro
 //! assume que os drivers estão na pasta `drivers/` e só lê dali. As pastas
 //! antigas no topo da raiz (`<raiz>/sources/` etc.) não são mais lidas.
+//!
+//! Categoria `routines`: serviços de background — `drivers/routines/boot.f`
+//! roda em todo boot ([`run_routines_boot`]), `routine.f` roda a cada
+//! `interval_ms` do `meta()` ([`DriverRegistry::run_due_routines`], tick
+//! da GUI). Só rotinas expõem funções ao registro
+//! (`core.allow_register_call_functions`), via `fs` escopado à raiz;
+//! qualquer driver pode **chamar** via `core.register_call`.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Instant;
 
 use crate::error::{FogueiraError, Result};
+use crate::fogo::stdlib::CallRegistry;
 use crate::fogo::{FogoModule, value::Value};
 use crate::http::HttpClient;
 use crate::paths::Paths;
@@ -57,10 +68,23 @@ const DEFAULT_FILES: &[(&str, &str, &str)] = &[
         "mojang.f",
         include_str!("../assets/drivers/games/mojang.f"),
     ),
+    (
+        "routines",
+        "boot.f",
+        include_str!("../assets/drivers/routines/boot.f"),
+    ),
+    (
+        "routines",
+        "routine.f",
+        include_str!("../assets/drivers/routines/routine.f"),
+    ),
 ];
 
 /// Subpastas de capacidade dentro de `<raiz>/drivers/`.
-const USER_DIRS: [&str; 4] = ["sources", "loaders", "runtimes", "games"];
+const USER_DIRS: [&str; 5] = ["sources", "loaders", "runtimes", "games", "routines"];
+
+/// Intervalo padrão de uma rotina sem `interval_ms` no `meta()`.
+const DEFAULT_ROUTINE_INTERVAL_MS: u64 = 5_000;
 
 const SOURCE_GRANULAR: [&str; 5] = ["search", "project", "versions", "hash_lookup", "download"];
 
@@ -79,17 +103,42 @@ pub struct Driver {
     pub name: String,
     pub capabilities: Vec<String>,
     pub kinds: Vec<String>,
-    module: RefCell<FogoModule>,
+    /// Subpasta de capacidade (`sources`, `routines`, ...).
+    subdir: String,
+    /// Caminho do arquivo `.f` (arg `call_filepath` p/ quem este chama).
+    path: PathBuf,
+    /// Funções que este módulo expõe ao registro via
+    /// `core.allow_register_call_functions` (só honrado em `routines`).
+    allowed_calls: Vec<String>,
+    /// `interval_ms` do meta (só p/ rotinas periódicas).
+    interval_ms: Option<u64>,
+    module: Rc<FogoModule>,
 }
 
 impl Driver {
-    fn load(source: &str, http: Rc<dyn HttpClient>) -> Result<Self> {
-        let mut module = FogoModule::from_source(source, http).map_err(|e| {
-            crate::languages::err_default(
-                crate::languages::Text::CoreErrorDriverLoad,
-                &[("error", e.to_string())],
+    fn load(
+        source: &str,
+        http: Rc<dyn HttpClient>,
+        fs_root: Option<PathBuf>,
+        calls: Rc<CallRegistry>,
+        subdir: &str,
+        filepath: PathBuf,
+    ) -> Result<Self> {
+        let module = Rc::new(
+            FogoModule::from_source_with_fs(
+                source,
+                http,
+                fs_root,
+                calls,
+                filepath.display().to_string(),
             )
-        })?;
+            .map_err(|e| {
+                crate::languages::err_default(
+                    crate::languages::Text::CoreErrorDriverLoad,
+                    &[("error", e.to_string())],
+                )
+            })?,
+        );
         let meta = module.call("meta", Vec::new()).map_err(|e| {
             crate::languages::err_default(
                 crate::languages::Text::CoreErrorDriverMeta,
@@ -97,6 +146,7 @@ impl Driver {
             )
         })?;
         let id = req_string(&meta, "id")?;
+        *module.api_state().caller_register.borrow_mut() = id.clone();
         let name = opt_string(&meta, "name").unwrap_or_else(|| id.clone());
         let mut capabilities = string_list(&meta, "capabilities");
         if capabilities
@@ -106,13 +156,27 @@ impl Driver {
         {
             capabilities.push("source".to_string());
         }
+        let interval_ms = match get(&meta, "interval_ms") {
+            Some(Value::Number(n)) if n > 0.0 => Some(n as u64),
+            _ => None,
+        };
+        let allowed_calls = module.api_state().allowed_call_functions.borrow().clone();
         Ok(Self {
             id,
             name,
             capabilities,
             kinds: string_list(&meta, "kinds"),
-            module: RefCell::new(module),
+            subdir: subdir.to_string(),
+            allowed_calls,
+            interval_ms,
+            path: filepath,
+            module,
         })
+    }
+
+    /// Caminho do arquivo `.f` deste driver em disco.
+    pub fn filepath(&self) -> &Path {
+        &self.path
     }
 
     pub fn info(&self) -> DriverInfo {
@@ -130,36 +194,47 @@ impl Driver {
 
     /// Indica se o driver declara a função de topo (contrato opcional).
     pub fn has_function(&self, function: &str) -> bool {
-        self.module.borrow().has_function(function)
+        self.module.has_function(function)
     }
 
     /// Chama `function(ctx)` do driver (contrato uniforme de todas as capacidades).
     pub fn call(&self, function: &str, ctx: Value) -> Result<Value> {
-        self.module
-            .borrow_mut()
-            .call(function, vec![ctx])
-            .map_err(|e| {
-                crate::languages::err_default(
-                    crate::languages::Text::CoreErrorDriverCall,
-                    &[
-                        ("id", self.id.clone()),
-                        ("function", function.to_string()),
-                        ("error", e.to_string()),
-                    ],
-                )
-            })
+        self.module.call(function, vec![ctx]).map_err(|e| {
+            crate::languages::err_default(
+                crate::languages::Text::CoreErrorDriverCall,
+                &[
+                    ("id", self.id.clone()),
+                    ("function", function.to_string()),
+                    ("error", e.to_string()),
+                ],
+            )
+        })
     }
 }
 
 pub struct DriverRegistry {
     drivers: Vec<Driver>,
+    root: PathBuf,
+    last_routine_run: RefCell<HashMap<String, Instant>>,
+}
+
+/// Contexto padrão das rotinas (`boot(ctx)`/`routine(ctx)`).
+fn routine_ctx(root: &Path) -> Value {
+    let mut map = HashMap::new();
+    map.insert("root".to_string(), Value::str(root.display().to_string()));
+    Value::map(map)
 }
 
 impl DriverRegistry {
-    /// Carrega os drivers **do disco** (`<raiz>/drivers/{sources,loaders,runtimes,games}/*.f`).
+    /// Carrega os drivers **do disco**
+    /// (`<raiz>/drivers/{sources,loaders,runtimes,games,routines}/*.f`).
     /// Assume que o boot já semeou os defaults (ver [`ensure_default_drivers`]).
+    /// Drivers de `routines/` recebem o namespace `fs` (raiz de dados) e
+    /// expõem ao registro as funções da sua allowlist
+    /// (`core.allow_register_call_functions`).
     pub fn load(paths: &Paths, http: Rc<dyn HttpClient>) -> Result<Self> {
         let mut drivers: Vec<Driver> = Vec::new();
+        let calls = Rc::new(CallRegistry::default());
 
         for sub in USER_DIRS {
             let dir = paths.drivers_dir().join(sub);
@@ -176,7 +251,19 @@ impl DriverRegistry {
                 let Ok(source) = std::fs::read_to_string(&file) else {
                     continue;
                 };
-                match Driver::load(&source, http.clone()) {
+                let fs_root = if sub == "routines" {
+                    Some(paths.root().to_path_buf())
+                } else {
+                    None
+                };
+                match Driver::load(
+                    &source,
+                    http.clone(),
+                    fs_root,
+                    calls.clone(),
+                    sub,
+                    file.clone(),
+                ) {
                     Ok(driver) => {
                         if let Some(existing) = drivers.iter_mut().find(|item| item.id == driver.id)
                         {
@@ -195,7 +282,58 @@ impl DriverRegistry {
             }
         }
 
-        Ok(Self { drivers })
+        // Expõe ao registro só as funções allowlisted de rotinas.
+        for driver in &drivers {
+            if driver.subdir != "routines" {
+                continue;
+            }
+            for function in &driver.allowed_calls {
+                if driver.has_function(function) {
+                    calls.register(&driver.id, function, &driver.module);
+                }
+            }
+        }
+
+        Ok(Self {
+            drivers,
+            root: paths.root().to_path_buf(),
+            last_routine_run: RefCell::new(HashMap::new()),
+        })
+    }
+
+    /// Roda as rotinas periódicas vencidas (`routine(ctx)` a cada
+    /// `interval_ms` do meta; a primeira vez roda no primeiro tick).
+    /// Chamado no tick da GUI. Erro de uma rotina é logado e não
+    /// derruba as demais. Retorna quantas rodaram.
+    pub fn run_due_routines(&self) -> usize {
+        let now = Instant::now();
+        let mut ran = 0usize;
+        for driver in &self.drivers {
+            if driver.subdir != "routines" || !driver.has_function("routine") {
+                continue;
+            }
+            let interval = std::time::Duration::from_millis(
+                driver.interval_ms.unwrap_or(DEFAULT_ROUTINE_INTERVAL_MS),
+            );
+            let due = {
+                let last = self.last_routine_run.borrow();
+                last.get(&driver.id)
+                    .is_none_or(|t| now.duration_since(*t) >= interval)
+            };
+            if !due {
+                continue;
+            }
+            match driver.call("routine", routine_ctx(&self.root)) {
+                Ok(_) => ran += 1,
+                Err(err) => {
+                    crate::logging::error(format!("rotina '{}' falhou: {err}", driver.id));
+                }
+            }
+            self.last_routine_run
+                .borrow_mut()
+                .insert(driver.id.clone(), now);
+        }
+        ran
     }
 
     pub fn by_id(&self, id: &str) -> Option<&Driver> {
@@ -218,6 +356,29 @@ impl DriverRegistry {
     pub fn infos(&self) -> Vec<DriverInfo> {
         self.drivers.iter().map(Driver::info).collect()
     }
+}
+
+/// Boot: roda as rotinas de `drivers/routines/` que declaram `boot(ctx)`
+/// (o `boot.f` shipped incluso) — serviço de background chamado **sempre**
+/// no boot, depois da semeadura. Erro de uma rotina é logado e não
+/// derruba o boot. Retorna quantas rodaram.
+pub fn run_routines_boot(paths: &Paths) -> usize {
+    let Ok(registry) = DriverRegistry::load(paths, crate::http::default_client()) else {
+        return 0;
+    };
+    let mut ran = 0usize;
+    for driver in &registry.drivers {
+        if driver.subdir != "routines" || !driver.has_function("boot") {
+            continue;
+        }
+        match driver.call("boot", routine_ctx(paths.root())) {
+            Ok(_) => ran += 1,
+            Err(err) => {
+                crate::logging::error(format!("rotina de boot '{}' falhou: {err}", driver.id));
+            }
+        }
+    }
+    ran
 }
 
 /// Boot: escreve os arquivos default desta versão do executável onde ainda
@@ -284,5 +445,134 @@ fn string_list(value: &Value, key: &str) -> Vec<String> {
             })
             .collect(),
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_driver(root: &Path, sub: &str, file: &str, source: &str) {
+        let dir = root.join("drivers").join(sub);
+        std::fs::create_dir_all(&dir).expect("dir do driver");
+        std::fs::write(dir.join(file), source).expect("escreve driver");
+    }
+
+    fn ctx_value(value: &str) -> Value {
+        let mut map = HashMap::new();
+        map.insert("value".to_string(), Value::str(value));
+        Value::map(map)
+    }
+
+    #[test]
+    fn registro_chama_rotina_allowlisted_e_protege_as_demais() {
+        let root =
+            std::env::temp_dir().join(format!("fogueira-routines-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let paths = Paths::with_root(&root);
+
+        write_driver(
+            &root,
+            "routines",
+            "boot.f",
+            r#"
+core.allow_register_call_functions(["echo", "recurse", "escape"])
+function meta()
+  return { id = "test-routines", name = "Test routines",
+           capabilities = ["routines"], interval_ms = 60000 }
+end
+function echo(call_filepath, call_fileregister, x)
+  return call_fileregister .. ":" .. x
+end
+function recurse(call_filepath, call_fileregister, n)
+  if n <= 0 then return "done" end
+  return core.register_call("test-routines", "recurse", [n - 1])
+end
+function escape(call_filepath, call_fileregister)
+  return fs.read("../fora.txt")
+end
+function secret(call_filepath, call_fileregister)
+  return "segredo"
+end
+function boot(ctx)
+  fs.write("boot-ran.txt", "ok")
+  return nil
+end
+function routine(ctx)
+  n = 0
+  if fs.exists("count.txt") then n = tonumber(fs.read("count.txt")) end
+  fs.write("count.txt", tostring(n + 1))
+  return nil
+end
+"#,
+        );
+        write_driver(
+            &root,
+            "sources",
+            "caller.f",
+            r#"
+function meta()
+  return { id = "caller", name = "Caller", capabilities = ["source"] }
+end
+function go(ctx)
+  return core.register_call("test-routines", "echo", [ctx.value])
+end
+function go_secret(ctx)
+  return core.register_call("test-routines", "secret", [])
+end
+function go_recurse(ctx)
+  return core.register_call("test-routines", "recurse", [3])
+end
+function go_escape(ctx)
+  return core.register_call("test-routines", "escape", [])
+end
+function hack(ctx)
+  return fs.read("accounts.json")
+end
+"#,
+        );
+
+        let registry = DriverRegistry::load(&paths, crate::http::default_client())
+            .expect("carrega drivers de teste");
+        let caller = registry.by_id("caller").expect("caller carregado");
+        assert!(caller.filepath().ends_with("caller.f"));
+
+        // Chamada entre drivers, com retorno e args call_* do chamador.
+        match caller
+            .call("go", ctx_value("oi"))
+            .expect("echo via registro")
+        {
+            Value::Str(text) => assert_eq!(&*text, "caller:oi"),
+            other => panic!("esperava string, veio {other:?}"),
+        }
+        // Auto-chamada recursiva da rotina.
+        match caller.call("go_recurse", ctx_value("")).expect("recurse") {
+            Value::Str(text) => assert_eq!(&*text, "done"),
+            other => panic!("esperava string, veio {other:?}"),
+        }
+        // Fora da allowlist: não exposta.
+        assert!(caller.call("go_secret", ctx_value("")).is_err());
+        // fs não vaza para fora da raiz nem para outras categorias.
+        assert!(caller.call("go_escape", ctx_value("")).is_err());
+        assert!(caller.call("hack", ctx_value("")).is_err());
+
+        // boot(ctx) roda via run_routines_boot; routine(ctx) no tick due.
+        assert_eq!(run_routines_boot(&paths), 1);
+        assert_eq!(
+            std::fs::read_to_string(root.join("boot-ran.txt")).expect("boot escreveu"),
+            "ok"
+        );
+        assert_eq!(registry.run_due_routines(), 1);
+        assert_eq!(
+            std::fs::read_to_string(root.join("count.txt")).expect("routine escreveu"),
+            "1"
+        );
+        assert_eq!(registry.run_due_routines(), 0);
+        assert_eq!(
+            std::fs::read_to_string(root.join("count.txt")).expect("count intacto"),
+            "1"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

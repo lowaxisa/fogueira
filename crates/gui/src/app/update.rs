@@ -327,6 +327,9 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             }
         }
         Message::OpenLanguagePicker => {
+            // Redescobre do disco: JSON novo/editado em languages/
+            // aparece sem reiniciar o exe.
+            state.languages = fogueira_core::languages::available_languages(&state.paths);
             state.language_search.clear();
             state.language_picker_open = true;
         }
@@ -342,8 +345,8 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                 .save_for(&state.paths, state.active_user.as_deref())
             {
                 Ok(()) => {
-                    state.language = language;
-                    state.texts = fogueira_core::languages::dictionary(&state.paths, language);
+                    state.language = language.clone();
+                    state.texts = fogueira_core::languages::dictionary(&state.paths, &language);
                     state.language_picker_open = false;
                 }
                 Err(err) => {
@@ -372,6 +375,31 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                 }
             }
         }
+        Message::ForceRecreateLanguages => {
+            // Sobrescreve só os JSONs padrão shipped em languages/;
+            // idiomas extras do usuário ficam intactos. Depois recarrega
+            // o dicionário do idioma ativo para valer na hora.
+            match fogueira_core::languages::force_default_languages(&state.paths) {
+                Ok(count) => {
+                    state.languages = fogueira_core::languages::available_languages(&state.paths);
+                    let current_id = state.language.id().to_string();
+                    state.language =
+                        fogueira_core::languages::resolve_language(&state.languages, &current_id);
+                    state.texts =
+                        fogueira_core::languages::dictionary(&state.paths, &state.language);
+                    let message =
+                        state.tr_repl(Text::MsgLanguagesRecreated, &[("count", count.to_string())]);
+                    state.say(message);
+                }
+                Err(err) => {
+                    let message = state.tr_repl(
+                        Text::MsgRecreateLanguagesFailed,
+                        &[("error", err.to_string())],
+                    );
+                    state.say(message);
+                }
+            }
+        }
         Message::ClearConsole => state.console.clear(),
         Message::OpenLogs => {
             let dir = fogueira_core::logging::current_path()
@@ -381,6 +409,11 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.log(state.tr_repl(Text::MsgLogsFolder, &[("path", dir.display().to_string())]));
         }
         Message::Tick => {
+            // Rotinas periódicas vencidas (`routine(ctx)` a cada
+            // `interval_ms` do meta); erro é logado no núcleo.
+            if let Some(drivers) = &state.drivers {
+                drivers.run_due_routines();
+            }
             state.pump_console();
             state.drain_install();
             state.drain_versions();
@@ -390,6 +423,37 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.drain_content();
             state.drain_content_scan();
             state.drain_content_update_check();
+        }
+        Message::WindowMinimize => {
+            return iced::window::get_latest().then(|id| match id {
+                Some(id) => iced::window::minimize(id, true),
+                None => Task::none(),
+            });
+        }
+        Message::WindowToggleMaximize => {
+            state.window_maximized = !state.window_maximized;
+            return iced::window::get_latest().then(|id| match id {
+                Some(id) => iced::window::toggle_maximize(id),
+                None => Task::none(),
+            });
+        }
+        Message::WindowToggleFullscreen => {
+            state.window_fullscreen = !state.window_fullscreen;
+            let mode = if state.window_fullscreen {
+                iced::window::Mode::Fullscreen
+            } else {
+                iced::window::Mode::Windowed
+            };
+            return iced::window::get_latest().then(move |id| match id {
+                Some(id) => iced::window::change_mode(id, mode),
+                None => Task::none(),
+            });
+        }
+        Message::WindowDragStart => {
+            return iced::window::get_latest().then(|id| match id {
+                Some(id) => iced::window::drag(id),
+                None => Task::none(),
+            });
         }
         Message::Quit => return iced::exit(),
     }

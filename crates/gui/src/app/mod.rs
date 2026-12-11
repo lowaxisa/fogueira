@@ -140,6 +140,7 @@ pub(crate) enum Message {
     Stop,
     SaveSettings,
     ForceRecreateDrivers,
+    ForceRecreateLanguages,
     ToggleShowUuid,
     ConfirmDelete,
     CancelDelete,
@@ -150,6 +151,10 @@ pub(crate) enum Message {
     ClearConsole,
     OpenLogs,
     Tick,
+    WindowMinimize,
+    WindowToggleMaximize,
+    WindowToggleFullscreen,
+    WindowDragStart,
     Quit,
 }
 
@@ -258,7 +263,13 @@ pub(crate) struct App {
     /// Rascunho do UUID personalizado (página Conta, usuário ativo).
     pub(crate) custom_uuid: String,
     pub(crate) driver_infos: Vec<fogueira_core::drivers::DriverInfo>,
+    /// Registro vivo (rotinas periódicas no Tick; recarregado junto com
+    /// `driver_infos`).
+    pub(crate) drivers: Option<fogueira_core::drivers::DriverRegistry>,
     pub(crate) language: Language,
+    /// Idiomas descobertos em `languages/` (meta de cada JSON; sem
+    /// nenhum nome conhecido pelo core).
+    pub(crate) languages: Vec<Language>,
     /// Mapa `Text -> String` convertido dos `languages/*.json` no boot/troca.
     pub(crate) texts: std::collections::HashMap<Text, String>,
     pub(crate) language_picker_open: bool,
@@ -279,6 +290,10 @@ pub(crate) struct App {
     pub(crate) install_rx: Option<std::sync::mpsc::Receiver<InstallEvent>>,
     pub(crate) versions_rx: Option<std::sync::mpsc::Receiver<(u64, VersionsResult)>>,
     pub(crate) logo: image::Handle,
+    /// Glifo do botão de maximizar do header (maximizado ou não).
+    pub(crate) window_maximized: bool,
+    /// Tela cheia (F11): os botões da janela do header somem.
+    pub(crate) window_fullscreen: bool,
 }
 
 impl Default for App {
@@ -290,17 +305,20 @@ impl Default for App {
         let active_user = store.active;
         // Configurações **do usuário ativo** (sem conta: legado da raiz).
         let settings = Settings::load_for(&paths, active_user.as_deref()).unwrap_or_default();
-        let language = Language::from_id(&settings.language);
+        let languages = fogueira_core::languages::available_languages(&paths);
+        let language = fogueira_core::languages::resolve_language(&languages, &settings.language);
         let instances = match &active_user {
             Some(owner) => load_instances(&paths, owner),
             None => Vec::new(),
         };
         let selected = if instances.is_empty() { None } else { Some(0) };
         let java_provider = settings.java_provider.clone().unwrap_or_default();
-        let driver_infos = fogueira_core::drivers::DriverRegistry::load(&paths, default_client())
+        let drivers = fogueira_core::drivers::DriverRegistry::load(&paths, default_client()).ok();
+        let driver_infos = drivers
+            .as_ref()
             .map(|registry| registry.infos())
             .unwrap_or_default();
-        let texts = fogueira_core::languages::dictionary(&paths, language);
+        let texts = fogueira_core::languages::dictionary(&paths, &language);
         let ready_status = fogueira_core::languages::tr(Text::StatusReady, &texts).to_string();
         let (pixels, size) = fire_icon(64);
         let default_loader_kind = driver_infos
@@ -361,7 +379,9 @@ impl Default for App {
             content_scan_instance: None,
             custom_uuid: String::new(),
             driver_infos,
+            drivers,
             language,
+            languages,
             texts,
             language_picker_open: false,
             language_search: String::new(),
@@ -381,6 +401,8 @@ impl Default for App {
             install_rx: None,
             versions_rx: None,
             logo: image::Handle::from_rgba(size, size, pixels),
+            window_maximized: false,
+            window_fullscreen: false,
         };
         if let Some(first) = app.driver_infos.iter().find(|info| {
             info.capabilities
@@ -487,6 +509,7 @@ impl App {
             return;
         };
         self.driver_infos = registry.infos();
+        self.drivers = Some(registry);
         if !self
             .driver_infos
             .iter()
@@ -526,8 +549,9 @@ impl App {
     fn reload_settings_for_active(&mut self) {
         let settings =
             Settings::load_for(&self.paths, self.active_user.as_deref()).unwrap_or_default();
-        self.language = Language::from_id(&settings.language);
-        self.texts = fogueira_core::languages::dictionary(&self.paths, self.language);
+        self.language =
+            fogueira_core::languages::resolve_language(&self.languages, &settings.language);
+        self.texts = fogueira_core::languages::dictionary(&self.paths, &self.language);
         self.java_provider = settings.java_provider.clone().unwrap_or_default();
         self.settings = settings;
     }
@@ -597,8 +621,24 @@ impl App {
     }
 }
 
+/// F11 entra/sai da tela cheia (tecla padrão universal para isso).
+fn fullscreen_key(
+    key: iced::keyboard::Key,
+    _modifiers: iced::keyboard::Modifiers,
+) -> Option<Message> {
+    match key {
+        iced::keyboard::Key::Named(iced::keyboard::key::Named::F11) => {
+            Some(Message::WindowToggleFullscreen)
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn subscription(_state: &App) -> Subscription<Message> {
-    iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick)
+    Subscription::batch([
+        iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick),
+        iced::keyboard::on_key_press(fullscreen_key),
+    ])
 }
 
 mod content_jobs;

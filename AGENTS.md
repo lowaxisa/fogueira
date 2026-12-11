@@ -52,10 +52,18 @@ cargo fmt --all
   Exceção consciente: nomes de *formatos públicos* em disco
   (`fabric.mod.json`, `mods.toml`, `pack.mcmeta`, `modrinth.index.json`,
   coordenadas Maven) são specs de arquivo, não lógica de driver.
+- **Nunca migração integrada ao núcleo:** proibido embutir no Rust
+  qualquer sistema de migração/upgrade de formato (ex.: reescrever
+  arquivo antigo com campo novo). Migração é rotina em **driver `.f`**
+  da categoria `routines` (`drivers/routines/`, serviço de background:
+  `boot.f` roda em todo boot), usando a API `fs` do Fogo escopada à
+  raiz de dados. O núcleo expõe só o mecanismo genérico (registro da
+  categoria + chamadas `boot`/`routine` + stdlib `fs`/`core`); a regra
+  da migração vive no `.f`.
 - **Nada vem embutido no runtime — tudo padrão é semeado no boot:** drivers
   (`.f`, em `drivers/`) e idiomas (JSONs) são escritos na pasta de dados na
   primeira execução (`assets/drivers/` → `drivers/{sources,loaders,
-  runtimes,games}/`, `assets/languages/` → `languages/`), **só onde
+  runtimes,games,routines}/`, `assets/languages/` → `languages/`), **só onde
   faltarem** (Configurações pode forçar a recriação dos drivers padrão);
   depois disso tudo é lido do disco. Configurações são **por usuário**
   (`users/<owner>/settings.json`) e não são semeadas. A tabela de seed em
@@ -65,8 +73,11 @@ cargo fmt --all
   português. Persistência `serde` com `#[serde(default)]`.
 - **i18n:** nenhuma string de UI nem de progresso do núcleo hardcoded
   solta — sempre via variantes de `languages::Text` (enum por local de uso)
-  convertidas em runtime dos `crates/core/assets/languages/*.json` (EN +
-  pt-BR, semeados no boot). Idioma padrão (sem settings do usuário): inglês.
+  convertidas em runtime dos `languages/*.json` **em disco**, descobertos
+  pelo `meta` de cada arquivo (`id`/`name`/`default`/`aliases`): o núcleo
+  **não conhece nenhum idioma pelo nome** (igual aos drivers — soltar um
+  JSON novo em `languages/` basta, sem recompilar). Idioma padrão (sem
+  settings do usuário): o descoberto com `meta.default`.
 - **Sem godfiles:** módulo novo ou responsabilidade nova = arquivo novo
   (ver árvores em PLAN §3.2/§3.3).
 

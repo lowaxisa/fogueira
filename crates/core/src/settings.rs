@@ -13,28 +13,18 @@ use crate::paths::Paths;
 /// Preferências do usuário atual. Os campos são preenchidos com [`Default`]
 /// quando ausentes no arquivo, para permitir evolução do formato sem quebrar
 /// dados antigos.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Caminho de Java escolhido manualmente. `None` = JVM gerenciada.
     pub java_override: Option<String>,
     /// Provedor de JVM preferido para a JVM gerenciada (id do driver `runtime`).
     pub java_provider: Option<String>,
-    /// Idioma da interface: id de `languages::Language` (ex.: `english`).
+    /// Idioma da interface: id descoberto do `meta` dos JSONs em
+    /// `languages/` (vazio = o idioma padrão descoberto).
     pub language: String,
     /// Fechar o launcher ao iniciar o jogo.
     pub close_launcher_on_play: bool,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            java_override: None,
-            java_provider: None,
-            language: crate::languages::Language::English.id().to_string(),
-            close_launcher_on_play: false,
-        }
-    }
 }
 
 impl Settings {

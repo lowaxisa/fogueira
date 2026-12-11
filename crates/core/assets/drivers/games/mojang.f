@@ -95,10 +95,17 @@ function game_plan(ctx)
     if ver.arguments.jvm != nil then plan.jvm_args = flatten_args(ver.arguments.jvm, ctx) end
     if ver.arguments.game != nil then plan.game_args = flatten_args(ver.arguments.game, ctx) end
   elseif ver.minecraftArguments != nil then
-    // Legado (pré-1.13): argumentos do jogo numa única string separada por
-    // espaços, sem suporte a `arguments.jvm` (o host adiciona -cp/flags).
+    // Legado (pré-1.13, rd-160052 → 1.12.2): argumentos do jogo numa
+    // única string separada por espaços, sem `arguments.jvm` (o host
+    // adiciona -cp/flags). Placeholders antigos são normalizados para
+    // os nomes atuais que o host substitui no lançamento.
+    if plan.java_major == nil then plan.java_major = 8 end
     for _, token in str.split(str.trim(ver.minecraftArguments), " ") do
-      if token != "" then push(plan.game_args, token) end
+      if token != "" then
+        token = str.replace(token, "${auth_session}", "${auth_access_token}")
+        token = str.replace(token, "${game_assets}", "${assets_root}")
+        push(plan.game_args, token)
+      end
     end
   end
 

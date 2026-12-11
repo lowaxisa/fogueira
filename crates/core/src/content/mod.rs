@@ -102,7 +102,7 @@ pub fn install_content_file(
         .map(|driver| driver.content_paths())
         .unwrap_or_default();
     let sub = dirs.for_kind(kind);
-    let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
+    let texts = crate::languages::dictionary(paths, &crate::languages::current_language(paths));
     let filename = plain_filename(&file.filename, &texts)?;
     let dest_dir = instance.game_dir(paths).join(sub);
     let dest = safe_join(&dest_dir, Path::new(&filename), &texts)?;
@@ -196,7 +196,7 @@ pub fn install_modpack(
     provenance_source: Option<&str>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<Instance> {
-    let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
+    let texts = crate::languages::dictionary(paths, &crate::languages::current_language(paths));
     progress(crate::languages::tr(Text::CoreModpackDownloading, &texts).to_string());
     let req = HttpRequest {
         method: "GET".to_string(),

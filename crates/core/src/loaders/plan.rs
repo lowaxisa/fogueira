@@ -1,7 +1,7 @@
 //! Execução do plano de loader: libraries/files e processors (Forge/NeoForge).
 
 use std::io::Read as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
@@ -15,12 +15,24 @@ use crate::paths::Paths;
 
 use super::{LoaderLibrary, LoaderPlan};
 
+/// Junta `rel` a `base` mantendo só componentes normais: caminho absoluto,
+/// `..` ou prefixo vindos de plano/installer nunca escapam de `base`.
+fn safe_join_rel(base: &Path, rel: &str) -> PathBuf {
+    let mut out = base.to_path_buf();
+    for component in Path::new(rel).components() {
+        if let Component::Normal(part) = component {
+            out.push(part);
+        }
+    }
+    out
+}
+
 pub(crate) fn library_dest(paths: &Paths, library: &LoaderLibrary) -> PathBuf {
     let rel = library
         .path
         .clone()
         .unwrap_or_else(|| maven_path_from_name(&library.name));
-    paths.libraries().join(rel)
+    safe_join_rel(&paths.libraries(), &rel)
 }
 
 /// Libraries declaradas no `version_json` cru (Fabric/Quilt antigos), já no
@@ -167,7 +179,7 @@ pub fn ensure_loader_installed(
     client_jar: &Path,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<()> {
-    let texts = crate::languages::dictionary(paths, crate::languages::current_language(paths));
+    let texts = crate::languages::dictionary(paths, &crate::languages::current_language(paths));
     for library in all_loader_libraries(plan, paths) {
         let dest = library_dest(paths, &library);
         let ok = dest.exists()
@@ -189,7 +201,7 @@ pub fn ensure_loader_installed(
     }
 
     for file in &plan.files {
-        let dest = paths.root().join(&file.path);
+        let dest = safe_join_rel(paths.root(), &file.path);
         let ok = dest.exists()
             && match &file.sha1 {
                 Some(want) => crate::http::sha1_file(&dest)
@@ -213,7 +225,7 @@ pub fn ensure_loader_installed(
         if !processor.sides.is_empty() && !processor.sides.iter().any(|side| side == "client") {
             continue;
         }
-        let main_jar = libraries_dir.join(&processor.main);
+        let main_jar = safe_join_rel(&libraries_dir, &processor.main);
         if !main_jar.exists() {
             return Err(FogueiraError::msg(crate::languages::tr_repl(
                 Text::CoreErrorProcessorJar,
@@ -222,9 +234,10 @@ pub fn ensure_loader_installed(
             )));
         }
         let main_class = read_manifest_main_class(&main_jar, &texts)?;
-        let mut classpath_entries: Vec<PathBuf> = vec![libraries_dir.join(&processor.main)];
+        let mut classpath_entries: Vec<PathBuf> =
+            vec![safe_join_rel(&libraries_dir, &processor.main)];
         for entry in &processor.classpath {
-            classpath_entries.push(libraries_dir.join(entry));
+            classpath_entries.push(safe_join_rel(&libraries_dir, entry));
         }
         for output in &processor.outputs {
             let substituted =
@@ -235,7 +248,11 @@ pub fn ensure_loader_installed(
             } else {
                 instance.dir(paths).join(target)
             };
-            if let Some(parent) = target.parent() {
+            // Só cria pastas dentro da raiz de dados/instância: output com
+            // caminho absoluto fora dela não ganha diretório novo no disco.
+            if let Some(parent) = target.parent()
+                && (target.starts_with(instance.dir(paths)) || target.starts_with(paths.root()))
+            {
                 let _ = std::fs::create_dir_all(parent);
             }
         }

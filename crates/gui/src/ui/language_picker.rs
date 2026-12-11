@@ -9,18 +9,24 @@ use crate::ui::section;
 /// Clicar num idioma aplica na hora (persiste e fecha o seletor).
 pub(crate) fn language_picker_page(state: &App) -> Element<'_, Message> {
     let search_ph = state.tr(Text::LanguagePickerSearchPh);
-    let filtered: Vec<Language> = Language::ALL
+    // Lista descoberta do disco em languages/ (meta de cada JSON) —
+    // idioma novo do usuário aparece aqui sem recompilar.
+    let filtered: Vec<&Language> = state
+        .languages
         .iter()
-        .copied()
         .filter(|lang| lang.matches_search(&state.language_search))
         .collect();
 
     let mut list = column![].spacing(4);
     for lang in &filtered {
-        let marker = if state.language == *lang { "▶ " } else { "" };
+        let marker = if state.language.id() == lang.id() {
+            "▶ "
+        } else {
+            ""
+        };
         list = list.push(
             button(text(format!("{marker}{}", lang.display_name())).size(18))
-                .on_press(Message::PickLanguage(*lang))
+                .on_press(Message::PickLanguage((*lang).clone()))
                 .width(Length::Fill),
         );
     }
@@ -39,7 +45,7 @@ pub(crate) fn language_picker_page(state: &App) -> Element<'_, Message> {
             Text::LanguagePickerCount,
             &[
                 ("shown", filtered.len().to_string()),
-                ("total", Language::ALL.len().to_string()),
+                ("total", state.languages.len().to_string()),
             ],
         )),
         scrollable(list).height(Length::Fill),

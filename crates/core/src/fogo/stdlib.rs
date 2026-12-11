@@ -5,8 +5,10 @@
 //! transporte falso.
 
 use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
+use super::FogoModule;
 use super::error::FogoError;
 use super::interp::{Env, env_define};
 use super::value::Value;
@@ -17,6 +19,107 @@ where
     F: Fn(Vec<Value>) -> Result<Value, FogoError> + 'static,
 {
     Value::Native(Rc::new(f))
+}
+
+/// Estado por módulo da API `core` (`allow_register_call_functions` +
+/// identidade do chamador p/ `register_call`).
+#[derive(Debug, Default)]
+pub struct ModuleApiState {
+    /// Funções que este módulo expõe ao registro (declaradas via
+    /// `core.allow_register_call_functions([...])` no topo do `.f`).
+    pub allowed_call_functions: std::cell::RefCell<Vec<String>>,
+    /// Caminho do arquivo `.f` deste módulo (arg `call_filepath`).
+    pub caller_path: std::cell::RefCell<String>,
+    /// Registro (`meta.id`) deste módulo (arg `call_fileregister`).
+    pub caller_register: std::cell::RefCell<String>,
+}
+
+impl ModuleApiState {
+    pub fn new(caller_path: impl Into<String>) -> Self {
+        Self {
+            allowed_call_functions: std::cell::RefCell::new(Vec::new()),
+            caller_path: std::cell::RefCell::new(caller_path.into()),
+            caller_register: std::cell::RefCell::new(String::new()),
+        }
+    }
+}
+
+/// Registro compartilhado de funções expostas por drivers `routines`:
+/// `(registro, função) -> módulo`. `Weak` para não criar ciclo
+/// módulo → registro → módulo.
+#[derive(Debug, Default)]
+pub struct CallRegistry {
+    pub entries: std::cell::RefCell<HashMap<(String, String), std::rc::Weak<FogoModule>>>,
+}
+
+impl CallRegistry {
+    pub fn register(&self, register: &str, function: &str, module: &Rc<FogoModule>) {
+        self.entries.borrow_mut().insert(
+            (register.to_string(), function.to_string()),
+            Rc::downgrade(module),
+        );
+    }
+}
+
+fn core_allow_register_call_functions(
+    api: &ModuleApiState,
+    args: Vec<Value>,
+) -> Result<Value, FogoError> {
+    let names = arg(&args, 0, "core.allow_register_call_functions")?.clone();
+    let Value::List(list) = names else {
+        return Err(err(
+            "core.allow_register_call_functions: esperado array de nomes",
+        ));
+    };
+    let mut allowed = api.allowed_call_functions.borrow_mut();
+    for item in list.borrow().iter() {
+        let name = as_string(item, "core.allow_register_call_functions: nome")?;
+        if !allowed.contains(&name) {
+            allowed.push(name);
+        }
+    }
+    Ok(Value::Nil)
+}
+
+fn core_register_call(
+    calls: &CallRegistry,
+    api: &ModuleApiState,
+    args: Vec<Value>,
+) -> Result<Value, FogoError> {
+    let register = as_string(
+        arg(&args, 0, "core.register_call")?,
+        "core.register_call: registro",
+    )?;
+    let function = as_string(
+        arg(&args, 1, "core.register_call")?,
+        "core.register_call: função",
+    )?;
+    let mut full_args = vec![
+        Value::str(api.caller_path.borrow().clone()),
+        Value::str(api.caller_register.borrow().clone()),
+    ];
+    match args.get(2) {
+        Some(Value::List(list)) => full_args.extend(list.borrow().iter().cloned()),
+        Some(Value::Nil) | None => {}
+        Some(_) => {
+            return Err(err(
+                "core.register_call: argumentos devem ser array (ou nil)",
+            ));
+        }
+    }
+    let target = calls
+        .entries
+        .borrow()
+        .get(&(register.clone(), function.clone()))
+        .and_then(|weak| weak.upgrade())
+        .ok_or_else(|| {
+            err(format!(
+                "core.register_call: função não registrada: {register}.{function}"
+            ))
+        })?;
+    target
+        .call_nested(&function, full_args)
+        .map_err(|e| err(format!("core.register_call: {register}.{function}: {e}")))
 }
 
 fn err(message: impl Into<String>) -> FogoError {
@@ -277,8 +380,109 @@ fn log_line(level: &str, args: &[Value]) -> Result<Value, FogoError> {
     Ok(Value::Nil)
 }
 
-/// Instala a biblioteca padrão no escopo global.
-pub fn install(globals: &Env, http: Rc<dyn HttpClient>) {
+/// Resolve caminho relativo do `fs` dentro da raiz: componente absoluto
+/// ou `..` é erro (nada fora da raiz de dados).
+fn fs_resolve(root: &Path, rel: &str) -> Result<PathBuf, FogoError> {
+    let mut out = root.to_path_buf();
+    for component in Path::new(rel).components() {
+        match component {
+            Component::Normal(part) => out.push(part),
+            Component::CurDir => {}
+            _ => return Err(err(format!("fs: caminho fora da raiz: {rel}"))),
+        }
+    }
+    Ok(out)
+}
+
+fn fs_path_arg(root: &Path, args: &[Value], index: usize, ctx: &str) -> Result<PathBuf, FogoError> {
+    let rel = as_string(arg(args, index, ctx)?, ctx)?;
+    fs_resolve(root, &rel)
+}
+
+fn fs_read(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
+    let path = fs_path_arg(root, &args, 0, "fs.read: caminho")?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| err(format!("fs.read: {}: {e}", path.display())))?;
+    Ok(Value::str(text))
+}
+
+fn fs_write(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
+    let path = fs_path_arg(root, &args, 0, "fs.write: caminho")?;
+    let contents = as_string(arg(&args, 1, "fs.write:")?, "fs.write: conteúdo")?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| err(format!("fs.write: {}: {e}", parent.display())))?;
+    }
+    std::fs::write(&path, contents)
+        .map_err(|e| err(format!("fs.write: {}: {e}", path.display())))?;
+    Ok(Value::Nil)
+}
+
+fn fs_list(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
+    let path = fs_path_arg(root, &args, 0, "fs.list: caminho")?;
+    let entries =
+        std::fs::read_dir(&path).map_err(|e| err(format!("fs.list: {}: {e}", path.display())))?;
+    let mut names: Vec<String> = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    Ok(Value::list(names.into_iter().map(Value::str).collect()))
+}
+
+fn fs_exists(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
+    let path = fs_path_arg(root, &args, 0, "fs.exists: caminho")?;
+    Ok(Value::Bool(path.exists()))
+}
+
+fn fs_mkdir(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
+    let path = fs_path_arg(root, &args, 0, "fs.mkdir: caminho")?;
+    std::fs::create_dir_all(&path)
+        .map_err(|e| err(format!("fs.mkdir: {}: {e}", path.display())))?;
+    Ok(Value::Nil)
+}
+
+fn fs_remove(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
+    let path = fs_path_arg(root, &args, 0, "fs.remove: caminho")?;
+    let removed = if path.is_dir() {
+        std::fs::remove_dir_all(&path)
+    } else {
+        std::fs::remove_file(&path)
+    };
+    removed.map_err(|e| err(format!("fs.remove: {}: {e}", path.display())))?;
+    Ok(Value::Nil)
+}
+
+fn fs_rename(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
+    let from = fs_path_arg(root, &args, 0, "fs.rename: origem")?;
+    let to = fs_path_arg(root, &args, 1, "fs.rename: destino")?;
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| err(format!("fs.rename: {}: {e}", parent.display())))?;
+    }
+    std::fs::rename(&from, &to).map_err(|e| {
+        err(format!(
+            "fs.rename: {} -> {}: {e}",
+            from.display(),
+            to.display()
+        ))
+    })?;
+    Ok(Value::Nil)
+}
+
+/// Instala a biblioteca padrão no escopo global. `fs_root = Some(raiz)`
+/// expõe o namespace `fs` (arquivos **relativos à raiz de dados**, só
+/// para drivers da categoria `routines`); os demais drivers não o
+/// recebem. O namespace `core` (`register_call`/
+/// `allow_register_call_functions`) vai para todos — só rotinas podem
+/// **expor** funções (allowlist honrada só na categoria `routines`).
+pub fn install(
+    globals: &Env,
+    http: Rc<dyn HttpClient>,
+    fs_root: Option<PathBuf>,
+    api: Rc<ModuleApiState>,
+    calls: Rc<CallRegistry>,
+) {
     env_define(
         globals,
         "len",
@@ -401,6 +605,15 @@ pub fn install(globals: &Env, http: Rc<dyn HttpClient>) {
                     .map_err(|e| err(format!("json.encode: {e}")))
             }),
         ),
+        (
+            "encode_pretty",
+            native(|args| {
+                let json = to_json(arg(&args, 0, "json.encode_pretty")?)?;
+                serde_json::to_string_pretty(&json)
+                    .map(Value::str)
+                    .map_err(|e| err(format!("json.encode_pretty: {e}")))
+            }),
+        ),
     ]);
     env_define(globals, "json", json);
 
@@ -415,6 +628,22 @@ pub fn install(globals: &Env, http: Rc<dyn HttpClient>) {
         }),
     )]);
     env_define(globals, "env", env_ns);
+
+    let core_ns = {
+        let mut map = HashMap::new();
+        let api_allow = api.clone();
+        map.insert(
+            "allow_register_call_functions".to_string(),
+            native(move |args| core_allow_register_call_functions(&api_allow, args)),
+        );
+        let calls_register = calls.clone();
+        map.insert(
+            "register_call".to_string(),
+            native(move |args| core_register_call(&calls_register, &api, args)),
+        );
+        Value::map(map)
+    };
+    env_define(globals, "core", core_ns);
 
     let str_ns = map_of(vec![
         (
@@ -546,4 +775,45 @@ pub fn install(globals: &Env, http: Rc<dyn HttpClient>) {
         Value::map(map)
     };
     env_define(globals, "archive", archive_ns);
+
+    // Namespace `fs` só para drivers `routines` (serviço de background do
+    // boot): caminhos relativos à raiz de dados, nada fora dela.
+    if let Some(root) = fs_root {
+        let mut map = HashMap::new();
+        let root_read = root.clone();
+        map.insert(
+            "read".to_string(),
+            native(move |args| fs_read(&root_read, args)),
+        );
+        let root_write = root.clone();
+        map.insert(
+            "write".to_string(),
+            native(move |args| fs_write(&root_write, args)),
+        );
+        let root_list = root.clone();
+        map.insert(
+            "list".to_string(),
+            native(move |args| fs_list(&root_list, args)),
+        );
+        let root_exists = root.clone();
+        map.insert(
+            "exists".to_string(),
+            native(move |args| fs_exists(&root_exists, args)),
+        );
+        let root_mkdir = root.clone();
+        map.insert(
+            "mkdir".to_string(),
+            native(move |args| fs_mkdir(&root_mkdir, args)),
+        );
+        let root_remove = root.clone();
+        map.insert(
+            "remove".to_string(),
+            native(move |args| fs_remove(&root_remove, args)),
+        );
+        map.insert(
+            "rename".to_string(),
+            native(move |args| fs_rename(&root, args)),
+        );
+        env_define(globals, "fs", Value::map(map));
+    }
 }
