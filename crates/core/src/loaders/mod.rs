@@ -164,11 +164,64 @@ impl<'a> FogoLoader<'a> {
             .driver
             .call("content_paths", Value::map(HashMap::new()))?;
         Ok(ContentPaths {
-            mods: req_string(&value, "mod")?,
-            resourcepacks: req_string(&value, "resourcepack")?,
-            shaderpacks: req_string(&value, "shader")?,
-            datapacks: req_string(&value, "datapack")?,
+            mods: content_subdir(&value, "mod", &self.driver.id)?,
+            resourcepacks: content_subdir(&value, "resourcepack", &self.driver.id)?,
+            shaderpacks: content_subdir(&value, "shader", &self.driver.id)?,
+            datapacks: content_subdir(&value, "datapack", &self.driver.id)?,
         })
+    }
+}
+
+/// Subdiretório de conteúdo vindo do driver: relativo, sem `..`, raiz ou
+/// prefixo de disco, e não vazio. Sem isso um loader defeituoso faria o
+/// host ler, gravar e excluir fora do game dir da instância.
+fn content_subdir(value: &Value, key: &str, driver_id: &str) -> Result<String> {
+    let raw = req_string(value, key)?;
+    let mut out = std::path::PathBuf::new();
+    for component in std::path::Path::new(&raw).components() {
+        match component {
+            std::path::Component::Normal(part) => out.push(part),
+            std::path::Component::CurDir => {}
+            _ => {
+                return Err(crate::languages::err_default(
+                    crate::languages::Text::CoreErrorInvalidPath,
+                    &[("path", raw.clone()), ("id", driver_id.to_string())],
+                ));
+            }
+        }
+    }
+    if out.as_os_str().is_empty() {
+        return Err(crate::languages::err_default(
+            crate::languages::Text::CoreErrorInvalidPath,
+            &[("path", raw), ("id", driver_id.to_string())],
+        ));
+    }
+    Ok(out.to_string_lossy().replace('\\', "/"))
+}
+
+#[allow(clippy::items_after_test_module)]
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths_value(raw: &str) -> Value {
+        let mut map = HashMap::new();
+        map.insert("mod".to_string(), Value::str(raw.to_string()));
+        Value::map(map)
+    }
+
+    #[test]
+    fn content_subdir_rejects_escape_and_empty() {
+        for raw in ["../fora", "a/../../b", "/abs", "", "."] {
+            assert!(
+                content_subdir(&paths_value(raw), "mod", "loader-x").is_err(),
+                "{raw:?} deveria ser rejeitado"
+            );
+        }
+        assert_eq!(
+            content_subdir(&paths_value("mods/sub"), "mod", "loader-x").expect("relativo"),
+            "mods/sub"
+        );
     }
 }
 

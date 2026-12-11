@@ -7,7 +7,8 @@
 > **Este arquivo só tem regras de estado** (quem pode saber o quê,
 > o que é proibido, o que é obrigatório). Documentação do projeto
 > (arquitetura, status, exemplos, contratos detalhados) **nunca**
-> mora aqui — vive em `docs/PLAN.md`, `docs/FOGO*` e `AGENTS.md`.
+> mora aqui — vive em `docs/PLAN.md`, `docs/STATUS.md`,
+`docs/ARCH.md`, `docs/FOGO*` e `AGENTS.md`.
 
 ## Seguir as regras é obrigatório (e fiscalizado por leitura)
 

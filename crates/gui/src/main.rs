@@ -67,6 +67,9 @@ fn main() -> iced::Result {
         // Sem moldura/botões do sistema: fechar, maximizar e minimizar
         // são os botões customizados do header (ao lado do X).
         decorations: false,
+        // Fechar pela barra de tarefas/Alt+F4 passa pelo mesmo cleanup do
+        // botão X (matar o jogo antes de sair), via close_requests().
+        exit_on_close_request: false,
         min_size: Some(iced::Size {
             width: 720.0,
             height: 500.0,
@@ -94,7 +97,7 @@ fn env_flag(name: &str) -> bool {
 /// Substitui o antigo `cmd /C ping & del` interpolado — sem shell, sem
 /// escape de path e funciona fora do Windows.
 fn schedule_original_delete() {
-    let Ok(raw) = std::env::var("FOGUEIRA_DELETE_AFTER_START") else {
+    let Some(raw) = std::env::var_os("FOGUEIRA_DELETE_AFTER_START") else {
         return;
     };
     // SAFETY: só roda no início do main, antes de qualquer thread/janela.

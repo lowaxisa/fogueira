@@ -42,15 +42,10 @@ cargo test --workspace
 
 ## Known limitations (v2)
 
-- Forge/NeoForge loaders are experimental: the `processors` executor is
-  implemented but not yet validated live against real installers.
-- Updating an imported modpack instance in place is not implemented yet.
-- Upgrades never overwrite seeded files in an existing data root (drivers
-  and languages are seeded only where missing; Settings has a "Force
-  recreate default drivers" button that overwrites the bundled defaults
-  under `drivers/`). Older installs kept drivers at the data-root top
-  level (`sources/`, `loaders/`, ...); those folders are no longer read —
-  defaults are now seeded under `drivers/`.
+The current list is maintained in one place:
+[docs/STATUS.md](docs/STATUS.md) §Limitações conhecidas (Forge/NeoForge
+experimental, seed never overwrites existing files, and the remaining
+post-hotfix backlog).
 
 ## Third-party dependencies
 

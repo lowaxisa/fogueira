@@ -84,7 +84,8 @@ impl App {
                 return;
             }
             progress(tr(Text::MsgNativesInstalled, &texts).to_string());
-            let java = match &instance.java_path {
+            let mut chosen_major = instance.java_major_override.or(installed.plan.java_major);
+            let mut java = match &instance.java_path {
                 Some(path) => PathBuf::from(path),
                 None => match &java_override {
                     Some(path) => PathBuf::from(path),
@@ -92,7 +93,7 @@ impl App {
                         // Major vem dos drivers (override da instância ou
                         // plano de download); sem declaração, usa a JVM do
                         // sistema — o Rust não fixa major nenhum.
-                        let major = instance.java_major_override.or(installed.plan.java_major);
+                        let major = chosen_major;
                         match major {
                             Some(major) => {
                                 progress(tr_repl(
@@ -180,6 +181,43 @@ impl App {
                 ));
                 match loader.plan(&instance.game_version, loader_version) {
                     Ok(plan) => {
+                        // O plano do loader pode exigir Java mais novo que o
+                        // jogo: resolve a JVM efetiva ANTES de rodar os
+                        // processors, com a mesma prioridade usada nas flags
+                        // (override da instância → loader → jogo).
+                        let loader_major = instance
+                            .java_major_override
+                            .or(plan.java_major)
+                            .or(installed.plan.java_major);
+                        if loader_major != chosen_major {
+                            chosen_major = loader_major;
+                            if instance.java_path.is_none()
+                                && java_override.is_none()
+                                && let Some(major) = loader_major
+                            {
+                                progress(tr_repl(
+                                    Text::MsgJavaSearching,
+                                    &texts,
+                                    &[("major", major.to_string())],
+                                ));
+                                java = match fogueira_core::java::ensure_java(
+                                    &paths,
+                                    &http,
+                                    major,
+                                    java_provider.as_deref(),
+                                ) {
+                                    Ok(path) => path,
+                                    Err(err) => {
+                                        progress(tr_repl(
+                                            Text::MsgJavaFallback,
+                                            &texts,
+                                            &[("error", err.to_string())],
+                                        ));
+                                        default_java()
+                                    }
+                                };
+                            }
+                        }
                         let client_jar = installed.client_jar.clone().unwrap_or_default();
                         progress(tr(Text::MsgLoaderInstalling, &texts).to_string());
                         match fogueira_core::loaders::plan::ensure_loader_installed(
@@ -212,12 +250,7 @@ impl App {
                     }
                 }
             };
-            let major = instance.java_major_override.or_else(|| {
-                loader_plan
-                    .as_ref()
-                    .and_then(|plan| plan.java_major)
-                    .or(installed.plan.java_major)
-            });
+            let major = chosen_major;
             // Nenhum argumento Java mora no Rust: as flags (heap incluso)
             // são literais do driver de runtime (`runtime_flags`); os
             // argumentos editados da instância vão depois deles. Sem

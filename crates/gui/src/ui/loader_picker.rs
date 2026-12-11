@@ -23,7 +23,7 @@ pub(crate) fn loader_picker_page(state: &App) -> Element<'_, Message> {
     }
     for id in shown {
         list = list.push(
-            button(text(crate::ui::safe_text(*id)).size(16))
+            button(text(crate::ui::safe_text(id)).size(16))
                 .on_press(Message::PickLoaderVersion((*id).to_string()))
                 .width(Length::Fill),
         );

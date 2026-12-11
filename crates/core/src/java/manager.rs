@@ -81,10 +81,8 @@ pub fn find_java_exe(root: &Path) -> Option<PathBuf> {
 
 pub fn installed_java(paths: &Paths, major: u32, provider: Option<&str>) -> Option<PathBuf> {
     let base = paths.java().join(major.to_string());
-    if let Some(provider) = provider
-        && let Some(exe) = find_java_exe(&base.join(sanitize_id(provider)))
-    {
-        return Some(exe);
+    if let Some(provider) = provider {
+        return find_java_exe(&base.join(sanitize_id(provider)));
     }
     if let Ok(entries) = std::fs::read_dir(&base) {
         for entry in entries.flatten() {
@@ -302,6 +300,7 @@ fn detect_system_java(
     major: u32,
 ) -> Option<PathBuf> {
     let driver = registry.default_java_detector()?;
+    let candidates = java_candidate_paths();
     let mut ctx = std::collections::HashMap::new();
     ctx.insert("major".to_string(), Value::Number(major as f64));
     ctx.insert("os".to_string(), Value::str(runtime_os().to_string()));
@@ -313,7 +312,7 @@ fn detect_system_java(
     ctx.insert(
         "candidates".to_string(),
         Value::list(
-            java_candidate_paths()
+            candidates
                 .iter()
                 .map(|path| Value::str(path.to_string_lossy().into_owned()))
                 .collect(),
@@ -324,6 +323,20 @@ fn detect_system_java(
         return None;
     };
     let exe = PathBuf::from(&*path);
+    // O driver `runtime` só pode devolver caminho que o host ofereceu:
+    // a pasta gerenciada de JVMs ou um candidato de sistema. Sem isso um
+    // `.f` faria o núcleo executar (`-version`) qualquer binário do host.
+    let exe_real = std::fs::canonicalize(&exe).ok()?;
+    let in_java_dir = std::fs::canonicalize(paths.java())
+        .ok()
+        .is_some_and(|root| exe_real.starts_with(root));
+    let offered = candidates
+        .iter()
+        .filter_map(|candidate| std::fs::canonicalize(candidate).ok())
+        .any(|candidate| candidate == exe_real);
+    if !in_java_dir && !offered {
+        return None;
+    }
     if exe_java_major(&exe, driver) == Some(major) {
         Some(exe)
     } else {
@@ -348,14 +361,19 @@ pub fn ensure_java(
     {
         return Ok(exe);
     }
-    let driver = match provider {
-        Some(id) => registry
-            .by_id(id)
-            .filter(|driver| driver.is_domain_driver() && driver.has_capability("runtime")),
-        None => None,
-    }
-    .or_else(|| registry.first_with_capability("runtime"))
-    .ok_or_else(|| crate::languages::err(paths, Text::CoreErrorRuntimeNoDriver, &[]))?;
+    // Quem baixa JVM precisa declarar `runtime_versions`; o lado `load`
+    // (ex.: generic_runner) também tem a capacidade `runtime`, mas só
+    // descreve flags/detecção e não pode ser escolhido como provedor.
+    let driver = provider
+        .and_then(|id| registry.by_id_and_capability(id, "runtime"))
+        .filter(|driver| driver.has_function("runtime_versions"))
+        .or_else(|| {
+            registry
+                .with_capability("runtime")
+                .into_iter()
+                .find(|driver| driver.has_function("runtime_versions"))
+        })
+        .ok_or_else(|| crate::languages::err(paths, Text::CoreErrorRuntimeNoDriver, &[]))?;
     let runtime = super::runtime::FogoRuntime::new(driver);
     let candidates = runtime.versions(runtime_os(), runtime_arch(), major)?;
     let candidate = candidates
@@ -384,15 +402,20 @@ pub fn java_flags(
     let Ok(registry) = crate::drivers::DriverRegistry::load(paths, http.clone()) else {
         return Vec::new();
     };
-    let download_driver = provider
-        .and_then(|id| registry.by_id(id))
-        .filter(|driver| driver.is_domain_driver() && driver.has_capability("runtime"))
-        .or_else(|| registry.first_with_capability("runtime"));
-    // Flags vêm do par `load` do mesmo provedor (mesmo id na pasta
-    // `load`) ou do runner genérico marcado `default`; sem par, o
-    // próprio driver de download responde (driver único continua válido).
-    let driver =
-        download_driver.and_then(|driver| registry.java_load_driver(&driver.id).or(Some(driver)));
+    // Flags vêm do par `load` do provedor (mesmo id na pasta `load`), do
+    // runner genérico marcado `default` ou de qualquer driver `runtime`
+    // que de fato declare `runtime_flags`; nunca de um driver sem a função.
+    let driver = provider
+        .and_then(|id| registry.by_id_and_capability(id, "runtime"))
+        .filter(|driver| driver.has_function("runtime_flags"))
+        .or_else(|| provider.and_then(|id| registry.java_load_driver(id)))
+        .or_else(|| registry.default_java_detector())
+        .or_else(|| {
+            registry
+                .with_capability("runtime")
+                .into_iter()
+                .find(|driver| driver.has_function("runtime_flags"))
+        });
     match driver {
         Some(driver) => super::runtime::FogoRuntime::new(driver)
             .flags(major)

@@ -14,8 +14,8 @@ aqui.
 | Histórico por sessão de trabalho (nunca fonte de status) | [`docs/SESSIONS/`](SESSIONS/README.md) |
 
 **Versões:** marco único `v1`/`v2`… — tag `v1` é retroativa sobre a
-release 0.1.0 (mantida também como `v0.1.0`); a `v2` é a **2.0.0**
-(preparação concluída em 2026-12-10). Detalhes dos marcos:
+release 0.1.0 (mantida também como `v0.1.0`); a `v2` é a linha **2.0.x**
+(2.0.0 experimental + hotfix 2.0.1). Detalhes dos marcos:
 [`docs/STATUS.md`](STATUS.md) §Marcos de release.
 
 **Para retomar, leia [`AGENTS.md`](../AGENTS.md)** (e o `RULES.md` antes

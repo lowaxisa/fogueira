@@ -21,6 +21,8 @@ shaders/modpacks, JVM gerenciada por desempenho. Inspirado no SKLauncher.
 ## Layout
 
 ```
+crates/base/    fundação compartilhada (paths, erros, i18n, HTTP, logging) — ver ARCH §3.2
+crates/fogo/    linguagem Fogo (lexer, parser, interpretador, stdlib) — ver ARCH §3.2
 crates/core/    núcleo de domínio (testável headless) — ver ARCH §3.2
 crates/gui/     casca iced (app/ + ui/) — ver ARCH §3.3
 docs/PLAN.md    índice curto de documentos (sem conteúdo substantivo)

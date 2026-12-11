@@ -1,0 +1,12 @@
+[package]
+name = "fogueira-fogo"
+description = "Linguagem Fogo dos drivers do Fogueira: lexer, parser, interpretador e stdlib."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+fogueira-base = { path = "../base" }
+serde_json.workspace = true
+zip.workspace = true

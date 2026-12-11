@@ -11,6 +11,7 @@ use crate::instance::Instance;
 use crate::paths::Paths;
 
 use super::install::{InstalledVersion, maven_path_from_name};
+use super::version_args;
 
 #[derive(Debug, Clone)]
 pub struct LaunchSpec {
@@ -119,6 +120,17 @@ pub fn build_launch(
         .join(classpath_separator());
 
     let mut args: Vec<String> = Vec::new();
+    // Loader que troca a main class herda a versão base: seus args (jogo e
+    // JVM) precisam entrar junto, filtrados por rules. O vanilla declara a
+    // mesma main e já emite tudo, então não duplica.
+    let needs_base = loader.is_some_and(|loader| loader.inherits_from.is_some())
+        && loader.and_then(|loader| loader.main_class.as_deref()) != plan.main_class.as_deref();
+    let base = match (needs_base, installed.plan.version_json.as_ref()) {
+        (true, Some(json)) => {
+            version_args::read_base_args(json, plan.main_class.as_deref().unwrap_or_default())
+        }
+        _ => version_args::BaseLaunchArgs::default(),
+    };
     let loader_jvm: &[String] = loader
         .map(|loader| loader.jvm_args.as_slice())
         .unwrap_or(&[]);
@@ -140,7 +152,7 @@ pub fn build_launch(
             ],
         )
     };
-    for arg in plan.jvm_args.iter() {
+    for arg in plan.jvm_args.iter().chain(base.jvm.iter()) {
         args.push(subst_jvm(arg));
     }
     for flag in extra_jvm_args {
@@ -159,7 +171,23 @@ pub fn build_launch(
     let loader_game: &[String] = loader
         .map(|loader| loader.game_args.as_slice())
         .unwrap_or(&[]);
-    for arg in plan.game_args.iter().chain(loader_game.iter()) {
+    // Só injeta a base se nenhum plano já trouxe os args de autenticação
+    // (evita duplicar pares de argumentos do jogo).
+    let already_has_auth = plan
+        .game_args
+        .iter()
+        .chain(loader_game.iter())
+        .any(|arg| arg.contains("${auth_player_name}"));
+    let base_game: &[String] = if needs_base && !already_has_auth {
+        &base.game
+    } else {
+        &[]
+    };
+    for arg in base_game
+        .iter()
+        .chain(plan.game_args.iter())
+        .chain(loader_game.iter())
+    {
         args.push(substitute(
             arg,
             &[

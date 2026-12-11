@@ -1224,7 +1224,7 @@ dependencies = [
 
 [[package]]
 name = "fogueira"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "fogueira-core",
  "iced",
@@ -1233,19 +1233,37 @@ dependencies = [
 ]
 
 [[package]]
-name = "fogueira-core"
-version = "2.0.0"
+name = "fogueira-base"
+version = "2.0.1"
 dependencies = [
  "directories",
- "flate2",
- "md-5",
  "reqwest",
- "serde",
  "serde_json",
  "sha1 0.11.0",
  "sha2",
+]
+
+[[package]]
+name = "fogueira-core"
+version = "2.0.1"
+dependencies = [
+ "flate2",
+ "fogueira-base",
+ "fogueira-fogo",
+ "md-5",
+ "serde",
+ "serde_json",
  "tar",
  "uuid",
+ "zip",
+]
+
+[[package]]
+name = "fogueira-fogo"
+version = "2.0.1"
+dependencies = [
+ "fogueira-base",
+ "serde_json",
  "zip",
 ]
 

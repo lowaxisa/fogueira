@@ -3,7 +3,7 @@
 use std::io::Write as _;
 
 use fogueira_core::content::index::{ContentEntry, load_index, record_install};
-use fogueira_core::content::manage::{delete_content, toggle_content};
+use fogueira_core::content::manage::{delete_content, delete_content_file, toggle_content};
 use fogueira_core::content::scan::scan_installed;
 use fogueira_core::instance::{Instance, LoaderRef};
 use fogueira_core::loaders::ContentPaths;
@@ -120,5 +120,44 @@ fn scan_toggle_and_delete() {
     let index = load_index(&instance.dir(&paths));
     assert!(index.iter().all(|e| e.filename != "good.jar"));
 
+    let _ = std::fs::remove_dir_all(paths.root());
+}
+
+#[test]
+fn delete_content_file_keeps_the_index_entry() {
+    let paths = temp_paths("file-only");
+    let mut instance = Instance::new("Teste", "1.20.1", "tester");
+    instance.save(&paths).expect("salva instância");
+    let mods_dir = instance.game_dir(&paths).join("mods");
+    std::fs::create_dir_all(&mods_dir).expect("cria mods");
+    std::fs::write(mods_dir.join("old.jar.disabled"), mod_jar("[1.20,1.21)")).expect("escreve mod");
+    record_install(
+        &instance.dir(&paths),
+        ContentEntry {
+            source: Some("modrinth".to_string()),
+            project_id: Some("proj".to_string()),
+            version_id: Some("v2".to_string()),
+            filename: "old.jar".to_string(),
+            sha1: None,
+            enabled: true,
+            kind: "mod".to_string(),
+            name: "old".to_string(),
+        },
+    )
+    .expect("registra versão nova");
+    let item = scan_installed(&paths, &instance, &test_content_paths())
+        .expect("digitaliza")
+        .into_iter()
+        .find(|item| item.base_filename == "old.jar")
+        .expect("item antigo");
+    delete_content_file(&paths, &instance, &item).expect("remove só o arquivo antigo");
+    assert!(!mods_dir.join("old.jar.disabled").exists());
+    let index = load_index(&instance.dir(&paths));
+    assert!(
+        index
+            .iter()
+            .any(|entry| entry.version_id.as_deref() == Some("v2")),
+        "a entrada nova do índice sobrevive: {index:?}"
+    );
     let _ = std::fs::remove_dir_all(paths.root());
 }

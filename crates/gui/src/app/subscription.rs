@@ -33,6 +33,7 @@ pub(crate) fn subscription(state: &App) -> Subscription<Message> {
     };
     Subscription::batch([
         iced::time::every(tick).map(|_| Message::Tick),
+        iced::window::close_requests().map(|_| Message::Quit),
         iced::event::listen_with(|event, _status, _window| match event {
             iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
                 fullscreen_key(key, modifiers)

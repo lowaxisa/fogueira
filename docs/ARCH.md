@@ -27,7 +27,7 @@ foco em:
 ### Objetivos
 
 1. Simples de usar, leve e rápido de abrir.
-2. Tudo em Rust; um único binário (com GUI opcional via features).
+2. Tudo em Rust; um único binário portátil (GUI iced).
 3. Núcleo de domínio testável sem GUI (headless).
 4. Baixar apenas arquivos oficiais (Mojang/piston) e de fontes públicas
    (Modrinth). Nunca redistribuir o jogo.
@@ -51,7 +51,7 @@ foco em:
 | Arquivos    | `zip`, `tar`, `flate2`           | Jars, modpacks `.mrpack`, JVM `.zip`. |
 | Hash        | `sha1`, `sha2`                   | Verificação de downloads (Mojang usa SHA-1). |
 | Erros       | tipados manuais no core (`Display`/`Error` via `languages::Text`, sem `thiserror`) | Erros localizados do domínio. |
-| Logs        | `tracing` + `tracing-subscriber` | Diagnóstico e console do jogo. |
+| Logs        | log próprio (`logging.rs`)       | Sessão + espelho contínuo, com flush explícito. |
 | Datas dirs  | `directories`                    | `ProjectDirs` por SO + `FOGUEIRA_HOME`. |
 
 Decisões resolvidas (antigas questões abertas): a fonte embarcada de
@@ -119,7 +119,9 @@ fogueira/
 ├── AGENTS.md                 guia rápido (auto-carregado pelo opencode)
 ├── docs/PLAN.md              índice de documentos (este conjunto)
 ├── crates/
-│   ├── core/                 fogueira-core (lib, sem GUI)
+│   ├── base/                 fogueira-base (lib: paths, erros, i18n, HTTP, logging)
+│   ├── fogo/                 fogueira-fogo (lib: linguagem dos drivers)
+│   ├── core/                 fogueira-core (lib de domínio, sem GUI)
 │   └── gui/                  fogueira (bin, iced)
 └── target/
 ```
@@ -127,25 +129,22 @@ fogueira/
 O core é uma biblioteca pura. A GUI é uma casca fina que envia comandos e
 recebe eventos do core. Uma futura CLI poderá reutilizar o core.
 
-### 3.2 Árvore de módulos (`crates/core/src` + `crates/core/assets/` fora de `src/`)
+### 3.2 Árvore de módulos
+
+Quatro crates: `base` (fundação compartilhada), `fogo` (linguagem), `core`
+(domínio, reexporta `base` e `fogo`) e `gui` (casca iced).
+
+`crates/base/src` (pacote `fogueira-base`):
 
 ```
 lib.rs
 error.rs                 # FogueiraError + Result
 paths.rs                 # layout de diretórios (raiz portátil/ProjectDirs/FOGUEIRA_HOME)
-boot.rs                  # ensure_defaults: semeia drivers+idiomas (só onde faltam) e roda as rotinas de boot
-settings.rs              # preferências por usuário (users/<username>/settings.json)
-accounts.rs              # contas offline; pasta pelo nome literal, player_uuid v4 padrão (v3/v4/custom na edição)
-instance.rs              # Instance (folder é a identidade; sem id/UUID) + LoaderRef opaca (kind:version)
-logging.rs               # logs/fogueira-<sessão>.log + espelho fogueira.log (32 arqs/10 MB; BufWriter 64 KiB, flush a cada 64 linhas ou em ERROR)
-util.rs                  # filter_version_ids (busca por trecho)
-drivers.rs               # DriverRegistry genérico (só lê do disco)
-  seed.rs                  # (drivers/) tabela de seed/recriação do boot
-  routines.rs              # (drivers/) rotinas root de boot/periódicas
-  tests.rs                 # (drivers/) testes de gating de capacidades e registro
-languages.rs             # Language (struct do meta dos JSONs em disco, sem nenhum idioma conhecido)/Text -> mapa
-  seed.rs                  # (languages/) tabela de seed dos JSONs default
-  tests.rs                 # (languages/) testes de descoberta/paridade
+logging.rs               # logs/fogueira-<sessão>.log + espelho fogueira.log (32 arqs/10 MB; BufWriter 64 KiB, flush no tick/saída ou em ERROR)
+util.rs                  # utilitários pequenos
+languages.rs             # Language (meta dos JSONs em disco, sem idioma conhecido)/Text -> mapa
+  seed.rs                # tabela de seed dos JSONs default
+  tests.rs               # descoberta/paridade
   text.rs                # enum Text (variantes por local de uso)
   text_key.rs            # key(): chave do JSON de cada variante Text
   text_from.rs           # from_key(): chave do JSON -> variante
@@ -153,23 +152,44 @@ http/
   mod.rs                 # trait HttpClient + helpers (get_text, sha1/sha256, download_file)
   curl.rs                # CurlClient (padrão; curl do sistema via arquivos temp)
   reqwest.rs             # ReqwestClient (feature `reqwest`)
-fogo/                    # sub-linguagem Fogo (ver docs/FOGO.md)
-  mod.rs                 # FogoModule: carregar .f e chamar funções do contrato
-  lexer.rs               # tokens + linha/coluna (tolera BOM)
-  ast.rs                 # nós de expressão/statement
-  parser/                  # recursive descent por precedência (mod: cursor/parse; guards: tetos anti-aninhamento; stmt; expr)
-  value.rs               # Value, truthiness, igualdade, conversões
-  interp/                  # avaliador tree-walking + escopos + limites (mod: exec/eval; call; index)
-  stdlib/                  # builtins puros + registro (builtins diretos) + namespaces por capacidade (mod: helpers/path; pure; register; network; json)
-  fs_api.rs              # namespace fs escopado (root gravável / runtime read-only)
-  super_api.rs           # process.spawn/kill/wait + http.download (só root aceito)
-  error.rs               # FogoError com posição
+../assets/languages/     # 9 JSONs shipped (english é o meta.default)
+```
+
+`crates/fogo/src` (pacote `fogueira-fogo`, ver `docs/FOGO.md`):
+
+```
+lib.rs                   # FogoModule: carregar .f e chamar funções do contrato
+lexer.rs                 # tokens + linha/coluna (tolera BOM)
+ast.rs                   # nós de expressão/statement
+parser/                  # recursive descent por precedência (mod: cursor/parse; guards: tetos anti-aninhamento; stmt; expr)
+value.rs                 # Value, truthiness, igualdade, conversões
+interp/                  # avaliador tree-walking + escopos + limites (mod: exec/eval; call; index)
+stdlib/                  # builtins puros + registro (builtins diretos) + namespaces por capacidade (mod: helpers/path; pure; register; network; json)
+fs_api.rs                # namespace fs escopado (root gravável / runtime read-only)
+super_api.rs             # process.spawn/kill/wait + http.download (só root aceito)
+error.rs                 # FogoError com posição
+```
+
+`crates/core/src` (pacote `fogueira-core`):
+
+```
+lib.rs                   # reexporta fogueira_base::{error,http,logging,paths,util} e fogueira_fogo como fogo
+boot.rs                  # ensure_defaults: semeia drivers+idiomas (só onde faltam) e roda as rotinas de boot
+settings.rs              # preferências por usuário (users/<username>/settings.json)
+accounts.rs              # contas offline; pasta pelo nome literal, player_uuid v4 padrão (v3/v4/custom na edição)
+instance.rs              # Instance (folder é a identidade; sem id/UUID) + LoaderRef opaca (kind:version)
+languages.rs             # extensão de domínio: current_language/err (conta ativa + settings)
+drivers.rs               # DriverRegistry genérico (só lê do disco)
+  seed.rs                  # tabela de seed/recriação do boot
+  routines.rs              # rotinas root de boot/periódicas
+  tests.rs                 # testes de gating de capacidades e registro
 sources/
   mod.rs                 # tipos normalizados + trait ModSource + ContentKind
   runtime.rs             # FogoSource: adapta driver `source` ao trait
 minecraft/
   mod.rs                 # declarações do módulo minecraft
   game.rs                # FogoGame (capacidade `game`) -> GamePlan
+  version_args.rs        # merge dos args do JSON de versão herdado por loader
   install.rs             # executa plano: client/libraries/assets/natives (SHA-1, paralelo)
   launch.rs              # classpath/args/spawn com streaming
 java/
@@ -186,11 +206,10 @@ content/
   index.rs               # .fogueira-content.json (proveniência)
   manage.rs              # toggle (.disabled) / excluir
   version_range.rs       # faixas estilo Maven
-../assets/               # crates/core/assets/ (fora de src/) — defaults SOMENTE p/ o boot semear em disco
-  drivers/find/          # mojang.f, temurin.f, modrinth.f
-  drivers/load/          # vanilla.f, fabric.f, quilt.f, forge.f, neoforge.f, generic_runner.f
-  drivers/root/          # boot.f, routine.f, utils.f
-  languages/*.json       # 9 idiomas (english é o meta.default)
+../assets/drivers/       # defaults SOMENTE p/ o boot semear em disco
+  find/                  # mojang.f, temurin.f, modrinth.f
+  load/                  # vanilla.f, fabric.f, quilt.f, forge.f, neoforge.f, generic_runner.f
+  root/                  # boot.f, routine.f, utils.f
 # runtime (não shipped): <raiz>/drivers/misc/ criada vazia no boot — libs do usuário, ganham `module` no loader
 ```
 
@@ -227,7 +246,8 @@ ui/
 ```
 
 Jobs de rede/disco rodam em `std::thread` + `std::sync::mpsc`; a UI drena os
-canais no `Tick` (250 ms) da subscription. Nada de `tokio` na GUI por ora —
+canais no `Tick` (250 ms) da subscription. A GUI não usa runtime async próprio;
+a feature `tokio` do iced existe só para o relógio (`iced::time::every`) —
 o interpretador Fogo é `Rc` (não-`Send`), então cada job monta seu registro.
 
 ### 3.4 Modelo de concorrência
@@ -355,7 +375,8 @@ hoje o host baixa o corpo inteiro e escreve o destino.
    `${auth_player_name}`, `${version_name}`, `${game_directory}`,
    `${assets_root}`, `${assets_index_name}`, `${auth_uuid}`,
    `${auth_access_token}`, `${user_type}`, `${version_type}`,
-   `${clientid}`, `${auth_xuid}`, mais `--width`, `--height`.
+   `${clientid}`, `${auth_xuid}`. Resolução customizada fica desligada:
+   as rules que pedem `--width`/`--height` não casam (sem feature).
 6. **Spawn:** `std::process::Command` (+ threads para stdio), capturar
    stdout/stderr e emendar no console da UI (streaming). Registrar código
    de saída.
@@ -594,10 +615,13 @@ andamento e as traduções do idioma ativo.
 
 ## 7. Dependências atuais
 
-Workspace: `serde`, `serde_json`, `uuid`, `md-5`, `sha1`,
-`sha2`, `directories`, `zip`, `flate2`, `tar`, `iced` (GUI). O transporte
-HTTP padrão é o `curl` do sistema (`http::CurlClient`, sem build scripts);
-`reqwest` bloqueante fica atrás da feature `reqwest` do core. Faixas de
+Workspace em camadas: `fogueira-base` (paths, erros, i18n, HTTP, logging),
+`fogueira-fogo` (linguagem), `fogueira-core` (domínio; reexporta as duas) e
+`fogueira` (GUI iced). Dependências externas: `serde`, `serde_json`, `uuid`,
+`md-5`, `sha1`, `sha2`, `directories`, `zip`, `flate2`, `tar`, `iced` (GUI).
+O transporte HTTP padrão é o `curl` do sistema (`http::CurlClient`, sem build
+scripts); `reqwest` bloqueante fica atrás da feature `reqwest` propagada do
+core para a base. Faixas de
 versão são próprias (`content/version_range.rs`, estilo Maven + `~`/`^`).
 Dependências comentadas no `Cargo.toml` da raiz (`tracing`, `tokio`,
 `anyhow`, `semver`) seguem **não ativadas** — só entram quando um uso real

@@ -163,12 +163,17 @@ pub fn enforce_version_cache_limit(paths: &Paths, keep_id: &str) {
         return;
     }
     dirs.sort_by_key(|(modified, _, _)| *modified);
-    let excess = dirs.len() - MAX_CACHED_VERSIONS;
-    for (_, path, name) in dirs.iter().take(excess) {
+    let mut excess = dirs.len() - MAX_CACHED_VERSIONS;
+    for (_, path, name) in &dirs {
+        if excess == 0 {
+            break;
+        }
         if name == keep_id {
             continue;
         }
-        let _ = std::fs::remove_dir_all(path);
+        if std::fs::remove_dir_all(path).is_ok() {
+            excess -= 1;
+        }
     }
 }
 

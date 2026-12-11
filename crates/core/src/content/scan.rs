@@ -35,7 +35,10 @@ impl InstalledContent {
 
 fn is_candidate(kind: ContentKind, path: &std::path::Path) -> bool {
     if path.is_dir() {
-        return matches!(kind, ContentKind::Resourcepack | ContentKind::Datapack);
+        return matches!(
+            kind,
+            ContentKind::Resourcepack | ContentKind::Shader | ContentKind::Datapack
+        );
     }
     let name = path
         .file_name()

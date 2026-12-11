@@ -1,6 +1,6 @@
 //! Semeadura dos drivers default shipped (tabela de empacotamento
 //! + escrita dos arquivos padrão onde faltarem). Extraído de
-//! `drivers.rs`: responsabilidade única — boot/seed, sem lógica.
+//!   `drivers.rs`: responsabilidade única — boot/seed, sem lógica.
 
 use crate::error::{FogueiraError, Result};
 use crate::paths::Paths;

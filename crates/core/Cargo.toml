@@ -7,18 +7,16 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+fogueira-base = { path = "../base" }
+fogueira-fogo = { path = "../fogo" }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 md-5.workspace = true
-directories.workspace = true
-sha1.workspace = true
-sha2.workspace = true
 zip.workspace = true
 flate2.workspace = true
 tar.workspace = true
-reqwest = { workspace = true, optional = true }
 
 [features]
 default = []
-reqwest = ["dep:reqwest"]
+reqwest = ["fogueira-base/reqwest"]

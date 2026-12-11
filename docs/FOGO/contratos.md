@@ -12,11 +12,11 @@ nem roda processos. **Exceção:** a categoria `root` (§6.6) recebe o
 |------------|---------|
 | `source`   | `search`, `project`, `versions` (obrig.); `hash_lookup` (opc.) |
 | `loader`   | `loader_versions`, `loader_plan`; `content_paths` (obrig. no driver dono da instância) |
-| `runtime`  | `runtime_versions`; `runtime_flags` (opc.) |
+| `runtime`  | `runtime_versions`; `runtime_flags`, `java_exe`, `java_major` (opc.) |
 | `game`     | `game_versions`, `game_plan` |
 | `root`     | `start_on_boot(ctx)` (todo boot); `routine(ctx)` (periódico, `routine_sleep_time` do meta) |
 | `network`  | (stdlib) namespaces `http`/`archive` — sem ela, rede nem é instalada |
-| — (builtins) | registro entre módulos: `function_export`/`function_call` diretos, de todos e sem capacidade | `utils.f`, `routine.f`, `boot.f` |
+| — (builtins) | registro entre módulos: `function_export`/`function_call` diretos, de todos e sem capacidade (`utils.f`, `routine.f`, `boot.f`) |
 | `module`   | (marcador) nenhum namespace/função: lib fora do domínio — a seleção filtra `c != "module"`; `misc/` ganha no loader |
 
 ### 6.1 `meta()` (obrigatória)

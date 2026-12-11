@@ -208,6 +208,11 @@ impl App {
     }
 
     pub(crate) fn toggle_content(&mut self, key: &str) {
+        if self.content_rx.is_some() {
+            let message = self.tr(Text::MsgDownloadInProgress);
+            self.log(message);
+            return;
+        }
         let Some(item) = self
             .installed_content
             .iter()
@@ -242,6 +247,11 @@ impl App {
     }
 
     pub(crate) fn delete_content(&mut self, key: &str) {
+        if self.content_rx.is_some() {
+            let message = self.tr(Text::MsgDownloadInProgress);
+            self.log(message);
+            return;
+        }
         let Some(item) = self
             .installed_content
             .iter()
@@ -489,9 +499,19 @@ impl App {
                 ));
                 return;
             }
-            if let Err(err) =
+            // Mesmo nome base: a instalação já sobrescreveu o destino e o
+            // índice com a versão nova. Só sobra remover o arquivo antigo
+            // desativado (`.disabled`); nunca a entrada nova do índice.
+            let cleanup = if item.base_filename == new_file.filename {
+                if item.enabled {
+                    Ok(())
+                } else {
+                    fogueira_core::content::manage::delete_content_file(&paths, &instance, &item)
+                }
+            } else {
                 fogueira_core::content::manage::delete_content(&paths, &instance, &item)
-            {
+            };
+            if let Err(err) = cleanup {
                 fail(tr_repl(
                     Text::MsgInstallUpdateFailed,
                     &texts,

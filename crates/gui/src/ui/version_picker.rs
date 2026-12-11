@@ -20,7 +20,7 @@ pub(crate) fn version_picker_page(state: &App) -> Element<'_, Message> {
     }
     for id in shown {
         list = list.push(
-            button(text(safe_text(*id)).size(16))
+            button(text(safe_text(id)).size(16))
                 .on_press(Message::PickVersion((*id).to_string()))
                 .width(Length::Fill),
         );

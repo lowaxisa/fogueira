@@ -55,6 +55,13 @@ não aceitos nem recebem o namespace.
   separador `/` (a visão read-only dos drivers `runtime` usa esta
   sobre `java/`; sem escrita/mkdir/remove/rename nela).
 
+### Super API (`process`/`http.download`) — só `root` aceito
+- `process.spawn(argv, cwd?) -> handle`: `argv` é lista (`[programa, args...]`);
+  `cwd` relativo à raiz de dados. Nome sem separador é resolvido pelo PATH.
+- `process.kill(handle) -> boolean`, `process.wait(handle) -> código`.
+- `http.download(url, destino, sha1?)`: grava em `destino` relativo à raiz
+  de dados (cria pastas), conferindo o hash quando informado.
+
 ### Sonda de caminho (`path`) — só `runtime` e `root`
 - `path.exists(caminhoAbsoluto) -> boolean` — só testa existência
   (não lê nem lista). Instalado **só** para drivers com capacidade
@@ -79,6 +86,7 @@ não aceitos nem recebem o namespace.
 
 > **Sandbox:** sem acesso a arquivos/processos — **exceto** o namespace
 > `fs` dos drivers `root` (escopado à raiz de dados, sem `..`), a
+> super API `process.*`/`http.download` do `root` aceito, a
 > visão read-only `fs`/`path` dos drivers `runtime` e a rede
 > (`http`/`archive`) de quem declara `network`; namespaces de
 > capacidade só existem pós-meta p/ quem os declara. `env.get`

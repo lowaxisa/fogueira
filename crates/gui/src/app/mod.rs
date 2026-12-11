@@ -216,7 +216,6 @@ impl Default for App {
             .unwrap_or_default();
         let texts = fogueira_core::languages::dictionary(&paths, &language);
         let ready_status = fogueira_core::languages::tr(Text::StatusReady, &texts).to_string();
-        let default_player = fogueira_core::languages::tr(Text::CommonPlayer, &texts).to_string();
         let default_instance_name =
             fogueira_core::languages::tr(Text::CommonVanilla, &texts).to_string();
         let (pixels, size) = fire_icon(64);
@@ -232,7 +231,7 @@ impl Default for App {
             page: Page::Home,
             accounts: store.accounts,
             active_user,
-            player_name: default_player,
+            player_name: String::new(),
             java_provider,
             new_name: default_instance_name,
             new_version: String::new(),
@@ -305,11 +304,23 @@ impl Default for App {
             window_maximized: false,
             window_fullscreen: false,
         };
-        if let Some(first) = app.driver_infos.iter().find(|info| {
-            info.capabilities
-                .iter()
-                .any(|capability| capability == "source")
-        }) {
+        if let Some(first) = app
+            .driver_infos
+            .iter()
+            .find(|info| {
+                info.capabilities
+                    .iter()
+                    .any(|capability| capability == "source")
+                    && info.is_default
+            })
+            .or_else(|| {
+                app.driver_infos.iter().find(|info| {
+                    info.capabilities
+                        .iter()
+                        .any(|capability| capability == "source")
+                })
+            })
+        {
             app.explore_source = first.id.clone();
         }
         app.sync_edit_fields();
@@ -387,7 +398,12 @@ impl App {
             self.explore_source = self
                 .driver_infos
                 .iter()
-                .find(|info| info.capabilities.iter().any(|cap| cap == "source"))
+                .find(|info| info.capabilities.iter().any(|cap| cap == "source") && info.is_default)
+                .or_else(|| {
+                    self.driver_infos
+                        .iter()
+                        .find(|info| info.capabilities.iter().any(|cap| cap == "source"))
+                })
                 .map(|info| info.id.clone())
                 .unwrap_or_default();
         }
@@ -442,6 +458,14 @@ impl App {
             })
             .or((!self.instances.is_empty()).then_some(0));
         self.loaded_instance = None;
+        // A lista de conteúdo pertence à instância selecionada anterior:
+        // sem limpar, um toggle/exclusão depois desta troca operaria nos
+        // arquivos da instância errada.
+        self.installed_content.clear();
+        self.content_updates.clear();
+        self.content_update_rx = None;
+        self.content_scan_rx = None;
+        self.content_scan_instance = None;
         self.sync_edit_fields();
     }
     fn selected_instance(&self) -> Option<Instance> {

@@ -27,7 +27,7 @@ pub(crate) fn console_page(state: &App) -> Element<'_, Message> {
             button(text(state.tr(Text::ConsoleOpenLogs))).on_press(Message::OpenLogs),
         ]
         .spacing(8),
-        scrollable(body).height(Length::Fill),
+        scrollable(body).height(Length::Fill).anchor_bottom(),
     ]
     .spacing(10)
     .into()

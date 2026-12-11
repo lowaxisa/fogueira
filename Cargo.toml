@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/gui"]
+members = ["crates/base", "crates/fogo", "crates/core", "crates/gui"]
 
 [workspace.package]
-version = "2.0.0"
+version = "2.0.1"
 edition = "2024"
 license = "MIT"
 authors = ["Fogueira contributors"]

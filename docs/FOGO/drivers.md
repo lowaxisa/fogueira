@@ -71,7 +71,8 @@ tem padrão hardcoded de reserva.
 
 ## Drivers default e o boot
 
-Os `.f` do projeto ficam em `crates/core/assets/drivers/` no repositório, mas
+Os `.f` do projeto ficam em `crates/core/assets/drivers/` no repositório
+(os JSONs de idioma, em `crates/base/assets/languages/`), mas
 **nada vem embutido no runtime**: na primeira execução, o boot escreve os
 arquivos default daquela versão do build em `<raiz>/drivers/`
 (`find/`, `load/`, `root/`) — qualquer arquivo que faltar

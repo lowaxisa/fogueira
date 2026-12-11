@@ -313,6 +313,13 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                         state.say(message);
                     }
                 }
+            } else if state.install_rx.is_some() {
+                // Instalação em andamento: descartar o canal impede o
+                // lançamento no Done; a thread termina sozinha.
+                state.install_rx = None;
+                let message = state.tr(Text::MsgStoppingGame);
+                state.log(message.clone());
+                state.say(message);
             }
         }
         Message::SaveSettings => {
@@ -451,6 +458,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.drain_content();
             state.drain_content_scan();
             state.drain_content_update_check();
+            fogueira_core::logging::flush();
         }
         Message::WindowMinimize => {
             return iced::window::latest().then(|id| match id {
@@ -488,6 +496,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             if let Some(handle) = &mut state.handle {
                 let _ = handle.kill();
             }
+            fogueira_core::logging::flush();
             return iced::exit();
         }
     }

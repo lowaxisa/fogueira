@@ -1,7 +1,8 @@
 //! Conteúdo instalável (mods, texturas, shaders, datapacks, modpacks).
 //!
 //! A fonte sabe **buscar/baixar**; quem sabe **onde instalar** é o driver do
-//! loader da instância (`content_paths`). Sem loader, valem os padrões vanilla.
+//! loader da instância (`content_paths`). Sem loader não há instalação: o
+//! núcleo não fixa pasta padrão de nenhum jogo.
 
 pub mod index;
 pub mod manage;

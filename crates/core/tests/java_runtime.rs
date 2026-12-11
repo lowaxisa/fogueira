@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fogueira_core::fogo::value::Value;
 use fogueira_core::http::{HttpClient, HttpRequest, HttpResponse, sha256_hex};
-use fogueira_core::java::{FogoRuntime, RuntimeCandidate, ensure_runtime};
+use fogueira_core::java::{FogoRuntime, RuntimeCandidate, ensure_java, ensure_runtime};
 use fogueira_core::paths::Paths;
 
 fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -165,6 +165,21 @@ fn runtime_driver_parses_java_major() {
             }
         }
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn provider_without_runtime_versions_falls_back_to_download_driver() {
+    // generic_runner tem a capacidade `runtime`, mas é o lado load (flags/
+    // detecção): não pode ser escolhido como provedor de download.
+    let root = std::env::temp_dir().join(format!("fogueira-runtime-select-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let paths = Paths::with_root(&root);
+    fogueira_core::boot::ensure_defaults(&paths).expect("semeia defaults");
+    let http: Rc<dyn HttpClient> = Rc::new(MockRuntimeHttp::new());
+    let exe = ensure_java(&paths, &http, 21, Some("generic_runner"))
+        .expect("cai no driver temurin, que declara runtime_versions");
+    assert!(exe.is_file(), "JVM extraída: {}", exe.display());
     let _ = std::fs::remove_dir_all(&root);
 }
 

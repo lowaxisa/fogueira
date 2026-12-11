@@ -469,6 +469,23 @@ fn cache_keeps_three_versions() {
 }
 
 #[test]
+fn cache_keeps_three_even_when_the_kept_version_is_the_oldest() {
+    let paths = temp_paths("cache-limit-keep-old");
+    let root = paths.versions();
+    for id in ["v1", "v2", "v3", "v4"] {
+        let dir = root.join(id);
+        std::fs::create_dir_all(&dir).expect("cria versão");
+        std::fs::write(dir.join(format!("{id}.jar")), b"x").expect("escreve jar");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    fogueira_core::minecraft::enforce_version_cache_limit(&paths, "v1");
+    assert!(root.join("v1").exists(), "versão em uso fica");
+    let count = std::fs::read_dir(&root).expect("lê cache").count();
+    assert_eq!(count, 3, "o teto vale mesmo com a mais antiga em uso");
+    let _ = std::fs::remove_dir_all(paths.root());
+}
+
+#[test]
 fn natives_extract_and_are_idempotent() {
     let paths = temp_paths("natives");
     let mock = Rc::new(MockNativesHttp::new());
@@ -643,6 +660,7 @@ fn launch_merges_loader_classpath_and_args() {
         ensure_version_installed(&paths, &instance, &http, "1.20.1", &|_| {}).expect("instala");
     let account = fogueira_core::accounts::Account::offline("Steve").expect("conta");
     let loader = fogueira_core::loaders::LoaderPlan {
+        inherits_from: Some("1.20.1".to_string()),
         main_class: Some("net.fabricmc.loader.impl.launch.knot.KnotClient".to_string()),
         libraries: vec![fogueira_core::loaders::LoaderLibrary {
             name: "net.fabricmc:fabric-loader:0.16.0".to_string(),
@@ -680,5 +698,19 @@ fn launch_merges_loader_classpath_and_args() {
             .any(|arg| arg == "net.fabricmc.loader.impl.launch.knot.KnotClient")
     );
     assert!(spec.args.iter().any(|arg| arg == "--fabric"));
+    // A versão base herdada entra: args de jogo (usuário) e de JVM, sem
+    // duplicar o trio -cp/main que o loader declara.
+    assert!(
+        spec.args
+            .windows(2)
+            .any(|pair| pair == ["--username", "Steve"]),
+        "args-base do jogo presentes: {:?}",
+        spec.args
+    );
+    assert!(
+        spec.args.iter().any(|arg| arg == "-Xmx2G"),
+        "args-base da JVM presentes: {:?}",
+        spec.args
+    );
     let _ = std::fs::remove_dir_all(paths.root());
 }

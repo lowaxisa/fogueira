@@ -3,6 +3,7 @@
 pub mod game;
 pub mod install;
 pub mod launch;
+mod version_args;
 
 pub use game::{FogoGame, GamePlan, GameVersion};
 pub use install::{

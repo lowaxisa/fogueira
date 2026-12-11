@@ -66,6 +66,11 @@ pub struct GamePlan {
     /// em disco quando o `.f` muda). Genérico: o core não interpreta.
     #[serde(default)]
     pub driver_hash: String,
+    /// JSON cru da versão (formato público do manifesto) devolvido pelo
+    /// driver quando disponível. O host usa só para herdar args de launch
+    /// de loaders; não é fonte de identidade nem de download.
+    #[serde(default)]
+    pub version_json: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -263,5 +268,7 @@ fn parse_plan(value: &Value) -> Result<GamePlan> {
         libraries,
         asset_index,
         driver_hash: opt_string(value, "driver_hash").unwrap_or_default(),
+        version_json: get(value, "version_json")
+            .and_then(|raw| crate::fogo::stdlib::value_to_json(&raw).ok()),
     })
 }

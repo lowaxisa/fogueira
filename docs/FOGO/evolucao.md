@@ -15,4 +15,4 @@
 - **Toda evolução é documentada na mesma tarefa** (`RULES.md` →
   "Documentação: tudo documentado, sempre"): sintaxe em `sintaxe.md`,
   stdlib em `stdlib.md`, contrato em `contratos.md`, status em
-  `docs/PLAN.md` e registro em `docs/SESSIONS/`.
+  `docs/STATUS.md` e registro em `docs/SESSIONS/`.

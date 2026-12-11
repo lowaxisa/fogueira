@@ -78,7 +78,7 @@ impl LoaderRef {
         self.kind.is_empty()
     }
 
-    /// Forma textual `kind:version` (ou só o kind quando vanilla).
+    /// Forma textual `kind:version` (ou só o kind quando sem versão).
     pub fn label(&self) -> String {
         match &self.version {
             Some(version) => format!("{}:{version}", self.kind),

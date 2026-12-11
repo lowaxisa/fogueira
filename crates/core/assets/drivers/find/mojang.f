@@ -67,6 +67,8 @@ function game_plan(ctx)
   ver = fetch_json(entry.url)
   plan = {}
   plan.version_id = ver.id
+  // JSON cru para o host herdar args de loaders que estendem esta versão.
+  plan.version_json = ver
   plan.main_class = ver.mainClass
   plan.java_major = nil
   if ver.javaVersion != nil then plan.java_major = ver.javaVersion.majorVersion end

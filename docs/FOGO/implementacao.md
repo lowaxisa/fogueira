@@ -1,9 +1,9 @@
 ## 8. Implementação (Rust)
 
-Módulo `crates/core/src/fogo/` (**implementado**):
+Crate `crates/fogo/` (pacote `fogueira-fogo`, **implementado**):
 
 ```
-mod.rs        # FogoModule: carrega código, expõe call("search", ctx)
+lib.rs        # FogoModule: carrega código, expõe call("search", ctx)
 lexer.rs      # tokens + posição (linha/coluna)
 ast.rs        # nós (Expr, Stmt)
 parser/       # recursive descent por precedência: mod (cursor), guards (tetos), stmt, expr
@@ -27,7 +27,7 @@ error.rs      # FogoError com linha/coluna
   JSON `MAX_JSON_DEPTH = 256` (`stdlib/json.rs`, cobre dado construído em
   runtime com ciclo, ex.: `a = []; push(a, a)`).
 - Integração de rede: o builtin `http` usa um `HttpClient` injetado
-  (`crates/core/src/http/`: `mod.rs` com o contrato + helpers,
+  (`crates/base/src/http/`: `mod.rs` com o contrato + helpers,
   `curl.rs`, `reqwest.rs`). Transporte padrão = `curl` do sistema
   (`CurlClient`, sem build scripts); `reqwest` bloqueante atrás da feature
   `reqwest`. O interpretador é síncrono e roda em threads de job na GUI.

@@ -4,41 +4,36 @@
 //! vive em `crates/gui` e consome esta biblioteca. Manter o núcleo independente
 //! de UI permite testar o launcher de forma headless (ex.: via CLI futura).
 //!
-//! Organização (ver `docs/ARCH.md` §3.2):
+//! Organização (ver `docs/ARCH.md` §3.2). A fundação compartilhada mora em
+//! `fogueira-base` e a linguagem dos drivers em `fogueira-fogo`, reexportadas
+//! aqui para os consumidores continuarem usando `fogueira_core::...`:
 //! - [`accounts`]  — contas offline (UUID de jogador aleatório por conta).
 //! - [`instance`]  — modelo e diretórios de instâncias.
 //! - [`settings`]  — preferências globais persistidas.
-//! - [`paths`]     — resolução de diretórios de dados.
 //! - [`boot`]      — semear defaults (drivers, idiomas).
 //! - [`drivers`]   — registro genérico de drivers Fogo (só disco).
-//! - [`languages`] — idiomas da UI (`languages/*.json`).
-//! - [`logging`]   — log de sessão + espelho contínuo.
-//! - [`error`]     — tipo de erro unificado.
-//! - [`fogo`]      — sub-linguagem dos drivers (`.f`).
-//! - [`http`]      — transporte injetável (curl padrão / reqwest).
 //! - [`minecraft`] — instalação vanilla via driver `game` + launch.
 //! - [`java`]      — JVM gerenciada via driver `runtime`.
 //! - [`loaders`]   — planos de loader via drivers `loader`.
 //! - [`sources`]   — fontes via drivers `source` (tipos normalizados).
 //! - [`content`]   — mods/texturas/shaders/modpacks instalados.
+//! - [`fogo`]      — linguagem dos drivers (`fogueira-fogo`).
+//! - [`http`]/[`languages`]/[`logging`]/[`paths`]/[`error`]/[`util`]
+//!   — fundação compartilhada (`fogueira-base`).
 
 pub mod accounts;
 pub mod boot;
 pub mod content;
 pub mod drivers;
-pub mod error;
-pub mod fogo;
-pub mod http;
 pub mod instance;
 pub mod java;
 pub mod languages;
 pub mod loaders;
-pub mod logging;
 pub mod minecraft;
-pub mod paths;
 pub mod settings;
 pub mod sources;
-pub mod util;
 
-pub use error::{FogueiraError, Result};
-pub use paths::Paths;
+pub use fogueira_base::{error, http, logging, paths, util};
+pub use fogueira_fogo as fogo;
+
+pub use fogueira_base::{FogueiraError, Paths, Result};

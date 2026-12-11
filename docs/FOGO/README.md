@@ -17,9 +17,9 @@ executa a mecânica estável (download, hash, extração, classpath, launch, UI)
 
 | Capacidade | Funções do driver | Drivers embutidos |
 |------------|-------------------|-------------------|
-| `source`   | `search`, `project`, `versions`, `hash_lookup`?, `download`? | `modrinth.f` |
+| `source`   | `search`, `project`, `versions`, `hash_lookup`? (`download` é reservado/ignorado) | `modrinth.f` |
 | `loader`   | `loader_versions`, `loader_plan`, `content_paths` (obrig. no dono da instância) | `vanilla.f`, `fabric.f`, `quilt.f`, `forge.f`, `neoforge.f` |
-| `runtime`  | `runtime_versions`, `runtime_flags`? (+ visão `fs`/`path` read-only) | `temurin.f`, `generic_runner.f` |
+| `runtime`  | `runtime_versions`, `runtime_flags`?, `java_exe`?, `java_major`? (+ visão `fs`/`path` read-only) | `temurin.f`, `generic_runner.f` |
 | `game`     | `game_versions`, `game_plan` | `mojang.f` |
 | `root`     | `start_on_boot(ctx)` (`boot.f`, todo boot), `routine(ctx)` (`routine.f`, a cada `routine_sleep_time` do meta) — só pasta `root/` + capacidade `root` | `boot.f`, `routine.f` (`utils.f` mora em `root/` mas não é serviço: exporta helpers pelo builtin `function_call`) |
 | `network`  | (stdlib) namespaces `http` (`request`/`get`) e `archive` (`json_at`) | declarada pelos drivers de rede |

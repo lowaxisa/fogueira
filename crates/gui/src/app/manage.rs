@@ -90,13 +90,10 @@ impl App {
     }
 
     pub(crate) fn create_user(&mut self) {
+        // Nome de conta é ASCII válido por contrato; o texto traduzido é
+        // só placeholder da UI e nunca vira fallback persistido.
         let name = self.player_name.trim();
-        let fallback = self.tr(Text::CommonPlayer).to_string();
-        let name = if name.is_empty() {
-            fallback.as_str()
-        } else {
-            name
-        };
+        let name = if name.is_empty() { "Player" } else { name };
         let account = match Account::offline(name) {
             Ok(account) => account,
             Err(err) => {
@@ -201,6 +198,11 @@ impl App {
         if let Some(account) = self.active_account() {
             return Some(account);
         }
+        // Há conta mas nenhuma ativa: ativa a primeira em vez de criar outra.
+        if let Some(first) = self.accounts.first().map(|account| account.id) {
+            self.activate_user(first);
+            return self.active_account();
+        }
         self.create_user();
         self.active_account()
     }
@@ -297,6 +299,9 @@ impl App {
             instance.folder = new_folder;
         }
         let saved_folder = instance.folder_name();
+        if self.editing.is_some() {
+            self.editing = Some(saved_folder.clone());
+        }
         match instance.save(&self.paths) {
             Ok(()) => {
                 let message = self.tr(Text::MsgInstanceSaved);

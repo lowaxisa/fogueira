@@ -79,6 +79,18 @@
   os fixes de `FOGUEIRA_HOME`/`FOGUEIRA_NO_PORTABLE`/`meta.default` e
   o split de docs `PLAN`→`ARCH`/`STATUS`. Release **experimental**:
   Forge/NeoForge ainda sem validação ao vivo (ver Limitações).
+- **2.0.1 experimental HOTFIX (2026-12-11):** corrige a herança dos args do
+  JSON de versão por loaders (Fabric/Quilt/Forge/NeoForge), a JVM resolvida
+  antes do plano do loader, “Parar” durante a instalação, atualização de
+  conteúdo que apagava o arquivo novo, lista de conteúdo obsoleta ao trocar/
+  excluir instância, fechamento da janela com jogo órfão, `content_paths`
+  sem validação de traversal, caminho de Java detectado sem confinamento,
+  cache de versões acima do teto, `FOGUEIRA_HOME` relativa, `try` que
+  reiniciava o orçamento de passos, log de sessão curto em 0 KB (flush no
+  tick/saída) e a escolha do driver `runtime` genérico como provedor de
+  download. Estrutura: o Fogo saiu do core para a crate `fogueira-fogo` e a
+  fundação (paths/erros/i18n/HTTP/logging) para `fogueira-base`; o core
+  reexporta as duas. Release notes em `dist/release-v2.0.1/`.
 
 ## O que já funciona (tudo via drivers `.f`, núcleo genérico)
 
@@ -106,6 +118,8 @@ resolvidos por união de capacidades do `meta()` (`network`/`root`/
 
 ## Próximos passos
 
+- [ ] Publicar/validar a v2.0.1 (hotfix experimental) e confirmar os artefatos.
+
 - [ ] Atualizar instância importada de modpack quando o pack ganhar versão
   nova (link de proveniência do `.mrpack`).
 - [ ] Validar Forge/NeoForge ao vivo contra installers reais (processors).
@@ -113,8 +127,8 @@ resolvidos por união de capacidades do `meta()` (`network`/`root`/
 - [ ] Testes de integração headless (CLI interna só para testes).
 - [ ] Telemetria local de logs (básico feito: arquivo por sessão em
   `logs/`, espelho do console) e tratamento de erro amigável.
-- [ ] `auth/` online (futuro não implementado; arquitetura em
-  [`docs/ARCH.md`](ARCH.md) §3.2).
+- [ ]   `auth/` online (futuro não implementado; a arquitetura deverá ser
+  registrada em [`docs/ARCH.md`](ARCH.md) quando começar).
 
 ## Limitações conhecidas (documentadas, não bloqueantes)
 
@@ -152,3 +166,11 @@ resolvidos por união de capacidades do `meta()` (`network`/`root`/
 - Portabilidade pressupõe: escrita na pasta do exe, `curl` no PATH,
   internet nos primeiros downloads. Caches de driver de GPU/SO e
   preferências do processo do jogo (JVM) ficam fora do controle do app.
+- Backlog da auditoria do hotfix (não bloqueante): escrita de
+  `accounts.json`/`settings.json`/índice de conteúdo não é atômica; excluir
+  instância/usuário pode matar um jogo de outro alvo; as últimas linhas do
+  console podem se perder ao sair; layout mínimo da GUI não tem scroll;
+  `java_args` é dividido por espaço (sem suportar argumento com espaço);
+  nomes reservados do Windows não são recusados; cobertura de glifos do
+  `safe_text` e concorrência multi-instância seguem em aberto. Detalhes na
+  sessão de auditoria em `docs/SESSIONS/`.
