@@ -7,7 +7,7 @@
 //! a UI. Se não inicializado, as chamadas são no-op (nunca quebram o app).
 
 use std::fs::File;
-use std::io::{BufWriter, Write as _};
+use std::io::{LineWriter, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,18 +16,10 @@ use crate::error::{FogueiraError, Result};
 use crate::languages::{Text, tr_default_at};
 use crate::paths::Paths;
 
-/// Capacidade do buffer de cada arquivo de log (sessão + espelho).
-const BUFFER_CAPACITY: usize = 64 * 1024;
-/// Flush a cada N linhas (ou imediatamente em `ERROR`): a cauda não
-/// descarregada pode ficar no buffer (até 63 linhas) e se perde num crash —
-/// troca aceitável para um log de depuração, que troca dezenas de syscalls
-/// por linha por uma escrita só. A abertura/rotação de sessão e o flush
-/// explícito esvaziam o buffer.
-const FLUSH_EVERY_LINES: usize = 64;
-
 struct LogState {
-    files: Vec<BufWriter<File>>,
-    lines_since_flush: usize,
+    // LineWriter descarrega a cada `writeln!`: o log não depende de tick,
+    // de saída limpa nem de Drop (o estado global nunca é descartado).
+    files: Vec<LineWriter<File>>,
     path: Option<PathBuf>,
 }
 
@@ -37,7 +29,6 @@ fn state() -> &'static Mutex<LogState> {
     STATE.get_or_init(|| {
         Mutex::new(LogState {
             files: Vec::new(),
-            lines_since_flush: 0,
             path: None,
         })
     })
@@ -47,13 +38,11 @@ fn flush_guard(guard: &mut LogState) {
     for writer in guard.files.iter_mut() {
         let _ = writer.flush();
     }
-    guard.lines_since_flush = 0;
 }
 
-/// Esvazia os buffers dos arquivos de log (troca de sessão, tick da GUI e
-/// testes que leem o arquivo logo após escrever). O estado é global e nunca
-/// é descartado no fim do processo, então sem este flush a cauda bufferizada
-/// se perde e sessões curtas deixam o arquivo vazio em disco.
+/// Esvazia explicitamente os arquivos de log (troca de sessão e testes).
+/// A escrita normal já é line-buffered; este flush não é requisito para a
+/// sessão curta aparecer em disco.
 pub fn flush() {
     if let Ok(mut guard) = state().lock() {
         flush_guard(&mut guard);
@@ -188,13 +177,10 @@ pub fn init(paths: &Paths) -> Result<PathBuf> {
         let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
         // Troca de sessão: descarrega o buffer anterior antes de fechar.
         flush_guard(&mut guard);
-        guard.files = vec![BufWriter::with_capacity(BUFFER_CAPACITY, file)];
+        guard.files = vec![LineWriter::new(file)];
         if let Some(stable) = stable {
-            guard
-                .files
-                .push(BufWriter::with_capacity(BUFFER_CAPACITY, stable));
+            guard.files.push(LineWriter::new(stable));
         }
-        guard.lines_since_flush = 0;
         guard.path = Some(path.clone());
     }
     info(tr_default_at(
@@ -216,10 +202,6 @@ fn write(level: &str, message: &str) {
     if let Ok(mut guard) = state().lock() {
         for writer in guard.files.iter_mut() {
             let _ = writeln!(writer, "[{date} {time}] [{level}] {message}");
-        }
-        guard.lines_since_flush += 1;
-        if level == "ERROR" || guard.lines_since_flush >= FLUSH_EVERY_LINES {
-            flush_guard(&mut guard);
         }
     }
 }

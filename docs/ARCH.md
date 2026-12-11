@@ -51,7 +51,7 @@ foco em:
 | Arquivos    | `zip`, `tar`, `flate2`           | Jars, modpacks `.mrpack`, JVM `.zip`. |
 | Hash        | `sha1`, `sha2`                   | Verificação de downloads (Mojang usa SHA-1). |
 | Erros       | tipados manuais no core (`Display`/`Error` via `languages::Text`, sem `thiserror`) | Erros localizados do domínio. |
-| Logs        | log próprio (`logging.rs`)       | Sessão + espelho contínuo, com flush explícito. |
+| Logs        | log próprio (`logging.rs`)       | Sessão + espelho contínuo, line-buffered. |
 | Datas dirs  | `directories`                    | `ProjectDirs` por SO + `FOGUEIRA_HOME`. |
 
 Decisões resolvidas (antigas questões abertas): a fonte embarcada de
@@ -140,7 +140,7 @@ Quatro crates: `base` (fundação compartilhada), `fogo` (linguagem), `core`
 lib.rs
 error.rs                 # FogueiraError + Result
 paths.rs                 # layout de diretórios (raiz portátil/ProjectDirs/FOGUEIRA_HOME)
-logging.rs               # logs/fogueira-<sessão>.log + espelho fogueira.log (32 arqs/10 MB; BufWriter 64 KiB, flush no tick/saída ou em ERROR)
+logging.rs               # logs/fogueira-<sessão>.log + espelho fogueira.log (32 arqs/10 MB; LineWriter: cada linha vai ao disco)
 util.rs                  # utilitários pequenos
 languages.rs             # Language (meta dos JSONs em disco, sem idioma conhecido)/Text -> mapa
   seed.rs                # tabela de seed dos JSONs default
