@@ -40,3 +40,6 @@ A documentação do projeto vive em `docs/`:
 - [2026-12-10 — Overlay de criar instância também no Explorar, forçar reescrita das linguagens padrão, 9 idiomas](2026-12-10-explore-overlay-force-languages-9-languages.md)
 - [2026-12-10 — Categorias find/load/root, vanilla.f, mods no meta, RULES.md fechado](2026-12-10-categorias-find-load-root.md)
 - [2026-12-10 — Instâncias por nome em instances/<nome>/ (game dir direto), sem UUID no caminho](2026-12-10-instances-por-nome.md)
+- [2026-12-10 — Registro entre módulos renomeado (`register_function_call`/`register_function_export`, capacidade `module`), regra de documentação sempre, resíduos corrigidos](2026-12-10-module-register-docs-residues.md)
+- [2026-12-10 — Namespaces por capacidade (`register`/`network`, `core`/`module` fora), pasta `misc/`, RULES só regras](2026-12-10-register-network-misc.md)
+- [2026-12-10 — Capacidade `module` como filtro de domínio (`c != "module"`), `misc/` carimbada automaticamente no loader, `target/` limpo](2026-12-10-module-filter-misc-auto.md)
