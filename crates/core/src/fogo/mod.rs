@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::http::HttpClient;
+use crate::languages::{Text, tr_default};
 use ast::Stmt;
 use error::FogoError;
 use interp::{Env, Interpreter, new_env};
@@ -35,6 +36,25 @@ pub struct FogoModule {
     calls: Rc<stdlib::CallRegistry>,
 }
 
+/// Portões de namespace de um módulo, decididos **antes** do topo
+/// rodar a partir das capacidades sondadas do `meta()` (ver
+/// [`FogoModule::probe_meta`]): sem a capacidade, o namespace nem é
+/// instalado. `root`/`java_root` carregam a raiz escopada do `fs`.
+#[derive(Debug, Clone, Default)]
+pub struct ModuleGates {
+    /// Capacidade `register`: instala `register.function_export` +
+    /// `register.function_call`.
+    pub register: bool,
+    /// Capacidade `network`: instala `http` + `archive`.
+    pub network: bool,
+    /// Super API do root aceito (`fs` gravável + `process` + `path` +
+    /// `http.download`), escopada a esta raiz de dados.
+    pub root: Option<PathBuf>,
+    /// Visão read-only das JVMs (`fs` de `java/` + `path`), p/ drivers
+    /// com capacidade `runtime` (sem `module`).
+    pub java_root: Option<PathBuf>,
+}
+
 impl FogoModule {
     /// Estado da API `register` deste módulo (exports + chamador).
     pub fn api_state(&self) -> &Rc<stdlib::ModuleApiState> {
@@ -46,35 +66,54 @@ impl FogoModule {
         &self.calls
     }
 
-    /// Compila e executa o código de inicialização, expondo a biblioteca padrão
-    /// com o transporte HTTP informado.
+    /// Compila e executa o código de inicialização só com os builtins
+    /// puros (sem namespace de capacidade nenhum) — uso direto/testes.
     pub fn from_source(source: &str, http: Rc<dyn HttpClient>) -> Result<Self, FogoError> {
-        Self::from_source_with_fs(
+        Self::from_source_gated(
             source,
             http,
-            None,
             Rc::new(stdlib::CallRegistry::default()),
             "",
+            Rc::new(super_api::ProcessRegistry::default()),
+            ModuleGates::default(),
         )
     }
 
-    /// Como [`Self::from_source`], expondo também o namespace `fs`
-    /// (arquivos relativos a `fs_root`) — só para drivers `root`.
+    /// Como [`Self::from_source`], mas com os namespaces liberados
+    /// pelos `gates` instalados **antes** de executar o topo (presença
+    /// estrita: sem a capacidade sondada, o namespace nem existe).
     /// `calls` é o registro compartilhado do `DriverRegistry` dono;
     /// `caller_path` é o caminho do arquivo `.f` deste módulo.
-    pub fn from_source_with_fs(
+    pub fn from_source_gated(
         source: &str,
-        _http: Rc<dyn HttpClient>,
-        fs_root: Option<PathBuf>,
+        http: Rc<dyn HttpClient>,
         calls: Rc<stdlib::CallRegistry>,
         caller_path: impl Into<String>,
+        processes: Rc<super_api::ProcessRegistry>,
+        gates: ModuleGates,
     ) -> Result<Self, FogoError> {
         let source = source.strip_prefix('\u{feff}').unwrap_or(source);
         let tokens = lexer::tokenize(source)?;
         let stmts = parser::parse(tokens)?;
         let globals = new_env(None);
         let api_state = Rc::new(stdlib::ModuleApiState::new(caller_path));
-        stdlib::install(&globals, fs_root, api_state.clone());
+        stdlib::install_pure(&globals);
+        if gates.register {
+            stdlib::install_register(&globals, calls.clone(), api_state.clone());
+        }
+        if gates.network {
+            stdlib::install_network(&globals, http.clone());
+        }
+        if let Some(root) = &gates.root {
+            fs_api::install_fs(&globals, root.clone(), false);
+            stdlib::install_path_exists(&globals);
+            super_api::install_process(&globals, processes.clone(), root.clone());
+            super_api::install_http_download(&globals, http.clone(), root.clone());
+        }
+        if let Some(java_root) = &gates.java_root {
+            fs_api::install_fs(&globals, java_root.clone(), true);
+            stdlib::install_path_exists(&globals);
+        }
         let interp = Interpreter::new();
         interp.run_module(&stmts, &globals)?;
         Ok(Self {
@@ -85,42 +124,33 @@ impl FogoModule {
         })
     }
 
-    /// Instala os namespaces da capacidade `network` (`http` +
-    /// `archive`) — pós-meta, só p/ quem a declara.
-    pub fn install_network(&self, http: Rc<dyn HttpClient>) {
-        stdlib::install_network(&self.globals, http);
-    }
-
-    /// Instala `register.function_call` — pós-meta, só p/ quem
-    /// declara a capacidade `register` (o namespace `register` já
-    /// existe desde o load só com `function_export`, p/ a declaração
-    /// no topo do `.f`).
-    pub fn install_register_call(&self) {
-        stdlib::install_register_call(&self.globals, self.calls.clone(), self.api_state.clone());
-    }
-
-    /// Instala a super API (fs + process + http.download) — só para
-    /// drivers `root` aceitos, após o `meta()` declarar a capacidade.
-    /// Inclui o `path.exists` absoluto (sonda read-only).
-    pub fn install_super_api(
-        &self,
-        http: Rc<dyn HttpClient>,
-        root: PathBuf,
-        processes: Rc<super_api::ProcessRegistry>,
-    ) {
-        fs_api::install_fs(&self.globals, root.clone(), false);
-        stdlib::install_path_exists(&self.globals);
-        super_api::install_process(&self.globals, processes, root.clone());
-        super_api::install_http_download(&self.globals, http, root);
-    }
-
-    /// Visão read-only da pasta das JVMs (`fs` sem escrita) — drivers
-    /// com capacidade `runtime`: veem a fundo, não mexem, não executam.
-    /// Inclui o `path.exists` absoluto (sonda read-only dos candidatos
-    /// de Java do sistema, ex.: o runner genérico).
-    pub fn install_java_view(&self, java_root: PathBuf) {
-        fs_api::install_fs(&self.globals, java_root, true);
-        stdlib::install_path_exists(&self.globals);
+    /// Sonda o `meta()` **sem executar o resto do módulo**: compila,
+    /// declara só a função `meta` num ambiente com os builtins puros
+    /// e a chama. É daqui que saem as capacidades que ligam cada
+    /// namespace — inclusive `register`, antes do topo rodar.
+    pub fn probe_meta(source: &str) -> Result<Value, FogoError> {
+        let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+        let tokens = lexer::tokenize(source)?;
+        let stmts = parser::parse(tokens)?;
+        let meta_stmts: Vec<Stmt> = stmts
+            .into_iter()
+            .filter(|stmt| matches!(stmt, Stmt::FunctionDecl { name, .. } if name == "meta"))
+            .collect();
+        let globals = new_env(None);
+        stdlib::install_pure(&globals);
+        let interp = Interpreter::new();
+        interp.run_module(&meta_stmts, &globals)?;
+        let function = interp::env_get(&globals, "meta").ok_or_else(|| {
+            FogoError::runtime(
+                tr_default(
+                    Text::CoreErrorFogoFunctionNotDefined,
+                    &[("name", "meta".to_string())],
+                ),
+                0,
+                0,
+            )
+        })?;
+        interp.call_value(&function, Vec::new(), 0, 0)
     }
 
     /// Escopo global do módulo.
@@ -139,8 +169,16 @@ impl FogoModule {
     /// Chama uma função de topo com os argumentos dados (chamada externa:
     /// reinicia os limites de passos/profundidade).
     pub fn call(&self, name: &str, args: Vec<Value>) -> Result<Value, FogoError> {
-        let function = interp::env_get(&self.globals, name)
-            .ok_or_else(|| FogoError::runtime(format!("função '{name}' não definida"), 0, 0))?;
+        let function = interp::env_get(&self.globals, name).ok_or_else(|| {
+            FogoError::runtime(
+                tr_default(
+                    Text::CoreErrorFogoFunctionNotDefined,
+                    &[("name", name.to_string())],
+                ),
+                0,
+                0,
+            )
+        })?;
         self.interp.begin_call();
         self.interp.call_value(&function, args, 0, 0)
     }
@@ -149,8 +187,16 @@ impl FogoModule {
     /// aninhadas via `register.function_call` (outro módulo ou este mesmo),
     /// mantendo passos/profundidade acumulados da chamada externa.
     pub fn call_nested(&self, name: &str, args: Vec<Value>) -> Result<Value, FogoError> {
-        let function = interp::env_get(&self.globals, name)
-            .ok_or_else(|| FogoError::runtime(format!("função '{name}' não definida"), 0, 0))?;
+        let function = interp::env_get(&self.globals, name).ok_or_else(|| {
+            FogoError::runtime(
+                tr_default(
+                    Text::CoreErrorFogoFunctionNotDefined,
+                    &[("name", name.to_string())],
+                ),
+                0,
+                0,
+            )
+        })?;
         self.interp.call_value(&function, args, 0, 0)
     }
 
@@ -185,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn aritmetica_e_chamadas() {
+    fn arithmetic_and_calls() {
         let module = module(
             "function soma(a, b)\n  return a + b\nend\nfunction dobro(x)\n  return soma(x, x)\nend\n",
         );
@@ -218,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn for_em_lista_e_mapa() {
+    fn for_over_list_and_map() {
         let module = module(
             "function total(items)\n  sum = 0\n  for _, n in items do\n    sum = sum + n\n  end\n  return sum\nend\nfunction pares(m)\n  out = []\n  for k, v in m do\n    push(out, k .. \"=\" .. tostring(v))\n  end\n  return out\nend\n",
         );
@@ -242,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn concat_e_veracidade() {
+    fn concat_and_truthiness() {
         let module = module(
             "function rotulo(x)\n  return (x and \"sim\") or \"nao\"\nend\nfunction nome(n)\n  return \"mod-\" .. n\nend\n",
         );
@@ -261,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn try_except_captura_e_propaga() {
+    fn try_except_catches_and_propagates() {
         let module = module(
             "function seguro(x)\n  try\n    if x < 0 then error(\"negativo\") end\n    return \"ok:\" .. tostring(x)\n  except err\n    return \"capturou:\" .. err\n  end\nend\nfunction sem_erro_nomeado()\n  try\n    y = 10 / 0\n    return \"nunca\"\n  except\n    return \"dividiu\"\n  end\nend\nfunction retorno_dentro()\n  try\n    return \"dentro\"\n  except\n    return \"fora\"\n  end\nend\nfunction erro_no_tratador()\n  try\n    error(\"primeiro\")\n  except e\n    error(\"segundo:\" .. e)\n  end\nend\nfunction aninhado()\n  try\n    try\n      error(\"interno\")\n    except e1\n      error(\"externo\")\n    end\n  except e2\n    return \"pegou:\" .. e2\n  end\nend\nfunction tratou()\n  return \"tratou\"\nend\nfunction except_sem_nome()\n  try\n    error(\"x\")\n  except\n    tratou()\n    return tratou()\n  end\nend\n",
         );

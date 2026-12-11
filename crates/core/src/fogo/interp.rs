@@ -9,6 +9,8 @@ use super::error::FogoError;
 use super::value::{Function, Value};
 
 /// Ambiente lexical (escopo) com encadeamento para o escopo pai.
+use crate::languages::{Text, tr_default};
+
 pub type Env = Rc<RefCell<EnvData>>;
 
 /// Dados de um escopo.
@@ -124,7 +126,7 @@ impl Interpreter {
         self.steps.set(steps);
         if steps > self.max_steps {
             return Err(FogoError::runtime(
-                "limite de passos excedido (possível laço infinito)",
+                tr_default(Text::CoreErrorFogoStepLimit, &[]),
                 line,
                 col,
             ));
@@ -155,7 +157,7 @@ impl Interpreter {
                     }
                     _ => {
                         return Err(FogoError::runtime(
-                            "alvo de atribuição inválido",
+                            tr_default(Text::CoreErrorFogoInvalidAssignTarget, &[]),
                             target.line,
                             target.col,
                         ));
@@ -220,7 +222,10 @@ impl Interpreter {
                         .collect::<Vec<_>>(),
                     other => {
                         return Err(FogoError::runtime(
-                            format!("'for' espera list ou map, recebeu {}", other.type_name()),
+                            tr_default(
+                                Text::CoreErrorFogoForNotIterable,
+                                &[("type", other.type_name().to_string())],
+                            ),
                             iter.line,
                             iter.col,
                         ));
@@ -290,7 +295,10 @@ impl Interpreter {
             ExprKind::Str(s) => Ok(Value::str(s.clone())),
             ExprKind::Var(name) => env_get(env, name).ok_or_else(|| {
                 FogoError::runtime(
-                    format!("variável '{name}' não definida"),
+                    tr_default(
+                        Text::CoreErrorFogoUndefinedVariable,
+                        &[("name", name.to_string())],
+                    ),
                     expr.line,
                     expr.col,
                 )
@@ -325,7 +333,10 @@ impl Interpreter {
                     UnaryOp::Neg => match value {
                         Value::Number(n) => Ok(Value::Number(-n)),
                         other => Err(FogoError::runtime(
-                            format!("'-' espera number, recebeu {}", other.type_name()),
+                            tr_default(
+                                Text::CoreErrorFogoNegateNumber,
+                                &[("type", other.type_name().to_string())],
+                            ),
                             expr.line,
                             expr.col,
                         )),
@@ -394,13 +405,21 @@ impl Interpreter {
                     BinOp::Mul => a * b,
                     BinOp::Div => {
                         if b == 0.0 {
-                            return Err(FogoError::runtime("divisão por zero", at.line, at.col));
+                            return Err(FogoError::runtime(
+                                tr_default(Text::CoreErrorFogoDivisionByZero, &[]),
+                                at.line,
+                                at.col,
+                            ));
                         }
                         a / b
                     }
                     BinOp::Mod => {
                         if b == 0.0 {
-                            return Err(FogoError::runtime("módulo por zero", at.line, at.col));
+                            return Err(FogoError::runtime(
+                                tr_default(Text::CoreErrorFogoModuloByZero, &[]),
+                                at.line,
+                                at.col,
+                            ));
                         }
                         a % b
                     }
@@ -435,7 +454,7 @@ impl Interpreter {
             Value::Function(function) => {
                 if self.depth.get() >= self.max_depth {
                     return Err(FogoError::runtime(
-                        "profundidade de chamadas excedida",
+                        tr_default(Text::CoreErrorFogoCallDepth, &[]),
                         line,
                         col,
                     ));
@@ -447,7 +466,10 @@ impl Interpreter {
             }
             Value::Native(native) => native(args).map_err(|e| e.at(line, col)),
             other => Err(FogoError::runtime(
-                format!("'{}' não é chamável", other.type_name()),
+                tr_default(
+                    Text::CoreErrorFogoNotCallable,
+                    &[("type", other.type_name().to_string())],
+                ),
                 line,
                 col,
             )),
@@ -462,12 +484,18 @@ impl Interpreter {
         col: usize,
     ) -> Result<Value, FogoError> {
         if function.params.len() != args.len() {
-            let name = function.name.as_deref().unwrap_or("<anônima>");
+            let name = function
+                .name
+                .clone()
+                .unwrap_or_else(|| tr_default(Text::CoreErrorFogoAnonymousFunction, &[]));
             return Err(FogoError::runtime(
-                format!(
-                    "função '{name}' espera {} argumento(s), recebeu {}",
-                    function.params.len(),
-                    args.len()
+                tr_default(
+                    Text::CoreErrorFogoArgumentCount,
+                    &[
+                        ("name", name),
+                        ("expected", function.params.len().to_string()),
+                        ("got", args.len().to_string()),
+                    ],
                 ),
                 line,
                 col,
@@ -481,7 +509,7 @@ impl Interpreter {
             Flow::Return(value) => Ok(value),
             Flow::Normal => Ok(Value::Nil),
             Flow::Break => Err(FogoError::runtime(
-                "'break' usado fora de um laço",
+                tr_default(Text::CoreErrorFogoBreakOutsideLoop, &[]),
                 line,
                 col,
             )),
@@ -499,7 +527,10 @@ fn as_number(value: &Value, at: &Expr) -> Result<f64, FogoError> {
     match value {
         Value::Number(n) => Ok(*n),
         other => Err(FogoError::runtime(
-            format!("esperado number, recebeu {}", other.type_name()),
+            tr_default(
+                Text::CoreErrorFogoExpectedNumber,
+                &[("type", other.type_name().to_string())],
+            ),
             at.line,
             at.col,
         )),
@@ -510,14 +541,14 @@ fn as_index(value: &Value, line: usize, col: usize) -> Result<usize, FogoError> 
     match value {
         Value::Number(n) if n.is_finite() && *n >= 0.0 && n.fract() == 0.0 => Ok(*n as usize),
         Value::Number(_) => Err(FogoError::runtime(
-            "índice de lista deve ser inteiro não-negativo",
+            tr_default(Text::CoreErrorFogoListIndexInteger, &[]),
             line,
             col,
         )),
         other => Err(FogoError::runtime(
-            format!(
-                "índice de lista deve ser number, recebeu {}",
-                other.type_name()
+            tr_default(
+                Text::CoreErrorFogoListIndexNumber,
+                &[("type", other.type_name().to_string())],
             ),
             line,
             col,
@@ -529,9 +560,9 @@ fn map_key(value: &Value, line: usize, col: usize) -> Result<String, FogoError> 
     match value {
         Value::Str(s) => Ok(s.to_string()),
         other => Err(FogoError::runtime(
-            format!(
-                "chave de mapa deve ser string, recebeu {}",
-                other.type_name()
+            tr_default(
+                Text::CoreErrorFogoMapKeyString,
+                &[("type", other.type_name().to_string())],
             ),
             line,
             col,
@@ -546,7 +577,10 @@ fn get_index(container: &Value, key: &Value, line: usize, col: usize) -> Result<
             let list = list.borrow();
             list.get(idx).cloned().ok_or_else(|| {
                 FogoError::runtime(
-                    format!("índice {idx} fora dos limites (len={})", list.len()),
+                    tr_default(
+                        Text::CoreErrorFogoIndexOutOfRange,
+                        &[("index", idx.to_string()), ("len", list.len().to_string())],
+                    ),
                     line,
                     col,
                 )
@@ -557,7 +591,10 @@ fn get_index(container: &Value, key: &Value, line: usize, col: usize) -> Result<
             Ok(map.borrow().get(&key).cloned().unwrap_or(Value::Nil))
         }
         other => Err(FogoError::runtime(
-            format!("não é possível indexar {}", other.type_name()),
+            tr_default(
+                Text::CoreErrorFogoCannotIndex,
+                &[("type", other.type_name().to_string())],
+            ),
             line,
             col,
         )),
@@ -578,7 +615,10 @@ fn set_index(
             let len = list.len();
             if idx >= len {
                 return Err(FogoError::runtime(
-                    format!("índice {idx} fora dos limites (len={len})"),
+                    tr_default(
+                        Text::CoreErrorFogoIndexOutOfRange,
+                        &[("index", idx.to_string()), ("len", len.to_string())],
+                    ),
                     line,
                     col,
                 ));
@@ -592,7 +632,10 @@ fn set_index(
             Ok(())
         }
         other => Err(FogoError::runtime(
-            format!("não é possível indexar {}", other.type_name()),
+            tr_default(
+                Text::CoreErrorFogoCannotIndex,
+                &[("type", other.type_name().to_string())],
+            ),
             line,
             col,
         )),

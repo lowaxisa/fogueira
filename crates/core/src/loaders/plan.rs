@@ -315,7 +315,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn le_main_class_do_manifesto() {
+    fn reads_main_class_from_manifest() {
         use std::io::Write as _;
         let mut buf = Vec::new();
         {

@@ -44,7 +44,7 @@ fn source() -> FogoSource<'static> {
 }
 
 #[test]
-fn meta_exposta() {
+fn meta_is_exposed() {
     let source = source();
     assert_eq!(source.meta().id, "modrinth");
     assert_eq!(source.meta().name, "Modrinth");
@@ -54,7 +54,7 @@ fn meta_exposta() {
 }
 
 #[test]
-fn busca_normaliza_hits() {
+fn search_normalizes_hits() {
     let source = source();
     let results = source
         .search(&SearchQuery {
@@ -73,7 +73,7 @@ fn busca_normaliza_hits() {
 }
 
 #[test]
-fn versoes_e_arquivo_primario() {
+fn versions_and_primary_file() {
     let source = source();
     let versions = source
         .versions("abc", Some("1.20.1"), Some("fabric"))
@@ -88,7 +88,7 @@ fn versoes_e_arquivo_primario() {
 }
 
 #[test]
-fn projeto_e_hash_lookup() {
+fn project_and_hash_lookup() {
     let source = source();
     let project = source.project("abc").expect("projeto");
     assert_eq!(project.id, "abc");

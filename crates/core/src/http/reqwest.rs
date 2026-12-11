@@ -1,4 +1,5 @@
 use super::{HttpClient, HttpRequest, HttpResponse};
+use crate::languages::{Text, tr_default};
 
 /// Implementação real baseada em `reqwest` (bloqueante).
 pub struct ReqwestClient {
@@ -27,8 +28,12 @@ impl HttpClient for ReqwestClient {
     fn request(&self, req: HttpRequest) -> std::result::Result<HttpResponse, String> {
         super::validate_url(&req.url)?;
         super::validate_headers(&req.headers)?;
-        let method = reqwest::Method::from_bytes(req.method.as_bytes())
-            .map_err(|e| format!("método HTTP inválido '{}': {e}", req.method))?;
+        let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|e| {
+            tr_default(
+                Text::CoreErrorHttpBadMethod,
+                &[("method", req.method.clone()), ("error", e.to_string())],
+            )
+        })?;
         let mut builder = self.client.request(method, &req.url);
         for (k, v) in &req.headers {
             builder = builder.header(k, v);
@@ -55,8 +60,12 @@ impl HttpClient for ReqwestClient {
     fn download(&self, req: HttpRequest) -> std::result::Result<Vec<u8>, String> {
         super::validate_url(&req.url)?;
         super::validate_headers(&req.headers)?;
-        let method = reqwest::Method::from_bytes(req.method.as_bytes())
-            .map_err(|e| format!("método HTTP inválido '{}': {e}", req.method))?;
+        let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|e| {
+            tr_default(
+                Text::CoreErrorHttpBadMethod,
+                &[("method", req.method.clone()), ("error", e.to_string())],
+            )
+        })?;
         let mut builder = self.client.request(method, &req.url);
         for (k, v) in &req.headers {
             builder = builder.header(k, v);
@@ -72,7 +81,13 @@ impl HttpClient for ReqwestClient {
         // o corpo de erro da resposta.
         let status = resp.status();
         if !status.is_success() {
-            return Err(format!("HTTP {} ao baixar {}", status.as_u16(), req.url));
+            return Err(tr_default(
+                Text::CoreErrorHttpDownloadStatus,
+                &[
+                    ("status", status.as_u16().to_string()),
+                    ("url", req.url.clone()),
+                ],
+            ));
         }
         let bytes = resp.bytes().map_err(|e| e.to_string())?;
         Ok(bytes.to_vec())

@@ -57,7 +57,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn settings_sao_isoladas_por_usuario() {
+    fn settings_are_isolated_per_user() {
         let root =
             std::env::temp_dir().join(format!("fogueira-settings-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);

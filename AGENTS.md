@@ -65,9 +65,9 @@ cargo fmt --all
   categoria + chamadas `start_on_boot`/`routine` + stdlib); a regra
   da migração vive no `.f`, e arquivo problemático é pulado com log.
   Exportar/chamar função no registro é a capacidade **`register`**
-  (qualquer pasta, inclusive `misc/`): `register.function_export([...])`
-  no topo só vale p/ quem declara `register`, e só quem declara
-  `register` ganha `register.function_call`. Namespaces são por
+  (qualquer pasta, inclusive `misc/`): o namespace `register` só é
+  instalado p/ quem a declara (capacidades sondadas do `meta()`
+  antes do topo — chamar `function_export` sem ela derruba o load). Namespaces são por
   capacidade, presence-gated: `network` → `http`/`archive`,
   `root` → `fs`/`process`/`http.download`/`path` (só em `root/`),
   `runtime` → `fs` read-only de `java/` + `path`; builtins puros

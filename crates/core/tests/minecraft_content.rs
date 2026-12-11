@@ -56,7 +56,7 @@ impl HttpClient for MockContent {
 }
 
 #[test]
-fn conteudo_vai_para_a_pasta_do_loader() {
+fn content_goes_to_loader_folder() {
     let paths = temp_paths("content-loader");
     let loaders_dir = paths.drivers_dir().join("load");
     std::fs::create_dir_all(&loaders_dir).expect("cria loaders");
@@ -124,7 +124,7 @@ end
 }
 
 #[test]
-fn modpack_instala_arquivos_e_overrides() {
+fn modpack_installs_files_and_overrides() {
     let jar_bytes: &[u8] = b"jar-bytes";
     let jar_hash = sha1_hex(jar_bytes);
     let index_json = format!(
@@ -170,7 +170,7 @@ fn modpack_instala_arquivos_e_overrides() {
 }
 
 #[test]
-fn conteudo_rejeita_filename_com_traversal() {
+fn content_rejects_filename_traversal() {
     let paths = temp_paths("content-traversal");
     let http: Rc<dyn HttpClient> = Rc::new(MockContent {
         mrpack_zip: Vec::new(),
@@ -205,7 +205,7 @@ fn conteudo_rejeita_filename_com_traversal() {
 }
 
 #[test]
-fn modpack_rejeita_path_com_traversal() {
+fn modpack_rejects_path_traversal() {
     let jar_bytes: &[u8] = b"jar-bytes";
     let jar_hash = sha1_hex(jar_bytes);
     let index_json = format!(

@@ -28,7 +28,7 @@ fn check_common(version: &str, plan: &GamePlan) {
 
 #[test]
 #[ignore = "rede real: manifestos Mojang via curl (sem baixar jars)"]
-fn live_plan_por_era_de_args() {
+fn live_plan_per_args_era() {
     let root = std::env::temp_dir().join(format!("fogueira-mojang-live-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let paths = Paths::with_root(&root);

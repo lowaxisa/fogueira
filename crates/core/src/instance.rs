@@ -240,7 +240,7 @@ mod tests {
     }
 
     #[test]
-    fn pasta_eh_nome_sem_uuid_e_game_dir_direto() {
+    fn folder_is_name_without_uuid_direct_game_dir() {
         let paths = temp_paths("layout");
         let mut instance = Instance::new("Minha Instância!", "1.20.1", "tester");
         instance.save(&paths).expect("salva");
@@ -259,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn colisao_de_nome_erro_sem_sufixo() {
+    fn name_collision_errors_without_suffix() {
         let paths = temp_paths("colisao");
         let mut a = Instance::new("Teste", "1.20.1", "tester");
         a.save(&paths).expect("salva a");

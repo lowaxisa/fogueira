@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{HttpClient, HttpRequest, HttpResponse};
+use crate::languages::{Text, tr_default};
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -79,13 +80,22 @@ impl HttpClient for CurlClient {
                     }
                     Err(e) => {
                         cleanup();
-                        Err(format!("ler corpo do download: {e}"))
+                        Err(tr_default(
+                            Text::CoreErrorCurlReadBody,
+                            &[("error", e.to_string())],
+                        ))
                     }
                 }
             }
             Ok(response) => {
                 cleanup();
-                Err(format!("HTTP {} ao baixar {}", response.status, req.url))
+                Err(tr_default(
+                    Text::CoreErrorHttpDownloadStatus,
+                    &[
+                        ("status", response.status.to_string()),
+                        ("url", req.url.clone()),
+                    ],
+                ))
             }
             Err(e) => {
                 cleanup();
@@ -156,7 +166,7 @@ impl CurlClient {
 
         let output = cmd
             .output()
-            .map_err(|e| format!("não foi possível executar 'curl': {e}"))?;
+            .map_err(|e| tr_default(Text::CoreErrorCurlExec, &[("error", e.to_string())]))?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let detail = stderr.trim();
@@ -166,15 +176,21 @@ impl CurlClient {
                 .map(|code| code.to_string())
                 .unwrap_or_else(|| "?".to_string());
             if detail.is_empty() {
-                return Err(format!("curl falhou (código {code}, sem detalhes)"));
+                return Err(tr_default(
+                    Text::CoreErrorCurlFailedNoDetail,
+                    &[("code", code)],
+                ));
             }
-            return Err(format!("curl falhou (código {code}): {detail}"));
+            return Err(tr_default(
+                Text::CoreErrorCurlFailed,
+                &[("code", code), ("detail", detail.to_string())],
+            ));
         }
 
         let status = String::from_utf8_lossy(&output.stdout)
             .trim()
             .parse::<u16>()
-            .map_err(|_| "curl: status HTTP inválido".to_string())?;
+            .map_err(|_| tr_default(Text::CoreErrorCurlBadStatus, &[]))?;
         let headers = std::fs::read_to_string(headers_path)
             .map(|text| parse_headers(&text))
             .unwrap_or_default();
@@ -221,7 +237,7 @@ mod tests {
     use super::proto_flags;
 
     #[test]
-    fn proto_flags_usam_virgula() {
+    fn proto_flags_use_comma() {
         let flags = proto_flags();
         // Regressão da release 0.1.0: `=http:https` (dois-pontos) quebrava
         // toda requisição do CurlClient com código 2 no curl.

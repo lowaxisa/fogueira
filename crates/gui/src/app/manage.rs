@@ -138,9 +138,9 @@ impl App {
         kind: fogueira_core::accounts::PlayerUuidKind,
     ) {
         let kind_label = match kind {
-            fogueira_core::accounts::PlayerUuidKind::V3 => "3",
-            fogueira_core::accounts::PlayerUuidKind::V4 => "4",
-            fogueira_core::accounts::PlayerUuidKind::Custom => "custom",
+            fogueira_core::accounts::PlayerUuidKind::V3 => "3".to_string(),
+            fogueira_core::accounts::PlayerUuidKind::V4 => "4".to_string(),
+            fogueira_core::accounts::PlayerUuidKind::Custom => self.tr(Text::AccountUuidCustom),
         };
         let mut store = AccountStore::load(&self.paths).unwrap_or_default();
         match store.regenerate_uuid(id, kind) {
@@ -153,10 +153,7 @@ impl App {
                 self.refresh_accounts();
                 // O valor do UUID nunca vai para status/console/log: só o
                 // tipo gerado ("UUID v4 gerado.").
-                let message = self.tr_repl(
-                    Text::MsgUuidRegenerated,
-                    &[("kind", kind_label.to_string())],
-                );
+                let message = self.tr_repl(Text::MsgUuidRegenerated, &[("kind", kind_label)]);
                 self.say(message);
             }
             None => {

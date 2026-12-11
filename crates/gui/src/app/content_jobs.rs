@@ -228,15 +228,27 @@ impl App {
                 (|| -> Result<Vec<fogueira_core::content::scan::InstalledContent>, String> {
                     let registry = fogueira_core::drivers::DriverRegistry::load(&paths, http)
                         .map_err(|err| err.to_string())?;
-                    let loader_paths = if instance.loader.is_default() {
-                        fogueira_core::loaders::ContentPaths::default()
-                    } else {
-                        registry
+                    let loader_paths = {
+                        let driver = registry
                             .by_id(&instance.loader.kind)
-                            .map(|driver| {
-                                fogueira_core::loaders::FogoLoader::new(driver).content_paths()
-                            })
-                            .unwrap_or_default()
+                            .filter(|driver| driver.has_capability("loader"))
+                            .or_else(|| {
+                                registry
+                                    .with_capability("loader")
+                                    .into_iter()
+                                    .find(|driver| driver.info().is_default)
+                            });
+                        match driver {
+                            Some(driver) => fogueira_core::loaders::FogoLoader::new(driver)
+                                .content_paths()
+                                .map_err(|err| err.to_string())?,
+                            None => {
+                                return Err(fogueira_core::languages::tr_default(
+                                    fogueira_core::languages::Text::CoreErrorNoLoaderDriver,
+                                    &[],
+                                ));
+                            }
+                        }
                     };
                     fogueira_core::content::scan::scan_installed(&paths, &instance, &loader_paths)
                         .map_err(|err| err.to_string())

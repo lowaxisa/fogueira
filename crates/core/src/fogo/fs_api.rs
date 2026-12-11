@@ -9,6 +9,7 @@ use super::error::FogoError;
 use super::interp::{Env, env_define};
 use super::stdlib::{arg, as_string, err, native};
 use super::value::Value;
+use crate::languages::{Text, tr_default};
 
 /// Confere se `path` fica dentro de `root` **de verdade** (canônico):
 /// a resolução lexical acima não pega symlink/junção dentro da raiz
@@ -38,11 +39,19 @@ pub(crate) fn fs_resolve(root: &Path, rel: &str) -> Result<PathBuf, FogoError> {
         match component {
             Component::Normal(part) => out.push(part),
             Component::CurDir => {}
-            _ => return Err(err(format!("fs: caminho fora da raiz: {rel}"))),
+            _ => {
+                return Err(err(tr_default(
+                    Text::CoreErrorFogoFsOutsideRoot,
+                    &[("path", rel.to_string())],
+                )));
+            }
         }
     }
     if !canonical_within(root, &out) {
-        return Err(err(format!("fs: caminho fora da raiz: {rel}")));
+        return Err(err(tr_default(
+            Text::CoreErrorFogoFsOutsideRoot,
+            &[("path", rel.to_string())],
+        )));
     }
     Ok(out)
 }
@@ -57,29 +66,37 @@ pub(crate) fn fs_path_arg(
     fs_resolve(root, &rel)
 }
 
+/// Monta o erro de E/S do namespace `fs` localizado (`{ctx}: {path}: {error}`).
+fn fs_io_error(ctx: &str, path: &Path, error: std::io::Error) -> String {
+    tr_default(
+        Text::CoreErrorFogoFsIo,
+        &[
+            ("ctx", ctx.to_string()),
+            ("path", path.display().to_string()),
+            ("error", error.to_string()),
+        ],
+    )
+}
+
 fn fs_read(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.read: caminho")?;
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| err(format!("fs.read: {}: {e}", path.display())))?;
+    let path = fs_path_arg(root, &args, 0, "fs.read")?;
+    let text = std::fs::read_to_string(&path).map_err(|e| err(fs_io_error("fs.read", &path, e)))?;
     Ok(Value::str(text))
 }
 
 fn fs_write(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.write: caminho")?;
-    let contents = as_string(arg(&args, 1, "fs.write:")?, "fs.write: conteúdo")?;
+    let path = fs_path_arg(root, &args, 0, "fs.write")?;
+    let contents = as_string(arg(&args, 1, "fs.write:")?, "fs.write")?;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| err(format!("fs.write: {}: {e}", parent.display())))?;
+        std::fs::create_dir_all(parent).map_err(|e| err(fs_io_error("fs.write", parent, e)))?;
     }
-    std::fs::write(&path, contents)
-        .map_err(|e| err(format!("fs.write: {}: {e}", path.display())))?;
+    std::fs::write(&path, contents).map_err(|e| err(fs_io_error("fs.write", &path, e)))?;
     Ok(Value::Nil)
 }
 
 fn fs_list(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.list: caminho")?;
-    let entries =
-        std::fs::read_dir(&path).map_err(|e| err(format!("fs.list: {}: {e}", path.display())))?;
+    let path = fs_path_arg(root, &args, 0, "fs.list")?;
+    let entries = std::fs::read_dir(&path).map_err(|e| err(fs_io_error("fs.list", &path, e)))?;
     let mut names: Vec<String> = entries
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
@@ -91,7 +108,7 @@ fn fs_list(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
 /// Lista recursiva (relativo a `root`, separador `/`) — "ver a fundo":
 /// p/ drivers `runtime` olharem a pasta das JVMs sem poder mexer nela.
 fn fs_list_recursive(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let base = fs_path_arg(root, &args, 0, "fs.list_recursive: caminho")?;
+    let base = fs_path_arg(root, &args, 0, "fs.list_recursive")?;
     let mut out: Vec<String> = Vec::new();
     let mut stack: Vec<(PathBuf, String)> = vec![(base.clone(), String::new())];
     while let Some((dir, prefix)) = stack.pop() {
@@ -130,45 +147,46 @@ fn fs_list_recursive(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> 
 }
 
 fn fs_exists(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.exists: caminho")?;
+    let path = fs_path_arg(root, &args, 0, "fs.exists")?;
     Ok(Value::Bool(path.exists()))
 }
 
 fn fs_mkdir(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.mkdir: caminho")?;
-    std::fs::create_dir_all(&path)
-        .map_err(|e| err(format!("fs.mkdir: {}: {e}", path.display())))?;
+    let path = fs_path_arg(root, &args, 0, "fs.mkdir")?;
+    std::fs::create_dir_all(&path).map_err(|e| err(fs_io_error("fs.mkdir", &path, e)))?;
     Ok(Value::Nil)
 }
 
 fn fs_remove(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.remove: caminho")?;
+    let path = fs_path_arg(root, &args, 0, "fs.remove")?;
     // `fs.remove("")`/`"."` resolveria para a própria raiz: recusar
     // apagar a árvore inteira (mesmo p/ root, que tem poder total).
     if path.as_path() == root {
-        return Err(err("fs.remove: recusado remover a raiz"));
+        return Err(err(tr_default(Text::CoreErrorFogoFsRemoveRoot, &[])));
     }
     let removed = if path.is_dir() {
         std::fs::remove_dir_all(&path)
     } else {
         std::fs::remove_file(&path)
     };
-    removed.map_err(|e| err(format!("fs.remove: {}: {e}", path.display())))?;
+    removed.map_err(|e| err(fs_io_error("fs.remove", &path, e)))?;
     Ok(Value::Nil)
 }
 
 fn fs_rename(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let from = fs_path_arg(root, &args, 0, "fs.rename: origem")?;
-    let to = fs_path_arg(root, &args, 1, "fs.rename: destino")?;
+    let from = fs_path_arg(root, &args, 0, "fs.rename")?;
+    let to = fs_path_arg(root, &args, 1, "fs.rename")?;
     if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| err(format!("fs.rename: {}: {e}", parent.display())))?;
+        std::fs::create_dir_all(parent).map_err(|e| err(fs_io_error("fs.rename", parent, e)))?;
     }
     std::fs::rename(&from, &to).map_err(|e| {
-        err(format!(
-            "fs.rename: {} -> {}: {e}",
-            from.display(),
-            to.display()
+        err(tr_default(
+            Text::CoreErrorFogoFsIo,
+            &[
+                ("ctx", "fs.rename".to_string()),
+                ("path", format!("{} -> {}", from.display(), to.display())),
+                ("error", e.to_string()),
+            ],
         ))
     })?;
     Ok(Value::Nil)

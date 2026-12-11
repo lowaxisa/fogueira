@@ -86,10 +86,11 @@ Toda capacidade que libera algo libera um **namespace** — sem a
 capacidade, o namespace nem é instalado (presença, como o `fs`):
 
 - `register` → namespace `register` (`function_call`/
-  `function_export`): permite usar o registro. Sem ela,
-  `function_call` não é instalado e export é ignorado; ser
-  `root` sozinho não dá registro. O namespace **`core`** não
-  existe mais.
+  `function_export`): permite usar o registro. Sem ela, o
+  namespace nem é instalado (as capacidades são sondadas do
+  `meta()` antes do topo rodar: chamar `function_export` no topo
+  sem a capacidade derruba o load do driver); ser `root` sozinho
+  não dá registro. O namespace **`core`** não existe mais.
 - `module` → **nenhum namespace**: é o marcador genérico de
   lib/módulo fora do domínio. A seleção de domínio filtra
   `c != "module"`; `misc/` ganha a capacidade automaticamente

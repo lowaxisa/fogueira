@@ -13,7 +13,10 @@ use iced::Theme;
 
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
-        let message = format!("PANIC: {info}");
+        let message = fogueira_core::languages::tr_default(
+            fogueira_core::languages::Text::LogPanic,
+            &[("message", format!("{info}"))],
+        );
         fogueira_core::logging::error(&message);
         eprintln!("{message}");
     }));

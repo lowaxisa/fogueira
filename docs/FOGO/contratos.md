@@ -159,20 +159,30 @@ function loader_plan(ctx) -> plan end             -- obrigatória
 }
 ```
 
+- **`args.jvm` fecha com o trio do lançamento:** os últimos três tokens
+  são `-cp`, `${classpath}` e a main class, declarados **pelo driver do
+  loader** (o host só substitui `${classpath}`/`${natives_directory}`/
+  `${launcher_name}`/`${launcher_version}` e anexa os `game` args depois;
+  o campo `main_class` do plano é só informativo). As flags do driver de
+  runtime e os `java_args` da instância vêm **antes** desse trio.
+
 Execução no núcleo (mecânica estável): baixar `files`/`libraries` (verificando
-hashes) → mesclar `version_json`/`inherits_from` sobre o JSON base → aplicar
-`main_class`/`args`/classpath → rodar `processors` com a JVM gerenciada → lançar.
+hashes) → mesclar `version_json`/`inherits_from` sobre o JSON base → substituir
+os placeholders dos `args` → rodar `processors` com a JVM gerenciada → lançar.
 
 Como montar o plano (quais endpoints consultar, quais campos extrair) é
 decisão de cada driver: o host consome **sempre o mesmo formato** acima —
 `libraries`, `files`, `processors`, `args` e `data` — qualquer que seja a
 origem dos dados no `.f`.
 
-- **Conteúdo:** `content_paths(ctx)` (opcional) devolve
+- **Conteúdo:** `content_paths(ctx)` (obrigatória no driver dono da
+  instância) devolve
   `{ mod = "mods", resourcepack = "resourcepacks", shader = "shaderpacks", datapack = "datapacks" }`
   — os subdiretórios do game dir onde cada tipo deve ser instalado **nesta**
   instalação. Quem sabe onde colocar cada coisa é o driver do loader da
-  instância; a fonte só sabe buscar/baixar. Sem a função, valem esses padrões.
+  instância; a fonte só sabe buscar/baixar. Sem a função ou sem um dos quatro
+  campos, instalar/listar conteúdo dessa instância é erro — não há padrão no
+  núcleo.
 
 ### 6.4 Capacidade `runtime` (JVM)
 
@@ -192,6 +202,17 @@ function runtime_flags(ctx) -> [string] end      -- opcional
   ex.: `["-Xms2G", "-Xmx2G", "-XX:+UseG1GC", ...]`. Nenhum argumento Java —
   nem os de memória — mora no núcleo: sem a função, nenhuma flag extra é
   adicionada. Os argumentos editados por instância vêm depois dessas flags.
+- `java_exe(ctx)` (lado *load* do detector): `ctx` = `{ major, os, arch,
+  java_dir, candidates }`; devolve o **caminho** do executável ou `nil`.
+  O driver `runtime` enxerga `java/` read-only (`fs`) e sonda
+  `path.exists` nos candidatos — olha e devolve caminho, não executa nada.
+- `java_major(ctx)`: `ctx` = `{ output }` (saída completa de
+  `java -version`); devolve o **major** numérico ou `nil` (ex.: `"1.8.0_392"`
+  → 8 no esquema legado, `"17.0.9"` → 17). Sem a função, nenhum candidato
+  de sistema é aceito (a detecção é só um atalho antes do download).
+- **Shipped:** `temurin.f` (`find/`, download — candidatos via Adoptium)
+  e `generic_runner.f` (`load/`, par de qualquer runtime pelo `id` ou
+  `default = true`: `runtime_flags` + `java_exe` + `java_major`).
 
 ### 6.5 Capacidade `game` (manifesto e plano de instalação)
 
@@ -233,8 +254,9 @@ function game_plan(ctx) -> plan end                              -- obrigatória
   montada do modelo `objects_url` do plano (`{prefix}`/`{hash}`).
 - Versões legadas (pré-1.13) não têm `arguments`: nelas o driver do jogo
   divide a string `minecraftArguments` em `game_args` (`jvm_args` fica
-  vazio; o host adiciona `-cp`, as flags declaradas pelo driver de runtime
-  e os argumentos da instância).
+  vazio; o trio `-cp`/`${classpath}`/main class é declarado pelo loader
+  de init — ver §6.3 — e o host só substitui placeholders, anexando as
+  flags de runtime/instância antes dele).
 - Natives nas versões atuais vêm como libraries separadas
   (`<coord>:natives-<os>` com `rules`): entram como artifacts comuns no
   classpath e o LWJGL extrai; o campo `natives` legado (mapa OS→classifier)
@@ -246,6 +268,11 @@ function game_plan(ctx) -> plan end                              -- obrigatória
   `${assets_root}`) e `java_major = 8` quando a versão não declara
   `javaVersion` (era 1.6.x). `os.version` de `rules` não é avaliado pelo
   driver (sem efeito prático nos dados atuais).
+
+- **Shipped:** `mojang.f` (`find/`, capacidade `game`): versões via
+  `version_manifest_v2`, plano só de download (client/libraries/assets);
+  args de lançamento são do loader de init (`load/vanilla.f` ou loader de
+  mods).
 
 ### 6.6 Capacidade `root` (serviços de background, super API)
 
@@ -288,8 +315,8 @@ capacidade `root` (escreve arquivo) e independe de `network`;
 
 Usar o registro não é poder de `root`: é a capacidade
 **`register`**, ortogonal a categoria/pasta (vale em `find/`,
-`load/`, `root/` e `misc/`). Sem ela, `function_call` nem é
-instalado e o export é ignorado:
+`load/`, `root/` e `misc/`). Sem ela, o namespace `register` nem é
+instalado (as capacidades são sondadas do `meta()` antes do topo rodar):
 
 ```lua
 -- no topo do .f de quem declara `register` no meta: exporta só estas
@@ -305,12 +332,12 @@ end
 r = register.function_call("example-routine", "ping", [])
 ```
 
-- `register.function_export(["nome", ...])`: só é honrado se o
-  `meta()` declarar `register` nas capabilities; sem declarar, a
-  lista é ignorada (ser `root` sozinho não dá registro). A
-  declaração é no topo do `.f` (antes do meta existir p/ o host);
-  a publicação no registro acontece no load, com a capacidade
-  conferida.
+- `register.function_export(["nome", ...])`: só existe se o
+  `meta()` declarar `register` nas capabilities — o host sonda o
+  `meta()` **antes** de executar o topo; sem a capacidade, chamar
+  `function_export` no topo derruba o load do driver (ser `root`
+  sozinho não dá registro). A publicação no registro acontece no
+  load, com as funções confirmadas no módulo.
 - `register.function_call(registro, função, args)`: só existe para
   quem declara `register`. `registro` é o `meta.id` do alvo;
   `args` é um array (ou `nil`); **devolve** o retorno da função.

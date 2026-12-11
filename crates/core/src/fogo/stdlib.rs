@@ -5,7 +5,6 @@
 //! transporte falso.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::FogoModule;
@@ -67,11 +66,11 @@ impl CallRegistry {
 fn register_function_export(api: &ModuleApiState, args: Vec<Value>) -> Result<Value, FogoError> {
     let names = arg(&args, 0, "register.function_export")?.clone();
     let Value::List(list) = names else {
-        return Err(err("register.function_export: esperado array de nomes"));
+        return Err(err(tr_default(Text::CoreErrorFogoExportNames, &[])));
     };
     let mut allowed = api.allowed_call_functions.borrow_mut();
     for item in list.borrow().iter() {
-        let name = as_string(item, "register.function_export: nome")?;
+        let name = as_string(item, "register.function_export")?;
         if !allowed.contains(&name) {
             allowed.push(name);
         }
@@ -85,15 +84,15 @@ fn register_function_call(
     args: Vec<Value>,
 ) -> Result<Value, FogoError> {
     // Presença-gated: esta função só é instalada no namespace
-    // `register` quando o meta declara a capacidade `register`
-    // (ver `install_register_call`); sem ela, nem existe.
+    // `register` quando o meta sondado declara a capacidade
+    // `register` (ver `install_register`); sem ela, nem existe.
     let register = as_string(
         arg(&args, 0, "register.function_call")?,
-        "register.function_call: registro",
+        "register.function_call",
     )?;
     let function = as_string(
         arg(&args, 1, "register.function_call")?,
-        "register.function_call: função",
+        "register.function_call",
     )?;
     let mut full_args = vec![
         Value::str(api.caller_path.borrow().clone()),
@@ -103,9 +102,7 @@ fn register_function_call(
         Some(Value::List(list)) => full_args.extend(list.borrow().iter().cloned()),
         Some(Value::Nil) | None => {}
         Some(_) => {
-            return Err(err(
-                "register.function_call: argumentos devem ser array (ou nil)",
-            ));
+            return Err(err(tr_default(Text::CoreErrorFogoCallArgs, &[])));
         }
     }
     let target = calls
@@ -114,32 +111,50 @@ fn register_function_call(
         .get(&(register.clone(), function.clone()))
         .and_then(|weak| weak.upgrade())
         .ok_or_else(|| {
-            err(format!(
-                "register.function_call: função não registrada: {register}.{function}"
+            err(tr_default(
+                Text::CoreErrorFogoNotRegistered,
+                &[
+                    ("register", register.clone()),
+                    ("function", function.clone()),
+                ],
             ))
         })?;
     target.call_nested(&function, full_args).map_err(|e| {
-        err(format!(
-            "register.function_call: {register}.{function}: {e}"
+        err(tr_default(
+            Text::CoreErrorFogoCallFailed,
+            &[
+                ("register", register.clone()),
+                ("function", function.clone()),
+                ("error", e.to_string()),
+            ],
         ))
     })
 }
+
+use crate::languages::{Text, tr_default};
 
 pub(crate) fn err(message: impl Into<String>) -> FogoError {
     FogoError::runtime(message, 0, 0)
 }
 
 pub(crate) fn arg<'a>(args: &'a [Value], i: usize, ctx: &str) -> Result<&'a Value, FogoError> {
-    args.get(i)
-        .ok_or_else(|| err(format!("{ctx}: argumento {} ausente", i + 1)))
+    args.get(i).ok_or_else(|| {
+        err(tr_default(
+            Text::CoreErrorFogoMissingArgument,
+            &[("ctx", ctx.to_string()), ("index", (i + 1).to_string())],
+        ))
+    })
 }
 
 pub(crate) fn as_string(value: &Value, ctx: &str) -> Result<String, FogoError> {
     match value {
         Value::Str(s) => Ok(s.to_string()),
-        other => Err(err(format!(
-            "{ctx}: esperado string, recebeu {}",
-            other.type_name()
+        other => Err(err(tr_default(
+            Text::CoreErrorFogoExpectedString,
+            &[
+                ("ctx", ctx.to_string()),
+                ("type", other.type_name().to_string()),
+            ],
         ))),
     }
 }
@@ -178,7 +193,7 @@ fn percent_encode(input: &str) -> String {
 
 fn append_query(url: &mut String, query: &Value) -> Result<(), FogoError> {
     let Value::Map(pairs) = query else {
-        return Err(err("http.request: 'query' deve ser map"));
+        return Err(err(tr_default(Text::CoreErrorFogoQueryNotMap, &[])));
     };
     let mut rendered = Vec::new();
     for (key, value) in pairs.borrow().iter() {
@@ -188,9 +203,9 @@ fn append_query(url: &mut String, query: &Value) -> Result<(), FogoError> {
             Value::Bool(b) => b.to_string(),
             Value::Nil => continue,
             other => {
-                return Err(err(format!(
-                    "http.request: valor de query inválido ({})",
-                    other.type_name()
+                return Err(err(tr_default(
+                    Text::CoreErrorFogoQueryValue,
+                    &[("type", other.type_name().to_string())],
                 )));
             }
         };
@@ -212,9 +227,12 @@ fn headers_from(value: Option<Value>) -> Result<Vec<(String, String)>, FogoError
                 Value::Number(n) => format!("{n}"),
                 Value::Bool(b) => b.to_string(),
                 other => {
-                    return Err(err(format!(
-                        "cabeçalho '{key}' inválido ({})",
-                        other.type_name()
+                    return Err(err(tr_default(
+                        Text::CoreErrorFogoHeaderInvalid,
+                        &[
+                            ("key", key.clone()),
+                            ("type", other.type_name().to_string()),
+                        ],
                     )));
                 }
             };
@@ -240,10 +258,11 @@ fn response_value(resp: HttpResponse) -> Value {
 
 fn http_request(client: &Rc<dyn HttpClient>, args: Vec<Value>) -> Result<Value, FogoError> {
     let opts = arg(&args, 0, "http.request")?;
-    let url = map_get(opts, "url").ok_or_else(|| err("http.request: 'url' obrigatória"))?;
-    let mut url = as_string(&url, "http.request: url")?;
+    let url =
+        map_get(opts, "url").ok_or_else(|| err(tr_default(Text::CoreErrorFogoUrlRequired, &[])))?;
+    let mut url = as_string(&url, "http.request")?;
     let method = match map_get(opts, "method") {
-        Some(value) => as_string(&value, "http.request: method")?,
+        Some(value) => as_string(&value, "http.request")?,
         None => "GET".to_string(),
     };
     if let Some(query) = map_get(opts, "query") {
@@ -254,9 +273,9 @@ fn http_request(client: &Rc<dyn HttpClient>, args: Vec<Value>) -> Result<Value, 
         Some(Value::Nil) | None => None,
         Some(Value::Str(s)) => Some(s.to_string()),
         Some(other) => {
-            return Err(err(format!(
-                "http.request: 'body' deve ser string (recebeu {})",
-                other.type_name()
+            return Err(err(tr_default(
+                Text::CoreErrorFogoBodyNotString,
+                &[("type", other.type_name().to_string())],
             )));
         }
     };
@@ -272,7 +291,7 @@ fn http_request(client: &Rc<dyn HttpClient>, args: Vec<Value>) -> Result<Value, 
 }
 
 fn http_get(client: &Rc<dyn HttpClient>, args: Vec<Value>) -> Result<Value, FogoError> {
-    let url = as_string(arg(&args, 0, "http.get")?, "http.get: url")?;
+    let url = as_string(arg(&args, 0, "http.get")?, "http.get")?;
     let headers = headers_from(args.get(1).cloned())?;
     let response = client
         .request(HttpRequest {
@@ -308,7 +327,7 @@ fn to_json(value: &Value) -> Result<serde_json::Value, FogoError> {
             Json::Object(object)
         }
         Value::Function(_) | Value::Native(_) => {
-            return Err(err("não é possível serializar function em JSON"));
+            return Err(err(tr_default(Text::CoreErrorFogoSerializeFunction, &[])));
         }
     })
 }
@@ -334,32 +353,46 @@ fn from_json(json: serde_json::Value) -> Value {
 fn archive_json_at(client: &Rc<dyn HttpClient>, args: Vec<Value>) -> Result<Value, FogoError> {
     use std::io::Read as _;
 
-    let url = as_string(arg(&args, 0, "archive.json_at")?, "archive.json_at: url")?;
-    let entry_name = as_string(
-        arg(&args, 1, "archive.json_at")?,
-        "archive.json_at: entrada",
-    )?;
+    let url = as_string(arg(&args, 0, "archive.json_at")?, "archive.json_at")?;
+    let entry_name = as_string(arg(&args, 1, "archive.json_at")?, "archive.json_at")?;
     let req = HttpRequest {
         method: "GET".to_string(),
         url: url.clone(),
         headers: Vec::new(),
         body: None,
     };
-    let bytes = client
-        .download(req)
-        .map_err(|e| err(format!("archive.json_at: download de {url}: {e}")))?;
+    let bytes = client.download(req).map_err(|e| {
+        err(tr_default(
+            Text::CoreErrorFogoArchiveDownload,
+            &[("url", url.clone()), ("error", e.to_string())],
+        ))
+    })?;
     let cursor = std::io::Cursor::new(bytes);
-    let mut archive = zip::ZipArchive::new(cursor)
-        .map_err(|e| err(format!("archive.json_at: zip inválido em {url}: {e}")))?;
-    let mut entry = archive
-        .by_name(&entry_name)
-        .map_err(|e| err(format!("archive.json_at: entrada '{entry_name}': {e}")))?;
+    let mut archive = zip::ZipArchive::new(cursor).map_err(|e| {
+        err(tr_default(
+            Text::CoreErrorFogoArchiveInvalidZip,
+            &[("url", url.clone()), ("error", e.to_string())],
+        ))
+    })?;
+    let mut entry = archive.by_name(&entry_name).map_err(|e| {
+        err(tr_default(
+            Text::CoreErrorFogoArchiveEntry,
+            &[("entry", entry_name.clone()), ("error", e.to_string())],
+        ))
+    })?;
     let mut text = String::new();
-    entry
-        .read_to_string(&mut text)
-        .map_err(|e| err(format!("archive.json_at: ler '{entry_name}': {e}")))?;
-    let json = serde_json::from_str(&text)
-        .map_err(|e| err(format!("archive.json_at: json inválido: {e}")))?;
+    entry.read_to_string(&mut text).map_err(|e| {
+        err(tr_default(
+            Text::CoreErrorFogoArchiveRead,
+            &[("entry", entry_name.clone()), ("error", e.to_string())],
+        ))
+    })?;
+    let json = serde_json::from_str(&text).map_err(|e| {
+        err(tr_default(
+            Text::CoreErrorFogoArchiveInvalidJson,
+            &[("error", e.to_string())],
+        ))
+    })?;
     Ok(from_json(json))
 }
 
@@ -383,17 +416,13 @@ fn log_line(level: &str, args: &[Value]) -> Result<Value, FogoError> {
     Ok(Value::Nil)
 }
 
-/// Instala a biblioteca padrão no escopo global. Namespaces por
-/// capacidade são **presence-gated** (instalação pós-meta em
-/// `drivers.rs`, como o `fs`): `http`/`archive` exigem `network`,
-/// `register.function_call` exige `register`; builtins puros
-/// (`len`, `push`, `json.*`, `str.*`, …) são de todos, sem namespace
-/// ou com o namespace comum. Exceção: `register.function_export`
-/// nasce aqui (declaração no topo do `.f`, antes do meta) e só é
-/// honrada com a capacidade. `fs_root = Some(raiz)` expõe o
-/// namespace `fs` (arquivos **relativos à raiz de dados**, só para
-/// drivers da categoria `root`); os demais drivers não o recebem.
-pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>) {
+/// Instala os builtins puros no escopo global (`len`, `push`,
+/// `json.*`, `str.*`, …) — de todos, sem gate. Namespaces por
+/// capacidade (`register`, `http`/`archive`, `fs`, `process`, `path`)
+/// são **presence-gated** e instalados pelo host antes do topo do
+/// módulo, a partir das capacidades sondadas do `meta()` (ver
+/// `ModuleGates` em `fogo/mod.rs` e `drivers.rs`).
+pub fn install_pure(globals: &Env) {
     env_define(
         globals,
         "len",
@@ -403,7 +432,12 @@ pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>)
                 Value::Str(s) => s.chars().count() as f64,
                 Value::List(list) => list.borrow().len() as f64,
                 Value::Map(map) => map.borrow().len() as f64,
-                other => return Err(err(format!("len: não suporta {}", other.type_name()))),
+                other => {
+                    return Err(err(tr_default(
+                        Text::CoreErrorFogoLenUnsupported,
+                        &[("type", other.type_name().to_string())],
+                    )));
+                }
             };
             Ok(Value::Number(n))
         }),
@@ -437,7 +471,7 @@ pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>)
         native(|args| {
             let value = arg(&args, 0, "push")?.clone();
             let Value::List(list) = value else {
-                return Err(err("push: primeiro argumento deve ser list"));
+                return Err(err(tr_default(Text::CoreErrorFogoPushNotList, &[])));
             };
             list.borrow_mut().push(arg(&args, 1, "push")?.clone());
             Ok(Value::Nil)
@@ -449,7 +483,7 @@ pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>)
         native(|args| {
             let value = arg(&args, 0, "keys")?.clone();
             let Value::Map(map) = value else {
-                return Err(err("keys: argumento deve ser map"));
+                return Err(err(tr_default(Text::CoreErrorFogoKeysNotMap, &[])));
             };
             let keys = map
                 .borrow()
@@ -465,11 +499,13 @@ pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>)
         native(|args| {
             let n = match arg(&args, 0, "range")? {
                 Value::Number(n) if n.is_finite() && *n >= 0.0 && n.fract() == 0.0 => *n as usize,
-                _ => return Err(err("range: argumento deve ser inteiro não-negativo")),
+                _ => {
+                    return Err(err(tr_default(Text::CoreErrorFogoRangeInteger, &[])));
+                }
             };
             // Teto de alocação: nativas não consomem "passos" do avaliador.
             if n > 1_000_000 {
-                return Err(err("range: máximo de 1000000 elementos"));
+                return Err(err(tr_default(Text::CoreErrorFogoRangeTooLarge, &[])));
             }
             Ok(Value::list(
                 (0..n).map(|i| Value::Number(i as f64)).collect(),
@@ -490,7 +526,7 @@ pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>)
             } else {
                 let message = match args.get(1) {
                     Some(value) => tostring(value),
-                    None => "assert falhou".to_string(),
+                    None => tr_default(Text::CoreErrorFogoAssertFailed, &[]),
                 };
                 Err(err(message))
             }
@@ -501,7 +537,7 @@ pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>)
         (
             "parse",
             native(|args| {
-                let text = as_string(arg(&args, 0, "json.parse")?, "json.parse: texto")?;
+                let text = as_string(arg(&args, 0, "json.parse")?, "json.parse")?;
                 let json =
                     serde_json::from_str(&text).map_err(|e| err(format!("json.parse: {e}")))?;
                 Ok(from_json(json))
@@ -531,7 +567,7 @@ pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>)
     let env_ns = map_of(vec![(
         "get",
         native(|args| {
-            let name = as_string(arg(&args, 0, "env.get")?, "env.get: nome")?;
+            let name = as_string(arg(&args, 0, "env.get")?, "env.get")?;
             if !name.starts_with("FOGUEIRA_") {
                 return Ok(Value::Nil);
             }
@@ -540,27 +576,12 @@ pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>)
     )]);
     env_define(globals, "env", env_ns);
 
-    // Namespace `register` pré-instalado só com `function_export`:
-    // a declaração é no topo do `.f`, antes do `meta()` existir p/ o
-    // host. `function_call` entra depois, via `install_register_call`,
-    // só com a capacidade `register` (ver `drivers.rs`).
-    let register_ns = {
-        let mut map = HashMap::new();
-        let api_export = api.clone();
-        map.insert(
-            "function_export".to_string(),
-            native(move |args| register_function_export(&api_export, args)),
-        );
-        Value::map(map)
-    };
-    env_define(globals, "register", register_ns);
-
     let str_ns = map_of(vec![
         (
             "split",
             native(|args| {
-                let text = as_string(arg(&args, 0, "str.split")?, "str.split: texto")?;
-                let sep = as_string(arg(&args, 1, "str.split")?, "str.split: separador")?;
+                let text = as_string(arg(&args, 0, "str.split")?, "str.split")?;
+                let sep = as_string(arg(&args, 1, "str.split")?, "str.split")?;
                 let parts = if sep.is_empty() {
                     text.chars().map(|c| Value::str(c.to_string())).collect()
                 } else {
@@ -574,9 +595,9 @@ pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>)
             native(|args| {
                 let value = arg(&args, 0, "str.join")?.clone();
                 let Value::List(list) = value else {
-                    return Err(err("str.join: primeiro argumento deve ser list"));
+                    return Err(err(tr_default(Text::CoreErrorFogoJoinNotList, &[])));
                 };
-                let sep = as_string(arg(&args, 1, "str.join")?, "str.join: separador")?;
+                let sep = as_string(arg(&args, 1, "str.join")?, "str.join")?;
                 let parts = list
                     .borrow()
                     .iter()
@@ -613,28 +634,25 @@ pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>)
         (
             "replace",
             native(|args| {
-                let text = as_string(arg(&args, 0, "str.replace")?, "str.replace: texto")?;
-                let from = as_string(arg(&args, 1, "str.replace")?, "str.replace: de")?;
-                let to = as_string(arg(&args, 2, "str.replace")?, "str.replace: para")?;
+                let text = as_string(arg(&args, 0, "str.replace")?, "str.replace")?;
+                let from = as_string(arg(&args, 1, "str.replace")?, "str.replace")?;
+                let to = as_string(arg(&args, 2, "str.replace")?, "str.replace")?;
                 Ok(Value::str(text.replace(&from, &to)))
             }),
         ),
         (
             "contains",
             native(|args| {
-                let text = as_string(arg(&args, 0, "str.contains")?, "str.contains: texto")?;
-                let needle = as_string(arg(&args, 1, "str.contains")?, "str.contains: parte")?;
+                let text = as_string(arg(&args, 0, "str.contains")?, "str.contains")?;
+                let needle = as_string(arg(&args, 1, "str.contains")?, "str.contains")?;
                 Ok(Value::Bool(text.contains(&needle)))
             }),
         ),
         (
             "starts_with",
             native(|args| {
-                let text = as_string(arg(&args, 0, "str.starts_with")?, "str.starts_with: texto")?;
-                let prefix = as_string(
-                    arg(&args, 1, "str.starts_with")?,
-                    "str.starts_with: prefixo",
-                )?;
+                let text = as_string(arg(&args, 0, "str.starts_with")?, "str.starts_with")?;
+                let prefix = as_string(arg(&args, 1, "str.starts_with")?, "str.starts_with")?;
                 Ok(Value::Bool(text.starts_with(&prefix)))
             }),
         ),
@@ -658,22 +676,13 @@ pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>)
         ("error", native(|args| log_line("error", &args))),
     ]);
     env_define(globals, "log", log_ns);
-
-    // Namespaces de capacidade (`http`/`archive` da `network`) NÃO
-    // são instalados aqui: entram pós-meta via `install_network`
-    // (ver `drivers.rs`), como o `fs`/`process` da `root`.
-
-    // Namespace `fs` só para drivers `root` aceitos (pasta +
-    // capabilities declarada): caminhos relativos à raiz de dados.
-    if let Some(root) = fs_root {
-        super::fs_api::install_fs(globals, root, false);
-    }
 }
 
 /// Instala os namespaces da capacidade `network` (`http` +
-/// `archive`) — pós-meta, só p/ quem a declara. Mescla no mapa
-/// `http` existente (um `root`+`network` já pode ter `download`
-/// da super API — não pode ser apagado).
+/// `archive`) — antes do topo, só p/ quem a declara (capacidade
+/// sondada do `meta()`). Mescla no mapa `http` existente (um
+/// `root`+`network` já pode ter `download` da super API — não pode
+/// ser apagado).
 pub fn install_network(globals: &Env, http: Rc<dyn HttpClient>) {
     if super::interp::env_get(globals, "http").is_none() {
         env_define(globals, "http", Value::map(HashMap::new()));
@@ -702,32 +711,36 @@ pub fn install_network(globals: &Env, http: Rc<dyn HttpClient>) {
     env_define(globals, "archive", Value::map(archive_map));
 }
 
-/// Instala `register.function_call` no namespace `register`
-/// pré-existente — pós-meta, só p/ quem declara `register`.
-pub fn install_register_call(globals: &Env, calls: Rc<CallRegistry>, api: Rc<ModuleApiState>) {
-    let Some(Value::Map(map)) = super::interp::env_get(globals, "register") else {
-        return;
-    };
-    map.borrow_mut().insert(
-        "function_call".to_string(),
-        native(move |args| register_function_call(&calls, &api, args)),
+/// Instala o namespace `register` completo (`function_export` +
+/// `function_call`) — só com a capacidade `register`, decidido pelo
+/// host a partir do `meta()` sondado, **antes** de executar o topo
+/// do módulo: sem a capacidade, o namespace nem existe.
+pub fn install_register(globals: &Env, calls: Rc<CallRegistry>, api: Rc<ModuleApiState>) {
+    let mut map = HashMap::new();
+    let api_export = api.clone();
+    map.insert(
+        "function_export".to_string(),
+        native(move |args| register_function_export(&api_export, args)),
     );
+    let calls_call = calls.clone();
+    map.insert(
+        "function_call".to_string(),
+        native(move |args| register_function_call(&calls_call, &api, args)),
+    );
+    env_define(globals, "register", Value::map(map));
 }
 
 /// Instala o namespace `path` (`path.exists` absoluto, read-only).
 /// **Não** vai para todo driver: só quem precisa sondar caminhos fora
 /// dos escopos do `fs` — a visão read-only das JVMs dos drivers
 /// `runtime` (o detector procura o `java` do sistema) e a super API
-/// dos `root`. Ver `FogoModule::install_java_view`/`install_super_api`.
+/// dos `root`. Ver `ModuleGates` em `fogo/mod.rs`.
 pub fn install_path_exists(globals: &Env) {
     let mut path_map = HashMap::new();
     path_map.insert(
         "exists".to_string(),
         native(|args| {
-            let p = as_string(
-                arg(&args, 0, "path.exists: caminho")?,
-                "path.exists: caminho",
-            )?;
+            let p = as_string(arg(&args, 0, "path.exists")?, "path.exists")?;
             Ok(Value::Bool(std::path::Path::new(&p).exists()))
         }),
     );

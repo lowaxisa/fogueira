@@ -324,21 +324,50 @@ pub fn err(paths: &Paths, text: Text, pairs: &[(&str, String)]) -> FogueiraError
     FogueiraError::msg(tr_repl(text, &dictionary(paths, &lang), pairs))
 }
 
-/// Erro localizado sem `Paths` disponível (helpers puros, ex.: validação de
-/// conta). Resolve a partir do JSON embutido marcado `meta.default` —
-/// os mesmos textos semeados no boot, então nunca mistura outro idioma.
-pub fn err_default(text: Text, pairs: &[(&str, String)]) -> FogueiraError {
+/// Textos do JSON embutido marcado `meta.default` (seleção estrita
+/// pelo meta, nunca pela posição na tabela de seed).
+fn embedded_default_texts() -> HashMap<Text, String> {
     let contents = DEFAULT_FILES
         .iter()
         .find(|(_, contents)| parse_language(contents, "", PathBuf::new()).is_default)
         .map(|(_, contents)| *contents)
-        .or_else(|| DEFAULT_FILES.first().map(|(_, contents)| *contents))
         .unwrap_or("");
-    let texts: HashMap<Text, String> = parse_strings(contents)
+    parse_strings(contents)
         .into_iter()
         .filter_map(|(key, value)| Text::from_key(&key).map(|found| (found, value)))
-        .collect();
-    FogueiraError::msg(tr_repl(text, &texts, pairs))
+        .collect()
+}
+
+/// Dicionário do idioma padrão **descoberto em disco**
+/// (`meta.default` em `<raiz>/languages/`). Sem idioma padrão em
+/// disco, vale o embutido selecionado pelo meta.
+fn dictionary_default_at(paths: &Paths) -> HashMap<Text, String> {
+    let available = available_languages(paths);
+    if let Some(default) = available.iter().find(|lang| lang.is_default) {
+        return dictionary(paths, default);
+    }
+    embedded_default_texts()
+}
+
+/// Texto de `text` no idioma padrão descoberto em `paths`, com os
+/// pares `{token}` substituídos.
+pub fn tr_default_at(paths: &Paths, text: Text, pairs: &[(&str, String)]) -> String {
+    tr_repl(text, &dictionary_default_at(paths), pairs)
+}
+
+/// Como [`tr_default_at`], resolvendo a raiz pela regra padrão:
+/// sem raiz resolvível, vale o embutido selecionado pelo meta.
+pub fn tr_default(text: Text, pairs: &[(&str, String)]) -> String {
+    match Paths::resolve() {
+        Ok(paths) => tr_default_at(&paths, text, pairs),
+        Err(_) => tr_repl(text, &embedded_default_texts(), pairs),
+    }
+}
+
+/// Erro localizado sem `Paths` disponível (helpers puros, ex.: validação
+/// de conta): idioma padrão descoberto em disco (ver [`tr_default_at`]).
+pub fn err_default(text: Text, pairs: &[(&str, String)]) -> FogueiraError {
+    FogueiraError::msg(tr_default(text, pairs))
 }
 
 pub mod text;
@@ -351,7 +380,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn descobre_idioma_custom_pelo_meta_e_resolve_por_alias() {
+    fn discovers_custom_language_by_meta_and_resolves_alias() {
         let root =
             std::env::temp_dir().join(format!("fogueira-lang-discovery-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -393,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn chave_vai_e_volta() {
+    fn key_round_trips() {
         for text in [
             Text::StatusReady,
             Text::NavHome,
@@ -408,13 +437,31 @@ mod tests {
     }
 
     #[test]
-    fn err_default_resolve_do_json_embutido() {
-        let err = err_default(Text::CoreErrorRequiredField, &[("key", "id".to_string())]);
-        assert_eq!(err.to_string(), "Missing required field: id");
+    fn err_default_resolves_discovered_default_language() {
+        // `err_default`/`tr_default`: o idioma padrão vem do disco
+        // (descoberto pelo `meta.default`), nunca da tabela de seed.
+        let root =
+            std::env::temp_dir().join(format!("fogueira-lang-errdefault-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let paths = Paths::with_root(&root);
+        let dir = languages_dir(&paths);
+        std::fs::create_dir_all(&dir).expect("cria languages/");
+        std::fs::write(
+            dir.join("klingon.json"),
+            r#"{"meta":{"id":"tlh","name":"tlhIngan","default":true,"aliases":[]},"core.error.required_field":"tlh required: {key}"}"#,
+        )
+        .expect("escreve padrao customizado");
+        let message = tr_default_at(
+            &paths,
+            Text::CoreErrorRequiredField,
+            &[("key", "id".to_string())],
+        );
+        assert_eq!(message, "tlh required: id");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn todos_os_idiomas_tem_as_mesmas_chaves_do_en() {
+    fn all_languages_share_the_same_keys_as_en() {
         fn placeholders(value: &str) -> Vec<&str> {
             // Conjunto (a ordem pode variar entre idiomas, ex.: "{total}中{shown}").
             let mut tokens: Vec<&str> = value
@@ -458,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn force_reescreve_so_os_padrao_e_boot_nao_toca_nos_existentes() {
+    fn force_rewrites_only_defaults_and_boot_keeps_existing() {
         let root = std::env::temp_dir().join(format!("fogueira-lang-force-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let paths = Paths::with_root(&root);
@@ -496,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn dictionary_converte_json_com_fallback() {
+    fn dictionary_converts_json_with_fallback() {
         let root = std::env::temp_dir().join(format!("fogueira-lang-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let paths = Paths::with_root(&root);

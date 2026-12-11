@@ -241,7 +241,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uuid_de_jogador_e_aleatorio_por_conta() {
+    fn player_uuid_is_random_per_account() {
         let a = Account::offline("JogadorUm").expect("conta a");
         let b = Account::offline("JogadorUm").expect("conta b");
         // Aleatório por conta: mesmo nome, ids e UUIDs diferentes.
@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn regenerar_v3_v4_e_personalizar() {
+    fn regenerate_v3_v4_and_custom() {
         let mut account = Account::offline("JogadorUm").expect("conta");
         assert_eq!(account.uuid_kind, PlayerUuidKind::V4, "padrão é v4");
 
@@ -272,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn nome_duplicado_eh_recusado() {
+    fn duplicate_name_is_rejected() {
         let mut store = AccountStore::default();
         assert!(store.add(Account::offline("Alice").expect("alice")));
         assert!(store.username_taken("alice"), "caixa não distingue");
@@ -282,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_uuid_aceita_com_e_sem_hifens() {
+    fn parse_uuid_accepts_with_and_without_hyphens() {
         let with = parse_player_uuid("123e4567-e89b-12d3-a456-426614174000").expect("com hífens");
         let without = parse_player_uuid("123e4567e89b12d3a456426614174000").expect("sem hífens");
         assert_eq!(with, without);
@@ -291,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn valida_nome_de_usuario() {
+    fn validates_username() {
         assert!(Account::offline("Player_1").is_ok());
         assert!(Account::offline("ab").is_err());
         assert!(Account::offline("nome com espaço").is_err());

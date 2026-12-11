@@ -13,7 +13,7 @@ fn ctx_value(value: &str) -> Value {
 }
 
 #[test]
-fn registro_usa_capacidade_register_e_protege_as_demais() {
+fn registry_uses_register_capability_and_protects_others() {
     let root = std::env::temp_dir().join(format!("fogueira-routines-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let paths = Paths::with_root(&root);

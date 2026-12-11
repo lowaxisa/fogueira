@@ -44,3 +44,4 @@ A documentação do projeto vive em `docs/`:
 - [2026-12-10 — Namespaces por capacidade (`register`/`network`, `core`/`module` fora), pasta `misc/`, RULES só regras](2026-12-10-register-network-misc.md)
 - [2026-12-10 — Capacidade `module` como filtro de domínio (`c != "module"`), `misc/` carimbada automaticamente no loader, `target/` limpo](2026-12-10-module-filter-misc-auto.md)
 - [2026-12-10 — Preparação da v2: leitura completa (subagentes), squash temático, WIP fatiado, tags v1/v2, Cargo 2.0.0](2026-12-10-v2-preparation.md)
+- [2026-12-10 — Polimento pré-push da v2: diagnósticos via Text, gating estrito do register, -cp/major nos drivers, content_paths obrigatório](2026-12-10-v2-polish-details.md)

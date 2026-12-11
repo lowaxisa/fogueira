@@ -117,24 +117,16 @@ pub fn build_launch(
         .collect::<Vec<_>>()
         .join(classpath_separator());
 
-    let main_class = loader
-        .and_then(|loader| {
-            loader.main_class.clone().or_else(|| {
-                loader
-                    .version_json
-                    .as_ref()
-                    .and_then(crate::loaders::plan::version_json_main_class)
-            })
-        })
-        .or_else(|| plan.main_class.clone())
-        .unwrap_or_default();
-
     let mut args: Vec<String> = Vec::new();
     let loader_jvm: &[String] = loader
         .map(|loader| loader.jvm_args.as_slice())
         .unwrap_or(&[]);
-    for arg in plan.jvm_args.iter().chain(loader_jvm.iter()) {
-        args.push(substitute(
+    // Ordem JVM: opções do driver do jogo, flags de runtime/instância
+    // e os args do loader — que terminam em `-cp ${classpath} <main>`
+    // declarados pelo driver `load` (o núcleo só substitui os
+    // placeholders do contrato, nunca monta o trio por conta própria).
+    let subst_jvm = |arg: &String| {
+        substitute(
             arg,
             &[
                 ("${classpath}", classpath_joined.clone()),
@@ -145,14 +137,17 @@ pub fn build_launch(
                 ("${launcher_name}", "fogueira".to_string()),
                 ("${launcher_version}", env!("CARGO_PKG_VERSION").to_string()),
             ],
-        ));
+        )
+    };
+    for arg in plan.jvm_args.iter() {
+        args.push(subst_jvm(arg));
     }
     for flag in extra_jvm_args {
         args.push(flag.clone());
     }
-    args.push("-cp".to_string());
-    args.push(classpath_joined);
-    args.push(main_class);
+    for arg in loader_jvm.iter() {
+        args.push(subst_jvm(arg));
+    }
 
     let assets_root = paths.assets().to_string_lossy().into_owned();
     let assets_index_name = plan

@@ -159,6 +159,7 @@ instance.rs              # Instance (folder é a identidade; sem id/UUID) + Load
 logging.rs               # logs/fogueira-<sessão>.log + espelho fogueira.log (32 arqs/10 MB)
 util.rs                  # filter_version_ids (busca por trecho)
 drivers.rs               # DriverRegistry genérico (só lê do disco) + tabela de seed/recriação do boot
+  tests.rs                 # (drivers/) testes de gating de capacidades e registro
 languages.rs             # Language (struct do meta dos JSONs em disco, sem nenhum idioma conhecido)/Text -> mapa
   text.rs                # enum Text (variantes por local de uso) + key()
   text_from.rs           # from_key(): chave do JSON -> variante
@@ -181,10 +182,12 @@ sources/
   mod.rs                 # tipos normalizados + trait ModSource + ContentKind
   runtime.rs             # FogoSource: adapta driver `source` ao trait
 minecraft/
+  mod.rs                 # declarações do módulo minecraft
   game.rs                # FogoGame (capacidade `game`) -> GamePlan
   install.rs             # executa plano: client/libraries/assets/natives (SHA-1, paralelo)
   launch.rs              # classpath/args/spawn com streaming
 java/
+  mod.rs                 # declarações do módulo java
   runtime.rs             # FogoRuntime (capacidade `runtime`) -> candidatos + flags
   manager.rs             # selecionar/baixar/extrair/validar JVM (SHA-256); flags vêm do driver
 loaders/
@@ -725,11 +728,18 @@ splits de auditoria → runtime unificado → fix Fabric → instâncias
 por nome), preservando as árvores-âncora; o WIP de namespaces por
 presença (`register`/`network`, `misc/` + filtro `module`, hardening
 de `fs`, textos i18n de contrato) entrou fatiado em 6 commits. Fora
-do escopo: campo de versão no `meta()` de driver/idioma e shim de
-compatibilidade para `core.*` — a regra “sem versão na v1” de
-`FOGO/evolucao.md` segue valendo, e drivers antigos sem
-`network`/`register` quebram em runtime após o upgrade (o seed nunca
-sobrescreve: force a recriação em Configurações).
+  do escopo: campo de versão no `meta()` de driver/idioma e
+  shim de compatibilidade para `core.*` — a regra “sem versão na v1” de
+  `FOGO/evolucao.md` segue valendo, e drivers antigos sem
+  `network`/`register` quebram em runtime após o upgrade (o seed nunca
+  sobrescreve: force a recriação em Configurações).
+  **Polimento pré-push (2026-12-10):** diagnósticos todos via
+  `Text` (405 chaves em paridade; `err_default` do disco), `register`
+  com gating estrito (sonda do `meta()` antes do topo), trio
+  `-cp`/`${classpath}`/main declarado pelos drivers `load`,
+  `java_major` no `generic_runner.f`, `content_paths` obrigatório e
+  sem heurística `ERRO` no log — ver
+  `docs/SESSIONS/2026-12-10-v2-polish-details.md`.
 
 ### Próximos passos
 

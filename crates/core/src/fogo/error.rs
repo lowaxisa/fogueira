@@ -1,14 +1,36 @@
 //! Erros da sub-linguagem Fogo (léxico, sintaxe e execução).
 
-use thiserror::Error;
+use std::fmt;
+
+use crate::languages::{Text, tr_default};
+
+/// Categoria do erro de Fogo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FogoErrorKind {
+    /// Erro léxico.
+    Lex,
+    /// Erro de sintaxe.
+    Parse,
+    /// Erro de execução.
+    Runtime,
+}
+
+impl FogoErrorKind {
+    fn text(self) -> Text {
+        match self {
+            Self::Lex => Text::CoreErrorFogoKindLex,
+            Self::Parse => Text::CoreErrorFogoKindParse,
+            Self::Runtime => Text::CoreErrorFogoKindRuntime,
+        }
+    }
+}
 
 /// Erro de Fogo, com posição de origem.
-#[derive(Debug, Clone, Error)]
-#[error("{kind} na linha {line}, coluna {col}: {message}")]
+#[derive(Debug, Clone)]
 pub struct FogoError {
-    /// Categoria do erro (`léxico`, `sintaxe`, `execução`).
-    pub kind: &'static str,
-    /// Mensagem legível.
+    /// Categoria do erro.
+    pub kind: FogoErrorKind,
+    /// Mensagem legível (já localizada na construção).
     pub message: String,
     /// Linha (base 1).
     pub line: usize,
@@ -16,9 +38,30 @@ pub struct FogoError {
     pub col: usize,
 }
 
+impl fmt::Display for FogoError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = tr_default(self.kind.text(), &[]);
+        write!(
+            f,
+            "{}",
+            tr_default(
+                Text::CoreErrorFogoAt,
+                &[
+                    ("kind", kind),
+                    ("line", self.line.to_string()),
+                    ("col", self.col.to_string()),
+                    ("message", self.message.clone()),
+                ],
+            )
+        )
+    }
+}
+
+impl std::error::Error for FogoError {}
+
 impl FogoError {
     /// Erro de uma categoria qualquer.
-    pub fn new(kind: &'static str, message: impl Into<String>, line: usize, col: usize) -> Self {
+    pub fn new(kind: FogoErrorKind, message: impl Into<String>, line: usize, col: usize) -> Self {
         Self {
             kind,
             message: message.into(),
@@ -29,17 +72,17 @@ impl FogoError {
 
     /// Erro léxico.
     pub fn lex(message: impl Into<String>, line: usize, col: usize) -> Self {
-        Self::new("erro léxico", message, line, col)
+        Self::new(FogoErrorKind::Lex, message, line, col)
     }
 
     /// Erro de sintaxe.
     pub fn parse(message: impl Into<String>, line: usize, col: usize) -> Self {
-        Self::new("erro de sintaxe", message, line, col)
+        Self::new(FogoErrorKind::Parse, message, line, col)
     }
 
     /// Erro de execução.
     pub fn runtime(message: impl Into<String>, line: usize, col: usize) -> Self {
-        Self::new("erro de execução", message, line, col)
+        Self::new(FogoErrorKind::Runtime, message, line, col)
     }
 
     /// Preenche a posição quando ainda desconhecida (linha 0).

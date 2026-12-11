@@ -137,11 +137,32 @@ function loader_plan(ctx)
     files = [],
     processors = [],
     args = {
-      jvm = flatten_maybe(profile.arguments, "jvm", ctx),
+      jvm = append_classpath_main(flatten_maybe(profile.arguments, "jvm", ctx), profile.mainClass),
       game = flatten_maybe(profile.arguments, "game", ctx),
     },
     data = {},
   }
+end
+
+// O trio `-cp ${classpath} <main>` fecha os args JVM do loader: tira
+// qualquer par `-cp`/placeholder que o perfil já traga e declara o
+// trio no fim (o host só substitui `${classpath}` e anexa os game args).
+function append_classpath_main(jvm_args, main_class)
+  out = []
+  skip = false
+  for _, a in jvm_args do
+    if skip then
+      skip = false
+    elseif a == "-cp" then
+      skip = true
+    elseif a != "${classpath}" and a != main_class then
+      push(out, a)
+    end
+  end
+  push(out, "-cp")
+  push(out, "${classpath}")
+  push(out, main_class)
+  return out
 end
 
 function content_paths(ctx)

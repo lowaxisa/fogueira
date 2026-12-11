@@ -33,7 +33,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn semeia_drivers_e_idiomas_sem_sobrescrever() {
+    fn seeds_drivers_and_languages_without_overwriting() {
         let root = std::env::temp_dir().join(format!("fogueira-boot-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let paths = Paths::with_root(&root);
@@ -60,7 +60,7 @@ mod tests {
     }
 
     #[test]
-    fn rotina_de_boot_migra_idioma_antigo_sem_meta() {
+    fn boot_routine_migrates_legacy_language_without_meta() {
         let root =
             std::env::temp_dir().join(format!("fogueira-boot-migration-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -92,7 +92,7 @@ mod tests {
     }
 
     #[test]
-    fn migra_instancia_uuid_para_instances_nome() {
+    fn migrates_uuid_instance_to_named_instances() {
         let root =
             std::env::temp_dir().join(format!("fogueira-boot-instance-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -135,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn migra_settings_legado_da_raiz_para_o_usuario_ativo() {
+    fn migrates_legacy_root_settings_to_active_user() {
         let root =
             std::env::temp_dir().join(format!("fogueira-boot-settings-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);

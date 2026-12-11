@@ -11,6 +11,7 @@ use super::interp::{Env, env_define, env_get};
 use super::stdlib::{arg, as_string, err, native};
 use super::value::Value;
 use crate::http::HttpClient;
+use crate::languages::{Text, tr_default};
 
 /// Registro de processos spawnados via super API (categoria `root`):
 /// handle opaco (`proc-N`) -> processo filho vivo.
@@ -26,17 +27,17 @@ pub fn install_process(globals: &Env, registry: Rc<ProcessRegistry>, root: PathB
     let spawn_registry = registry.clone();
     let spawn_root = root.clone();
     let spawn = native(move |args| {
-        let argv_value = arg(&args, 0, "process.spawn: argv")?;
+        let argv_value = arg(&args, 0, "process.spawn")?;
         let Value::List(items) = argv_value else {
-            return Err(err("process.spawn: primeiro argumento deve ser list"));
+            return Err(err(tr_default(Text::CoreErrorFogoSpawnNotList, &[])));
         };
         let argv: Vec<String> = items
             .borrow()
             .iter()
-            .map(|item| as_string(item, "process.spawn: argv"))
+            .map(|item| as_string(item, "process.spawn"))
             .collect::<Result<_, _>>()?;
         let Some(program) = argv.first() else {
-            return Err(err("process.spawn: argv vazio"));
+            return Err(err(tr_default(Text::CoreErrorFogoSpawnEmptyArgv, &[])));
         };
         let cwd = match args.get(1) {
             Some(Value::Str(rel)) => fs_resolve(&spawn_root, rel)?,
@@ -68,10 +69,7 @@ pub fn install_process(globals: &Env, registry: Rc<ProcessRegistry>, root: PathB
     });
     let kill_registry = registry.clone();
     let kill = native(move |args| {
-        let handle = as_string(
-            arg(&args, 0, "process.kill: handle")?,
-            "process.kill: handle",
-        )?;
+        let handle = as_string(arg(&args, 0, "process.kill")?, "process.kill")?;
         let mut children = kill_registry.children.borrow_mut();
         match children.get_mut(&handle) {
             Some(child) => {
@@ -82,20 +80,31 @@ pub fn install_process(globals: &Env, registry: Rc<ProcessRegistry>, root: PathB
                 children.remove(&handle);
                 Ok(Value::Bool(true))
             }
-            None => Err(err(format!("process.kill: handle desconhecido '{handle}'"))),
+            None => Err(err(tr_default(
+                Text::CoreErrorFogoUnknownProcessHandle,
+                &[
+                    ("ctx", "process.kill".to_string()),
+                    ("handle", handle.clone()),
+                ],
+            ))),
         }
     });
     let wait_registry = registry;
     let wait = native(move |args| {
-        let handle = as_string(
-            arg(&args, 0, "process.wait: handle")?,
-            "process.wait: handle",
-        )?;
+        let handle = as_string(arg(&args, 0, "process.wait")?, "process.wait")?;
         let mut child = wait_registry
             .children
             .borrow_mut()
             .remove(&handle)
-            .ok_or_else(|| err(format!("process.wait: handle desconhecido '{handle}'")))?;
+            .ok_or_else(|| {
+                err(tr_default(
+                    Text::CoreErrorFogoUnknownProcessHandle,
+                    &[
+                        ("ctx", "process.wait".to_string()),
+                        ("handle", handle.clone()),
+                    ],
+                ))
+            })?;
         let status = child
             .wait()
             .map_err(|e| err(format!("process.wait: {e}")))?;
@@ -121,8 +130,8 @@ pub fn install_http_download(globals: &Env, http: Rc<dyn HttpClient>, root: Path
         return;
     };
     let download = native(move |args| {
-        let url = as_string(arg(&args, 0, "http.download: url")?, "http.download: url")?;
-        let dest = fs_path_arg(&root, &args, 1, "http.download: destino")?;
+        let url = as_string(arg(&args, 0, "http.download")?, "http.download")?;
+        let dest = fs_path_arg(&root, &args, 1, "http.download")?;
         let sha1 = match args.get(2) {
             Some(Value::Str(text)) if !text.is_empty() => Some(text.clone()),
             _ => None,

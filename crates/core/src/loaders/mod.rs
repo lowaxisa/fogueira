@@ -88,17 +88,6 @@ pub struct ContentPaths {
     pub datapacks: String,
 }
 
-impl Default for ContentPaths {
-    fn default() -> Self {
-        Self {
-            mods: "mods".to_string(),
-            resourcepacks: "resourcepacks".to_string(),
-            shaderpacks: "shaderpacks".to_string(),
-            datapacks: "datapacks".to_string(),
-        }
-    }
-}
-
 impl ContentPaths {
     pub fn for_kind(&self, kind: ContentKind) -> &str {
         match kind {
@@ -160,29 +149,26 @@ impl<'a> FogoLoader<'a> {
         parse_plan(&value)
     }
 
-    /// Pastas de destino de cada tipo de conteúdo nesta instalação
-    /// (padrões vanilla quando o driver não define `content_paths`).
-    pub fn content_paths(&self) -> ContentPaths {
-        let mut paths = ContentPaths::default();
-        let Ok(value) = self
+    /// Pastas de destino de cada tipo de conteúdo nesta instalação,
+    /// declaradas pelo driver (`content_paths(ctx)`): quem sabe onde
+    /// vai cada coisa é o driver — sem a função ou sem os quatro
+    /// campos, é erro (nada de padrão hardcoded no núcleo).
+    pub fn content_paths(&self) -> Result<ContentPaths> {
+        if !self.driver.has_function("content_paths") {
+            return Err(crate::languages::err_default(
+                crate::languages::Text::CoreErrorLoaderContentPaths,
+                &[("id", self.driver.id.clone())],
+            ));
+        }
+        let value = self
             .driver
-            .call("content_paths", Value::map(HashMap::new()))
-        else {
-            return paths;
-        };
-        if let Some(value) = opt_string(&value, "mod") {
-            paths.mods = value;
-        }
-        if let Some(value) = opt_string(&value, "resourcepack") {
-            paths.resourcepacks = value;
-        }
-        if let Some(value) = opt_string(&value, "shader") {
-            paths.shaderpacks = value;
-        }
-        if let Some(value) = opt_string(&value, "datapack") {
-            paths.datapacks = value;
-        }
-        paths
+            .call("content_paths", Value::map(HashMap::new()))?;
+        Ok(ContentPaths {
+            mods: req_string(&value, "mod")?,
+            resourcepacks: req_string(&value, "resourcepack")?,
+            shaderpacks: req_string(&value, "shader")?,
+            datapacks: req_string(&value, "datapack")?,
+        })
     }
 }
 

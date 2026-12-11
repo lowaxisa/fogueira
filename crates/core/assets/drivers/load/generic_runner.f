@@ -7,7 +7,10 @@
 //   fundo a pasta das JVMs gerenciadas (`fs` read-only da pasta
 //   `java/`, só pra drivers `runtime`: vê tudo, não mexe em nada),
 //   depois os candidatos de sistema do ctx. Não executa nada: só
-//   retorna caminho (o núcleo roda e confere o major com `-version`).
+//   retorna caminho (o núcleo roda `-version` e este driver extrai o
+//   major da saída, em `java_major`).
+// - `java_major(ctx)`: major a partir da saída de `java -version`
+//   (`"1.8.0_392"` → 8 no esquema legado, `"17.0.9"` → 17 direto).
 // O download das JVMs é o par em `find/` (ex.: temurin.f).
 // Contrato: docs/FOGO.md (java_exe + runtime_flags).
 
@@ -68,6 +71,26 @@ function java_exe(ctx)
   if ctx.candidates != nil then
     for _, candidate in ctx.candidates do
       if path.exists(candidate) then return candidate end
+    end
+  end
+  return nil
+end
+
+function java_major(ctx)
+  // Saída de `java -version`: o major vem do token entre aspas.
+  parts = str.split(ctx.output, "\"")
+  for _, part in parts do
+    segs = str.split(part, ".")
+    if len(segs) > 0 then
+      head = str.split(segs[0], "_")[0]
+      n = tonumber(head)
+      if n != nil then
+        if n == 1 then
+          if len(segs) > 1 then return tonumber(str.split(segs[1], "_")[0]) end
+          return nil
+        end
+        return n
+      end
     end
   end
   return nil

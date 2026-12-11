@@ -3,6 +3,7 @@
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use fogueira_core::fogo::value::Value;
 use fogueira_core::http::{HttpClient, HttpRequest, HttpResponse, sha256_hex};
 use fogueira_core::java::{FogoRuntime, RuntimeCandidate, ensure_runtime};
 use fogueira_core::paths::Paths;
@@ -70,7 +71,7 @@ impl HttpClient for MockRuntimeHttp {
 }
 
 #[test]
-fn flags_vem_do_driver_de_runtime() {
+fn flags_come_from_runtime_driver() {
     // A política de flags (Aikar + heap) é literal do driver temurin.f —
     // o núcleo não fixa nem substitui nenhum argumento Java.
     let root = std::env::temp_dir().join(format!("fogueira-runtime-flags-{}", std::process::id()));
@@ -104,7 +105,7 @@ fn flagscontains(flags: &[String], want: &str) -> bool {
 }
 
 #[test]
-fn driver_temurin_parseia_candidatos() {
+fn temurin_driver_parses_candidates() {
     let http: Rc<dyn HttpClient> = Rc::new(MockRuntimeHttp::new());
     let root = std::env::temp_dir().join(format!("fogueira-runtime-driver-{}", std::process::id()));
     let paths = Paths::with_root(&root);
@@ -123,7 +124,52 @@ fn driver_temurin_parseia_candidatos() {
 }
 
 #[test]
-fn ensure_runtime_extra_e_idempotente() {
+fn runtime_driver_parses_java_major() {
+    // O major vem do driver detector (`java_major`): o esquema legado
+    // "1.8" → 8 mora no `.f`, não no núcleo.
+    let root = std::env::temp_dir().join(format!("fogueira-runtime-major-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let paths = Paths::with_root(&root);
+    fogueira_core::boot::ensure_defaults(&paths).expect("semeia defaults");
+    let http: Rc<dyn HttpClient> = Rc::new(MockRuntimeHttp::new());
+    let registry =
+        fogueira_core::drivers::DriverRegistry::load(&paths, http).expect("carrega registro");
+    let detector = registry
+        .default_java_detector()
+        .expect("driver detector genérico");
+
+    let cases: &[(&str, Option<f64>)] = &[
+        ("java version \"1.8.0_392\"", Some(8.0)),
+        ("openjdk version \"17.0.9\" 2023-10-17", Some(17.0)),
+        ("openjdk version \"21\" 2023-09-19", Some(21.0)),
+        (
+            "Picked up JAVA_TOOL_OPTIONS: -Xmx1G\nopenjdk version \"11.0.2\"",
+            Some(11.0),
+        ),
+        ("sem versão nenhuma aqui", None),
+        ("", None),
+    ];
+    for (output, want) in cases {
+        let mut ctx = std::collections::HashMap::new();
+        ctx.insert("output".to_string(), Value::str(output.to_string()));
+        let value = detector
+            .call("java_major", Value::map(ctx))
+            .expect("chama java_major");
+        match (value, want) {
+            (Value::Number(n), Some(want)) => {
+                assert_eq!(n, *want, "major de {output:?}");
+            }
+            (Value::Nil, None) => {}
+            (other, want) => {
+                panic!("major inesperado para {output:?}: {other:?} (queria {want:?})")
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn ensure_runtime_extracts_and_is_idempotent() {
     let root = std::env::temp_dir().join(format!("fogueira-java-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let paths = Paths::with_root(root);

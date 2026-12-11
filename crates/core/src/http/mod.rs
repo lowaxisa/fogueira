@@ -14,6 +14,8 @@ use std::rc::Rc;
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
 
+use crate::languages::{Text, tr_default};
+
 /// Requisição HTTP independente de transporte.
 #[derive(Debug, Clone)]
 pub struct HttpRequest {
@@ -68,16 +70,25 @@ pub use reqwest::ReqwestClient;
 pub(crate) fn validate_url(url: &str) -> std::result::Result<(), String> {
     let url = url.trim();
     if url.is_empty() || url.starts_with('-') {
-        return Err("invalid URL".to_string());
+        return Err(tr_default(Text::CoreErrorHttpInvalidUrl, &[]));
     }
     if url.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
-        return Err(format!("invalid URL: {url}"));
+        return Err(tr_default(
+            Text::CoreErrorHttpInvalidUrlValue,
+            &[("url", url.to_string())],
+        ));
     }
     let Some((scheme, rest)) = url.split_once("://") else {
-        return Err(format!("URL without scheme: {url}"));
+        return Err(tr_default(
+            Text::CoreErrorHttpUrlNoScheme,
+            &[("url", url.to_string())],
+        ));
     };
     if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-        return Err(format!("unsupported URL scheme '{scheme}': {url}"));
+        return Err(tr_default(
+            Text::CoreErrorHttpUrlScheme,
+            &[("scheme", scheme.to_string()), ("url", url.to_string())],
+        ));
     }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let host = authority.rsplit('@').next().unwrap_or_default();
@@ -85,7 +96,10 @@ pub(crate) fn validate_url(url: &str) -> std::result::Result<(), String> {
     let host = host.split(']').next().unwrap_or(host);
     let host = host.split(':').next().unwrap_or(host);
     if host.is_empty() {
-        return Err(format!("URL without host: {url}"));
+        return Err(tr_default(
+            Text::CoreErrorHttpUrlNoHost,
+            &[("url", url.to_string())],
+        ));
     }
     Ok(())
 }
@@ -98,7 +112,10 @@ pub(crate) fn validate_headers(headers: &[(String, String)]) -> std::result::Res
             || key.chars().any(|ch| ch.is_control())
             || value.contains(['\r', '\n'])
         {
-            return Err(format!("invalid header '{key}'"));
+            return Err(tr_default(
+                Text::CoreErrorHttpInvalidHeader,
+                &[("key", key.to_string())],
+            ));
         }
     }
     Ok(())
@@ -114,7 +131,13 @@ pub fn get_text(http: &dyn HttpClient, url: &str) -> std::result::Result<String,
     };
     let resp = http.request(req)?;
     if resp.status != 200 {
-        return Err(format!("HTTP {} em {url}", resp.status));
+        return Err(tr_default(
+            Text::CoreErrorHttpStatus,
+            &[
+                ("status", resp.status.to_string()),
+                ("url", url.to_string()),
+            ],
+        ));
     }
     Ok(resp.body)
 }
@@ -135,14 +158,27 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 pub fn sha1_file(path: &Path) -> std::result::Result<String, String> {
     use std::io::Read;
-    let mut file =
-        std::fs::File::open(path).map_err(|e| format!("abrir {}: {e}", path.display()))?;
+    let mut file = std::fs::File::open(path).map_err(|e| {
+        tr_default(
+            Text::CoreErrorOpenFile,
+            &[
+                ("path", path.display().to_string()),
+                ("error", e.to_string()),
+            ],
+        )
+    })?;
     let mut hasher = Sha1::new();
     let mut buf = [0u8; 8192];
     loop {
-        let n = file
-            .read(&mut buf)
-            .map_err(|e| format!("ler {}: {e}", path.display()))?;
+        let n = file.read(&mut buf).map_err(|e| {
+            tr_default(
+                Text::CoreErrorReadFile,
+                &[
+                    ("path", path.display().to_string()),
+                    ("error", e.to_string()),
+                ],
+            )
+        })?;
         if n == 0 {
             break;
         }
@@ -180,15 +216,36 @@ pub fn download_file(
     if let Some(expected) = expected_sha1 {
         let actual = sha1_hex(&bytes);
         if actual != expected {
-            return Err(format!(
-                "SHA-1 divergente em {url}: esperado {expected}, obtido {actual}"
+            return Err(tr_default(
+                Text::CoreErrorShaMismatch,
+                &[
+                    ("url", url.to_string()),
+                    ("expected", expected.to_string()),
+                    ("actual", actual),
+                ],
             ));
         }
     }
     if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("criar {}: {e}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|e| {
+            tr_default(
+                Text::CoreErrorCreateDir,
+                &[
+                    ("path", parent.display().to_string()),
+                    ("error", e.to_string()),
+                ],
+            )
+        })?;
     }
-    std::fs::write(dest, &bytes).map_err(|e| format!("escrever {}: {e}", dest.display()))?;
+    std::fs::write(dest, &bytes).map_err(|e| {
+        tr_default(
+            Text::CoreErrorWriteFile,
+            &[
+                ("path", dest.display().to_string()),
+                ("error", e.to_string()),
+            ],
+        )
+    })?;
     Ok(())
 }
 
@@ -197,7 +254,7 @@ mod tests {
     use super::{validate_headers, validate_url};
 
     #[test]
-    fn url_so_http_e_https() {
+    fn url_http_and_https_only() {
         assert!(validate_url("https://example.com/x.jar").is_ok());
         assert!(validate_url("http://example.com/x.jar").is_ok());
         assert!(validate_url("file:///etc/passwd").is_err());
@@ -209,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn header_sem_crlf() {
+    fn header_without_crlf() {
         assert!(validate_headers(&[("X-Test".into(), "ok".into())]).is_ok());
         assert!(validate_headers(&[("X-Test".into(), "a\r\nInjected: 1".into())]).is_err());
         assert!(validate_headers(&[("X-Test: 1".into(), "ok".into())]).is_err());

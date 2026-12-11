@@ -167,7 +167,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn faixas_maven() {
+    fn maven_ranges() {
         assert!(satisfies("1.20.1", "[1.20,1.21)"));
         assert!(!satisfies("1.21", "[1.20,1.21)"));
         assert!(!satisfies("1.19.4", "[1.20,1.21)"));

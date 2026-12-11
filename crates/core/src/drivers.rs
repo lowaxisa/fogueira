@@ -31,8 +31,9 @@
 //! - `register`: usar o registro — `register.function_export([...])`
 //!   no topo exporta as funções do arquivo (chamáveis pelo `meta.id`)
 //!   e `register.function_call(registro, função, args)` chama função
-//!   exportada, com retorno. Sem a capacidade, chamar é erro e
-//!   exportar é ignorado — ser `root` sozinho não dá registro.
+//!   exportada, com retorno. Sem a capacidade, o namespace nem é
+//!   instalado (chamar no topo derruba o load) — ser `root` sozinho
+//!   não dá registro.
 //!
 //! A capacidade **`module`** não libera namespace nenhum: é o
 //! marcador genérico de "lib/módulo fora do domínio". A seleção
@@ -185,29 +186,17 @@ impl Driver {
         subdir: &str,
         filepath: PathBuf,
     ) -> Result<Self> {
-        let module = Rc::new(
-            FogoModule::from_source_with_fs(
-                source,
-                http.clone(),
-                None,
-                calls,
-                filepath.display().to_string(),
-            )
-            .map_err(|e| {
-                crate::languages::err_default(
-                    crate::languages::Text::CoreErrorDriverLoad,
-                    &[("error", e.to_string())],
-                )
-            })?,
-        );
-        let meta = module.call("meta", Vec::new()).map_err(|e| {
+        // Gating estrito: as capacidades vêm da sonda do `meta()`,
+        // ANTES de executar o topo — sem `register` no meta, o
+        // namespace nem existe (um `function_export` no topo derruba
+        // o load); idem `network`, super API e a visão das JVMs.
+        let meta = FogoModule::probe_meta(source).map_err(|e| {
             crate::languages::err_default(
                 crate::languages::Text::CoreErrorDriverMeta,
                 &[("error", e.to_string())],
             )
         })?;
         let id = req_string(&meta, "id")?;
-        *module.api_state().caller_register.borrow_mut() = id.clone();
         let name = opt_string(&meta, "name").unwrap_or_else(|| id.clone());
         let mut capabilities = string_list(&meta, "capabilities");
         if capabilities
@@ -236,36 +225,44 @@ impl Driver {
         // e as declarações de serviço (start_on_boot/is_routine).
         let is_root =
             subdir == "root" && capabilities.iter().any(|capability| capability == "root");
-        if is_root && let Some(root) = fs_root.clone() {
-            module.install_super_api(http.clone(), root, processes);
-        } else if capabilities
-            .iter()
-            .any(|capability| capability == "runtime")
-            && !is_module
-            && let Some(root) = fs_root.clone()
-        {
-            // Drivers `runtime` veem fundo a pasta das JVMs (read-only,
-            // escopada a <raiz>/java): olham, devolvem caminho, não mexem.
-            module.install_java_view(root.join("java"));
-        }
-        let start_on_boot = is_root && meta_bool("start_on_boot");
-        let is_routine = is_root && meta_bool("is_routine");
-        // Namespaces por capacidade, instalados pós-meta (presença):
-        // `network` libera http/archive; `register` libera o
-        // function_call (o export já foi declarado no topo e só é
-        // honrado com a capacidade). Ser `root` sozinho não dá registro.
         let can_use_register = capabilities
             .iter()
             .any(|capability| capability == "register");
-        if capabilities
-            .iter()
-            .any(|capability| capability == "network")
-        {
-            module.install_network(http.clone());
-        }
-        if can_use_register {
-            module.install_register_call();
-        }
+        let gates = crate::fogo::ModuleGates {
+            register: can_use_register,
+            network: capabilities
+                .iter()
+                .any(|capability| capability == "network"),
+            root: if is_root { fs_root.clone() } else { None },
+            java_root: if capabilities
+                .iter()
+                .any(|capability| capability == "runtime")
+                && !is_module
+            {
+                fs_root.clone().map(|root| root.join("java"))
+            } else {
+                None
+            },
+        };
+        let module = Rc::new(
+            FogoModule::from_source_gated(
+                source,
+                http.clone(),
+                calls,
+                filepath.display().to_string(),
+                processes,
+                gates,
+            )
+            .map_err(|e| {
+                crate::languages::err_default(
+                    crate::languages::Text::CoreErrorDriverLoad,
+                    &[("error", e.to_string())],
+                )
+            })?,
+        );
+        *module.api_state().caller_register.borrow_mut() = id.clone();
+        let start_on_boot = is_root && meta_bool("start_on_boot");
+        let is_routine = is_root && meta_bool("is_routine");
         let allowed_calls = module.api_state().allowed_call_functions.borrow().clone();
         Ok(Self {
             id,
@@ -403,9 +400,12 @@ impl DriverRegistry {
                         }
                     }
                     Err(err) => {
-                        crate::logging::error(format!(
-                            "driver do usuário ignorado ({}): {err}",
-                            file.display()
+                        crate::logging::error(crate::languages::tr_default(
+                            crate::languages::Text::CoreLogDriverIgnored,
+                            &[
+                                ("path", file.display().to_string()),
+                                ("error", err.to_string()),
+                            ],
                         ));
                     }
                 }
@@ -459,7 +459,10 @@ impl DriverRegistry {
             match driver.call("routine", routine_ctx(&self.root)) {
                 Ok(_) => ran += 1,
                 Err(err) => {
-                    crate::logging::error(format!("rotina '{}' falhou: {err}", driver.id));
+                    crate::logging::error(crate::languages::tr_default(
+                        crate::languages::Text::CoreLogRoutineFailed,
+                        &[("id", driver.id.clone()), ("error", err.to_string())],
+                    ));
                 }
             }
             self.last_routine_run
@@ -571,7 +574,10 @@ pub fn run_routines_boot(paths: &Paths) -> usize {
         match driver.call("start_on_boot", routine_ctx(paths.root())) {
             Ok(_) => ran += 1,
             Err(err) => {
-                crate::logging::error(format!("start_on_boot '{}' falhou: {err}", driver.id));
+                crate::logging::error(crate::languages::tr_default(
+                    crate::languages::Text::CoreLogBootRoutineFailed,
+                    &[("id", driver.id.clone()), ("error", err.to_string())],
+                ));
             }
         }
     }

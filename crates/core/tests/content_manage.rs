@@ -37,6 +37,15 @@ fn temp_paths(suffix: &str) -> Paths {
     paths
 }
 
+fn test_content_paths() -> ContentPaths {
+    ContentPaths {
+        mods: "mods".to_string(),
+        resourcepacks: "resourcepacks".to_string(),
+        shaderpacks: "shaderpacks".to_string(),
+        datapacks: "datapacks".to_string(),
+    }
+}
+
 fn mod_jar(range: &str) -> Vec<u8> {
     let json = format!(
         r#"{{"id":"meu-mod","name":"Meu Mod","version":"1.0","depends":{{"minecraft":"{range}","fabricloader":">=0.15"}}}}"#
@@ -45,7 +54,7 @@ fn mod_jar(range: &str) -> Vec<u8> {
 }
 
 #[test]
-fn scan_alternar_e_excluir() {
+fn scan_toggle_and_delete() {
     let paths = temp_paths("scan");
     let mut instance = Instance::new("Teste", "1.20.1", "tester");
     instance.loader = LoaderRef::parse("fabric:0.16.0").expect("loader");
@@ -74,7 +83,7 @@ fn scan_alternar_e_excluir() {
         .expect("registra no índice");
     }
 
-    let scanned = scan_installed(&paths, &instance, &ContentPaths::default()).expect("digitaliza");
+    let scanned = scan_installed(&paths, &instance, &test_content_paths()).expect("digitaliza");
     assert_eq!(scanned.len(), 2, "dois mods encontrados: {scanned:?}");
     assert!(scanned.iter().all(|item| item.enabled));
 
@@ -89,8 +98,7 @@ fn scan_alternar_e_excluir() {
     );
     assert!(mods_dir.join("good.jar.disabled").exists());
 
-    let rescanned =
-        scan_installed(&paths, &instance, &ContentPaths::default()).expect("redigitaliza");
+    let rescanned = scan_installed(&paths, &instance, &test_content_paths()).expect("redigitaliza");
     let good_item = rescanned
         .iter()
         .find(|item| item.base_filename == "good.jar")
@@ -101,7 +109,7 @@ fn scan_alternar_e_excluir() {
     assert!(good.exists(), "reativado volta ao nome normal");
 
     let final_scan =
-        scan_installed(&paths, &instance, &ContentPaths::default()).expect("redigitaliza final");
+        scan_installed(&paths, &instance, &test_content_paths()).expect("redigitaliza final");
     let good_item = final_scan
         .iter()
         .find(|item| item.base_filename == "good.jar")

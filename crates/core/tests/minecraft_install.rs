@@ -101,7 +101,7 @@ fn temp_paths(suffix: &str) -> Paths {
 }
 
 #[test]
-fn manifest_e_detalhes_parseiam() {
+fn manifest_and_details_parse() {
     let http: Rc<dyn HttpClient> = Rc::new(MockHttp::new());
     let driver_paths = temp_paths("manifest-driver");
     let registry = fogueira_core::drivers::DriverRegistry::load(&driver_paths, http)
@@ -123,7 +123,15 @@ fn manifest_e_detalhes_parseiam() {
         registry.by_id("vanilla").expect("driver vanilla (load)"),
     );
     let init = vanilla.plan("1.20.1", "1.20.1").expect("plano de init");
-    assert_eq!(init.jvm_args, vec!["-Xmx2G".to_string()]);
+    assert_eq!(
+        init.jvm_args,
+        vec![
+            "-Xmx2G".to_string(),
+            "-cp".to_string(),
+            "${classpath}".to_string(),
+            "net.minecraft.client.main.Main".to_string()
+        ]
+    );
     assert_eq!(
         init.game_args,
         vec!["--username".to_string(), "${auth_player_name}".to_string()]
@@ -132,7 +140,7 @@ fn manifest_e_detalhes_parseiam() {
 }
 
 #[test]
-fn instalacao_vanilla_e_idempotente() {
+fn vanilla_install_is_idempotent() {
     let paths = temp_paths("install");
     let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", "tester");
     let mock = Rc::new(MockHttp::new());
@@ -177,7 +185,7 @@ fn instalacao_vanilla_e_idempotente() {
 }
 
 #[test]
-fn launch_monta_args_e_classpath() {
+fn launch_builds_args_and_classpath() {
     let paths = temp_paths("launch");
     let http: Rc<dyn HttpClient> = Rc::new(MockHttp::new());
     let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", "tester");
@@ -218,7 +226,7 @@ fn launch_monta_args_e_classpath() {
 }
 
 #[test]
-fn regras_filtram_libraries_e_args() {
+fn rules_filter_libraries_and_args() {
     struct MockRules;
 
     impl HttpClient for MockRules {
@@ -276,7 +284,7 @@ fn regras_filtram_libraries_e_args() {
 }
 
 #[test]
-fn legado_usa_minecraft_arguments() {
+fn legacy_uses_minecraft_arguments() {
     struct MockLegacy;
 
     impl HttpClient for MockLegacy {
@@ -327,8 +335,13 @@ fn legado_usa_minecraft_arguments() {
     );
     assert_eq!(
         init.jvm_args,
-        vec!["-Djava.library.path=${natives_directory}".to_string()],
-        "o loader declara o natives no plano legado (sem manifesto JVM)"
+        vec![
+            "-Djava.library.path=${natives_directory}".to_string(),
+            "-cp".to_string(),
+            "${classpath}".to_string(),
+            "net.minecraft.client.main.Main".to_string()
+        ],
+        "o loader declara o natives e o trio -cp/main no plano legado (sem manifesto JVM)"
     );
 }
 
@@ -437,7 +450,7 @@ impl HttpClient for MockNativesHttp {
 }
 
 #[test]
-fn cache_mantem_tres_versoes() {
+fn cache_keeps_three_versions() {
     let paths = temp_paths("cache-limit");
     let root = paths.versions();
     for id in ["v1", "v2", "v3", "v4"] {
@@ -456,7 +469,7 @@ fn cache_mantem_tres_versoes() {
 }
 
 #[test]
-fn natives_extraem_e_sao_idempotentes() {
+fn natives_extract_and_are_idempotent() {
     let paths = temp_paths("natives");
     let mock = Rc::new(MockNativesHttp::new());
     let http: Rc<dyn HttpClient> = mock.clone();
@@ -487,7 +500,7 @@ fn natives_extraem_e_sao_idempotentes() {
 }
 
 #[test]
-fn driver_fabric_monta_plano() {
+fn fabric_driver_builds_plan() {
     struct MockFabric;
 
     impl HttpClient for MockFabric {
@@ -557,7 +570,7 @@ fn driver_fabric_monta_plano() {
 }
 
 #[test]
-fn driver_forge_monta_plano() {
+fn forge_driver_builds_plan() {
     let installer_zip = make_zip(&[
         (
             "install_profile.json",
@@ -622,7 +635,7 @@ fn driver_forge_monta_plano() {
 }
 
 #[test]
-fn launch_com_loader_mescla_classpath_e_args() {
+fn launch_merges_loader_classpath_and_args() {
     let paths = temp_paths("merge");
     let http: Rc<dyn HttpClient> = Rc::new(MockHttp::new());
     let instance = fogueira_core::instance::Instance::new("Teste", "1.20.1", "tester");
@@ -637,6 +650,11 @@ fn launch_com_loader_mescla_classpath_e_args() {
             sha1: None,
             path: None,
         }],
+        jvm_args: vec![
+            "-cp".to_string(),
+            "${classpath}".to_string(),
+            "net.fabricmc.loader.impl.launch.knot.KnotClient".to_string(),
+        ],
         game_args: vec!["--fabric".to_string()],
         ..Default::default()
     };

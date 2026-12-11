@@ -7,6 +7,7 @@
 use super::ast::{BinOp, Expr, ExprKind, LogicalOp, Stmt, UnaryOp};
 use super::error::FogoError;
 use super::lexer::{Tok, Token};
+use crate::languages::{Text, tr_default};
 
 /// Converte tokens em comandos.
 pub fn parse(tokens: Vec<Token>) -> Result<Vec<Stmt>, FogoError> {
@@ -57,7 +58,13 @@ impl Parser {
         } else {
             let t = self.peek();
             Err(FogoError::parse(
-                format!("esperado {what}, encontrado {:?}", t.tok),
+                tr_default(
+                    Text::CoreErrorFogoExpected,
+                    &[
+                        ("what", what.to_string()),
+                        ("found", format!("{:?}", t.tok)),
+                    ],
+                ),
                 t.line,
                 t.col,
             ))
@@ -82,7 +89,10 @@ impl Parser {
                 Ok("except".to_string())
             }
             other => Err(FogoError::parse(
-                format!("esperado {what}, encontrado {other:?}"),
+                tr_default(
+                    Text::CoreErrorFogoExpected,
+                    &[("what", what.to_string()), ("found", format!("{other:?}"))],
+                ),
                 t.line,
                 t.col,
             )),
@@ -149,7 +159,7 @@ impl Parser {
                     self.advance();
                     if !matches!(expr.kind, ExprKind::Var(_) | ExprKind::Index { .. }) {
                         return Err(FogoError::parse(
-                            "alvo de atribuição inválido",
+                            tr_default(Text::CoreErrorFogoInvalidAssignTarget, &[]),
                             expr.line,
                             expr.col,
                         ));
@@ -168,7 +178,7 @@ impl Parser {
 
     fn parse_function_decl(&mut self) -> Result<Stmt, FogoError> {
         self.advance();
-        let name = self.expect_ident("nome de função")?;
+        let name = self.expect_ident(&tr_default(Text::CoreErrorFogoExpectedFunctionName, &[]))?;
         let params = self.parse_params()?;
         let body = self.parse_block()?;
         self.expect(Tok::End, "'end'")?;
@@ -180,7 +190,9 @@ impl Parser {
         let mut params = Vec::new();
         if !self.at(&Tok::RParen) {
             loop {
-                params.push(self.expect_ident("parâmetro")?);
+                params.push(
+                    self.expect_ident(&tr_default(Text::CoreErrorFogoExpectedParameter, &[]))?,
+                );
                 if !self.eat(&Tok::Comma) {
                     break;
                 }
@@ -253,9 +265,13 @@ impl Parser {
 
     fn parse_for(&mut self) -> Result<Stmt, FogoError> {
         self.advance();
-        let mut names = vec![self.expect_ident("variável de laço")?];
+        let mut names =
+            vec![self.expect_ident(&tr_default(Text::CoreErrorFogoExpectedLoopVariable, &[]))?];
         if self.eat(&Tok::Comma) {
-            names.push(self.expect_ident("segunda variável de laço")?);
+            names.push(self.expect_ident(&tr_default(
+                Text::CoreErrorFogoExpectedSecondLoopVariable,
+                &[],
+            ))?);
         }
         self.expect(Tok::In, "'in'")?;
         let iter = self.parse_expr()?;
@@ -431,7 +447,8 @@ impl Parser {
             if self.at(&Tok::Dot) {
                 let (line, col) = (self.peek().line, self.peek().col);
                 self.advance();
-                let field = self.expect_ident("nome de campo")?;
+                let field =
+                    self.expect_ident(&tr_default(Text::CoreErrorFogoExpectedFieldName, &[]))?;
                 expr = Expr {
                     kind: ExprKind::Index {
                         object: Box::new(expr),
@@ -545,7 +562,10 @@ impl Parser {
             }
             other => {
                 return Err(FogoError::parse(
-                    format!("expressão inesperada: {other:?}"),
+                    tr_default(
+                        Text::CoreErrorFogoUnexpectedExpression,
+                        &[("found", format!("{other:?}"))],
+                    ),
                     line,
                     col,
                 ));
@@ -582,14 +602,20 @@ impl Parser {
                     Tok::Str(s) => s,
                     other => {
                         return Err(FogoError::parse(
-                            format!("esperado nome/string como chave, encontrado {other:?}"),
+                            tr_default(
+                                Text::CoreErrorFogoMapKeyExpected,
+                                &[("found", format!("{other:?}"))],
+                            ),
                             t.line,
                             t.col,
                         ));
                     }
                 };
                 self.advance();
-                self.expect(Tok::Assign, "':' ou '=' em mapa (use chave = valor)")?;
+                self.expect(
+                    Tok::Assign,
+                    &tr_default(Text::CoreErrorFogoMapSeparator, &[]),
+                )?;
                 let value = self.parse_expr()?;
                 entries.push((key, value));
                 if !self.eat(&Tok::Comma) {

@@ -200,7 +200,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn init_escreve_no_arquivo_de_log() {
+    fn init_writes_to_log_file() {
         let root = std::env::temp_dir().join(format!("fogueira-log-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let paths = Paths::with_root(&root);
@@ -224,7 +224,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
     #[test]
-    fn tamanho_acima_do_limite_limpa_tudo() {
+    fn size_over_limit_clears_everything() {
         let root = std::env::temp_dir().join(format!("fogueira-log-limit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join("logs");
@@ -242,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn mantem_no_maximo_32_sessoes() {
+    fn keeps_at_most_32_sessions() {
         let root = std::env::temp_dir().join(format!("fogueira-log-count-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join("logs");
@@ -277,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn data_civil_confere() {
+    fn civil_date_matches() {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(19_723), (2024, 1, 1));
         assert_eq!(civil_from_days(20_000), (2024, 10, 4));

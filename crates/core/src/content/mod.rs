@@ -98,9 +98,15 @@ pub fn install_content_file(
     provenance: Option<&index::ContentEntry>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<PathBuf> {
-    let dirs = loader_driver
-        .map(|driver| driver.content_paths())
-        .unwrap_or_default();
+    let dirs = match loader_driver {
+        Some(driver) => driver.content_paths()?,
+        None => {
+            return Err(crate::languages::err_default(
+                Text::CoreErrorNoLoaderDriver,
+                &[],
+            ));
+        }
+    };
     let sub = dirs.for_kind(kind);
     let texts = crate::languages::dictionary(paths, &crate::languages::current_language(paths));
     let filename = plain_filename(&file.filename, &texts)?;

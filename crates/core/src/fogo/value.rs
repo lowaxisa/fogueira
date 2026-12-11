@@ -8,6 +8,7 @@ use std::rc::Rc;
 use super::ast::Stmt;
 use super::error::FogoError;
 use super::interp::Env;
+use crate::languages::{Text, tr_default};
 
 /// Assinatura das funções nativas expostas à linguagem.
 pub type NativeFunc = dyn Fn(Vec<Value>) -> Result<Value, FogoError>;
@@ -90,12 +91,12 @@ impl Value {
             Value::Number(n) => Ok(format!("{n}")),
             Value::Str(s) => Ok(s.to_string()),
             Value::List(_) | Value::Map(_) => Err(FogoError::runtime(
-                "não é possível concatenar list/map com '..'",
+                tr_default(Text::CoreErrorFogoConcatListMap, &[]),
                 0,
                 0,
             )),
             Value::Function(_) | Value::Native(_) => Err(FogoError::runtime(
-                "não é possível concatenar function com '..'",
+                tr_default(Text::CoreErrorFogoConcatFunction, &[]),
                 0,
                 0,
             )),

@@ -267,28 +267,13 @@ fn java_candidate_paths() -> Vec<PathBuf> {
     out
 }
 
-/// Major a partir da saída de `java -version` (formatos HotSpot comuns:
-/// `"1.8.0_392"` → 8, `"17.0.9"` → 17). Mecanismo de leitura, sem
-/// conhecimento de fornecedor.
-fn parse_java_major(output: &str) -> Option<u32> {
-    let after = output.split("version ").nth(1)?;
-    let after = after.trim_start_matches(['"', ' ']);
-    let token: String = after
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '_')
-        .collect();
-    let mut parts = token
-        .split(['.', '_'])
-        .filter_map(|p| p.parse::<u32>().ok());
-    let first = parts.next()?;
-    if first == 1 {
-        parts.next()
-    } else {
-        Some(first)
-    }
-}
-
-fn exe_java_major(exe: &Path) -> Option<u32> {
+/// Major do executável, extraído pelo driver detector (`java_major`):
+/// o núcleo roda `-version`, passa a saída (`ctx.output`) e o driver
+/// devolve o major — o esquema de versionamento do Java mora no `.f`.
+///
+/// Driver sem `java_major` (ou saída ilegível) não verifica nada:
+/// o candidato é rejeitado (a detecção de sistema é só um atalho).
+fn exe_java_major(exe: &Path, driver: &crate::drivers::Driver) -> Option<u32> {
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("-version");
     crate::util::hide_console_window(&mut cmd);
@@ -298,14 +283,19 @@ fn exe_java_major(exe: &Path) -> Option<u32> {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    parse_java_major(&text)
+    let mut ctx = std::collections::HashMap::new();
+    ctx.insert("output".to_string(), Value::str(text));
+    match driver.call("java_major", Value::map(ctx)).ok()? {
+        Value::Number(n) if n >= 0.0 => Some(n as u32),
+        _ => None,
+    }
 }
 
 /// Detector genérico (`load`, capacidade `runtime`, meta `default`):
 /// o driver escolhe o executável (pasta das JVMs fundo via `fs`
-/// read-only + candidatos de sistema); o núcleo só confere o major
-/// com `-version` antes de aceitar. Só devolve caminho — nunca roda
-/// JVM por conta própria.
+/// read-only + candidatos de sistema) e extrai o major da saída de
+/// `-version`; o núcleo só roda o executável para obter a saída.
+/// Só devolve caminho — nunca roda JVM por conta própria.
 fn detect_system_java(
     registry: &crate::drivers::DriverRegistry,
     paths: &Paths,
@@ -334,7 +324,7 @@ fn detect_system_java(
         return None;
     };
     let exe = PathBuf::from(&*path);
-    if exe_java_major(&exe) == Some(major) {
+    if exe_java_major(&exe, driver) == Some(major) {
         Some(exe)
     } else {
         None
@@ -408,29 +398,5 @@ pub fn java_flags(
             .flags(major)
             .unwrap_or_default(),
         None => Vec::new(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parseia_major_do_version() {
-        assert_eq!(parse_java_major("java version \"1.8.0_392\""), Some(8));
-        assert_eq!(
-            parse_java_major("openjdk version \"17.0.9\" 2023-10-17"),
-            Some(17)
-        );
-        assert_eq!(
-            parse_java_major("openjdk version \"21\" 2023-09-19"),
-            Some(21)
-        );
-        assert_eq!(
-            parse_java_major("Picked up JAVA_TOOL_OPTIONS: -Xmx1G\nopenjdk version \"11.0.2\""),
-            Some(11)
-        );
-        assert_eq!(parse_java_major("sem versão nenhuma aqui"), None);
-        assert_eq!(parse_java_major(""), None);
     }
 }

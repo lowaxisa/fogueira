@@ -49,11 +49,18 @@ pub(crate) fn content_page(state: &App) -> Element<'_, Message> {
             .and_then(|metadata| metadata.version.as_deref())
             .unwrap_or("");
         let outdated = state.content_updates.contains_key(&item.key());
+        let kind_label = state.tr(match item.kind {
+            fogueira_core::sources::ContentKind::Mod => Text::ExploreKindMod,
+            fogueira_core::sources::ContentKind::Resourcepack => Text::ExploreKindResourcepack,
+            fogueira_core::sources::ContentKind::Shader => Text::ExploreKindShader,
+            fogueira_core::sources::ContentKind::Datapack => Text::ExploreKindDatapack,
+            fogueira_core::sources::ContentKind::Modpack => Text::ExploreKindModpack,
+        });
         let mut line = state.tr_repl(
             Text::ContentLine,
             &[
                 ("name", item.display_name.clone()),
-                ("kind", item.kind.as_str().to_string()),
+                ("kind", kind_label),
                 ("version", version.to_string()),
                 ("status", status),
             ],

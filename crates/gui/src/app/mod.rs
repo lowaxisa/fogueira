@@ -446,11 +446,9 @@ impl Default for App {
 impl App {
     fn log(&mut self, line: impl Into<String>) {
         let line = line.into();
-        if line.starts_with("ERRO") || line.starts_with("ERROR") {
-            fogueira_core::logging::error(line.clone());
-        } else {
-            fogueira_core::logging::info(line.clone());
-        }
+        // Sem roteamento por prefixo de idioma: a severidade do log
+        // não pode depender da palavra "erro" no texto traduzido.
+        fogueira_core::logging::info(line.clone());
         if self.last_console_line.as_deref() == Some(line.as_str()) {
             self.repeat_count += 1;
             if self.repeat_count >= 50 {

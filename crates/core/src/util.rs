@@ -34,7 +34,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn filtro_por_trecho() {
+    fn filter_by_substring() {
         let ids = vec![
             "26.4".to_string(),
             "1.21.4".to_string(),

@@ -1,6 +1,7 @@
 //! Analisador léxico da linguagem Fogo.
 
 use super::error::FogoError;
+use crate::languages::{Text, tr_default};
 
 /// Token da linguagem.
 #[derive(Debug, Clone, PartialEq)]
@@ -158,9 +159,13 @@ impl Lexer {
                 text.push(self.bump().unwrap());
             }
         }
-        text.parse::<f64>()
-            .map(Tok::Number)
-            .map_err(|_| FogoError::lex(format!("número inválido '{text}'"), line, col))
+        text.parse::<f64>().map(Tok::Number).map_err(|_| {
+            FogoError::lex(
+                tr_default(Text::CoreErrorFogoInvalidNumber, &[("text", text)]),
+                line,
+                col,
+            )
+        })
     }
 
     fn string(&mut self, quote: char) -> Result<String, FogoError> {
@@ -169,8 +174,20 @@ impl Lexer {
         let mut text = String::new();
         loop {
             match self.bump() {
-                None => return Err(FogoError::lex("string não terminada", line, col)),
-                Some('\n') => return Err(FogoError::lex("string não terminada", line, col)),
+                None => {
+                    return Err(FogoError::lex(
+                        tr_default(Text::CoreErrorFogoUnterminatedString, &[]),
+                        line,
+                        col,
+                    ));
+                }
+                Some('\n') => {
+                    return Err(FogoError::lex(
+                        tr_default(Text::CoreErrorFogoUnterminatedString, &[]),
+                        line,
+                        col,
+                    ));
+                }
                 Some(c) if c == quote => return Ok(text),
                 Some('\\') => match self.bump() {
                     Some('n') => text.push('\n'),
@@ -180,7 +197,13 @@ impl Lexer {
                     Some('"') => text.push('"'),
                     Some('\'') => text.push('\''),
                     Some(other) => text.push(other),
-                    None => return Err(FogoError::lex("string não terminada", line, col)),
+                    None => {
+                        return Err(FogoError::lex(
+                            tr_default(Text::CoreErrorFogoUnterminatedString, &[]),
+                            line,
+                            col,
+                        ));
+                    }
                 },
                 Some(c) => text.push(c),
             }
@@ -254,7 +277,14 @@ impl Lexer {
                     self.bump();
                     Tok::Ne
                 } else {
-                    return Err(FogoError::lex("caractere inesperado '!'", line, col));
+                    return Err(FogoError::lex(
+                        tr_default(
+                            Text::CoreErrorFogoUnexpectedChar,
+                            &[("char", "!".to_string())],
+                        ),
+                        line,
+                        col,
+                    ));
                 }
             }
             '<' => {
@@ -275,7 +305,10 @@ impl Lexer {
             }
             other => {
                 return Err(FogoError::lex(
-                    format!("caractere inesperado '{other}'"),
+                    tr_default(
+                        Text::CoreErrorFogoUnexpectedChar,
+                        &[("char", other.to_string())],
+                    ),
                     line,
                     col,
                 ));
