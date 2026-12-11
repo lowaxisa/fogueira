@@ -1,6 +1,6 @@
 use fogueira_core::languages::Text;
 use iced::Element;
-use iced::widget::{button, column, row, text};
+use iced::widget::{button, column, text};
 
 use crate::app::{App, Message};
 use crate::ui::section;
@@ -38,13 +38,20 @@ pub(crate) fn home_page(state: &App) -> Element<'_, Message> {
         }
     }
 
-    col.push(
-        row![
-            button(text(state.tr(Text::HomePlay)).size(18)).on_press(Message::Play),
-            button(text(state.tr(Text::HomeStop)).size(18)).on_press(Message::Stop),
-        ]
-        .spacing(10),
-    )
-    .push(text(state.tr(Text::HomeHintConsole)))
-    .into()
+    // Jogar some assim que é apertado (instalando ou jogando); Parar só
+    // existe nesse período — os dois nunca aparecem juntos.
+    let playing = state.handle.is_some() || state.install_rx.is_some();
+    let play_controls: Element<'_, Message> = if playing {
+        button(text(state.tr(Text::HomeStop)).size(18))
+            .on_press(Message::Stop)
+            .into()
+    } else {
+        button(text(state.tr(Text::HomePlay)).size(18))
+            .on_press(Message::Play)
+            .into()
+    };
+
+    col.push(play_controls)
+        .push(text(state.tr(Text::HomeHintConsole)))
+        .into()
 }

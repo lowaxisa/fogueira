@@ -91,7 +91,12 @@ impl App {
 
     pub(crate) fn create_user(&mut self) {
         let name = self.player_name.trim();
-        let name = if name.is_empty() { "Player" } else { name };
+        let fallback = self.tr(Text::CommonPlayer).to_string();
+        let name = if name.is_empty() {
+            fallback.as_str()
+        } else {
+            name
+        };
         let account = match Account::offline(name) {
             Ok(account) => account,
             Err(err) => {
@@ -112,19 +117,10 @@ impl App {
         store.active = Some(account.username.clone());
         match store.save(&self.paths) {
             Ok(()) => {
-                // Migração única: configurações pré-cadastro (legado na
-                // raiz) viram as deste usuário e saem da raiz — nunca
-                // vazam para as contas seguintes.
-                let legacy = self.paths.settings_file_for(None);
-                let own = self.paths.settings_file_for(Some(&account.username));
-                if legacy.exists() && !own.exists() {
-                    if let Some(parent) = own.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                    if std::fs::copy(&legacy, &own).is_ok() {
-                        let _ = std::fs::remove_file(&legacy);
-                    }
-                }
+                // A regra de migração do legado mora no `boot.f`
+                // (categoria root): rodar as rotinas de boot agora
+                // aplica na hora, sem esperar o próximo boot.
+                fogueira_core::drivers::run_routines_boot(&self.paths);
                 self.refresh_accounts();
                 let message = self.tr_repl(Text::MsgUserCreatedActive, &[("name", username)]);
                 self.say(message);

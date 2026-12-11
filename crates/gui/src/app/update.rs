@@ -422,7 +422,14 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             let dir = fogueira_core::logging::current_path()
                 .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
                 .unwrap_or_else(|| state.paths.logs());
-            let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+            let opener = if cfg!(windows) {
+                "explorer"
+            } else if cfg!(target_os = "macos") {
+                "open"
+            } else {
+                "xdg-open"
+            };
+            let _ = std::process::Command::new(opener).arg(&dir).spawn();
             state.log(state.tr_repl(Text::MsgLogsFolder, &[("path", dir.display().to_string())]));
         }
         Message::Tick => {

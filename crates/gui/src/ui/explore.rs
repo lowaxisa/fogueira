@@ -3,7 +3,7 @@ use iced::widget::{button, column, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use crate::app::{App, Message};
-use crate::ui::section;
+use crate::ui::{safe_text, section};
 
 pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
     let search_ph = state.tr(Text::ExploreSearchPh);
@@ -29,7 +29,7 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
             ""
         };
         source_row = source_row.push(
-            button(text(format!("{marker}{}", info.name)).size(16))
+            button(text(format!("{marker}{}", safe_text(&info.name))).size(16))
                 .on_press(Message::ExploreSourceChanged(info.id.clone())),
         );
     }
@@ -49,9 +49,9 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
         })
         .unwrap_or_default();
     let kinds: Vec<String> = if source_kinds.is_empty() {
-        ["mod", "resourcepack", "shader", "datapack", "modpack"]
+        fogueira_core::sources::ContentKind::ALL
             .iter()
-            .map(|kind| kind.to_string())
+            .map(|kind| kind.as_str().to_string())
             .collect()
     } else {
         source_kinds

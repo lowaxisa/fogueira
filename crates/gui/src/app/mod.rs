@@ -323,6 +323,9 @@ impl Default for App {
             .unwrap_or_default();
         let texts = fogueira_core::languages::dictionary(&paths, &language);
         let ready_status = fogueira_core::languages::tr(Text::StatusReady, &texts).to_string();
+        let default_player = fogueira_core::languages::tr(Text::CommonPlayer, &texts).to_string();
+        let default_instance_name =
+            fogueira_core::languages::tr(Text::CommonVanilla, &texts).to_string();
         let (pixels, size) = fire_icon(64);
         let default_loader_kind = driver_infos
             .iter()
@@ -336,9 +339,9 @@ impl Default for App {
             page: Page::Home,
             accounts: store.accounts,
             active_user,
-            player_name: "Player".to_string(),
+            player_name: default_player,
             java_provider,
-            new_name: "Vanilla".to_string(),
+            new_name: default_instance_name,
             new_version: String::new(),
             new_loader: String::new(),
             edit_loader: String::new(),

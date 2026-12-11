@@ -151,6 +151,7 @@ fn portable_bootstrap() -> bool {
         "drivers/find",
         "drivers/load",
         "drivers/root",
+        "drivers/misc",
         "languages",
         "java",
         "libraries",

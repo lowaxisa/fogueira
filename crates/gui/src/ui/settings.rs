@@ -3,7 +3,7 @@ use iced::widget::{button, column, row, text};
 use iced::{Alignment, Element, Length};
 
 use crate::app::{App, Message};
-use crate::ui::{labeled_input, section};
+use crate::ui::{labeled_input, safe_text, section};
 
 pub(crate) fn settings_page(state: &App) -> Element<'_, Message> {
     let provider_label = state.tr(Text::SettingsProvider);
@@ -14,7 +14,7 @@ pub(crate) fn settings_page(state: &App) -> Element<'_, Message> {
         text(state.tr(Text::SettingsHint)),
         row![
             text(state.tr(Text::SettingsLanguage)),
-            button(text(format!("{} ▾", state.language.display_name())).size(16))
+            button(text(format!("{} ▾", safe_text(state.language.display_name()))).size(16))
                 .on_press(Message::OpenLanguagePicker)
                 .width(Length::Fixed(260.0)),
         ]
