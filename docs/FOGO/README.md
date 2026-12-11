@@ -18,10 +18,10 @@ executa a mecânica estável (download, hash, extração, classpath, launch, UI)
 | Capacidade | Funções do driver | Drivers embutidos |
 |------------|-------------------|-------------------|
 | `source`   | `search`, `project`, `versions`, `hash_lookup`?, `download`? | `modrinth.f` |
-| `loader`   | `loader_versions`, `loader_plan`, `content_paths`? | `fabric.f`, `quilt.f`, `forge.f`, `neoforge.f` |
+| `loader`   | `loader_versions`, `loader_plan`, `content_paths` (obrig. no dono da instância) | `vanilla.f`, `fabric.f`, `quilt.f`, `forge.f`, `neoforge.f` |
 | `runtime`  | `runtime_versions`, `runtime_flags`? (+ visão `fs`/`path` read-only) | `temurin.f`, `generic_runner.f` |
 | `game`     | `game_versions`, `game_plan` | `mojang.f` |
-| `root`     | `start_on_boot(ctx)` (`boot.f`, todo boot), `routine(ctx)` (`routine.f`, a cada `routine_sleep_time` do meta) — só pasta `root/` + capacidade `root` | `boot.f`, `routine.f`, `utils.f` |
+| `root`     | `start_on_boot(ctx)` (`boot.f`, todo boot), `routine(ctx)` (`routine.f`, a cada `routine_sleep_time` do meta) — só pasta `root/` + capacidade `root` | `boot.f`, `routine.f` (`utils.f` mora em `root/` mas só declara `register`) |
 | `network`  | (stdlib) namespaces `http` (`request`/`get`) e `archive` (`json_at`) | declarada pelos drivers de rede |
 | `register` | (transversal) namespace `register`: `function_export`/`function_call` — usar o registro exige a capacidade | `utils.f`, `routine.f`, `boot.f` |
 | `module`   | (marcador) nenhum namespace/função: lib fora do domínio (`c != "module"` na seleção); `misc/` ganha automaticamente no loader | libs do usuário em `misc/` |

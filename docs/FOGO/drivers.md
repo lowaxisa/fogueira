@@ -45,9 +45,10 @@ function versions(ctx) return [] end
 Quem sabe **onde instalar** é o driver do **loader da instância**
 (`content_paths`, capacidade `loader`): mods, texturas, shaders e datapacks
 têm pastas por loader. A fonte só sabe buscar/baixar; o núcleo pergunta ao
-loader da instância e coloca o arquivo no destino retornado. Sem loader
-(vanilla), valem os padrões `mods/`, `resourcepacks/`, `shaderpacks/`,
-`datapacks/`.
+loader da instância e coloca o arquivo no destino retornado. A função é
+obrigatória no driver dono da instância (incl. o init vanilla); sem ela ou
+sem um dos quatro campos, instalar/listar conteúdo é erro — o núcleo não
+tem padrão hardcoded de reserva.
 
 ## Armadilhas conhecidas (aprendidas em produção)
 

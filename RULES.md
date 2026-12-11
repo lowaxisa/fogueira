@@ -126,7 +126,11 @@ O contrato detalhado de cada namespace vive em `docs/FOGO/`
 
 Textos de UI vivem em `languages/*.json`, descobertos pelo `meta`
 de cada arquivo (`id`/`name`/`default`/`aliases`). O Rust não
-conhece nenhum idioma pelo nome nem conteúdo.
+conhece nenhum idioma pelo nome nem conteúdo. Exceção consciente:
+o idioma padrão embutido (selecionado pelo `meta.default`, nunca por
+nome) só é fallback quando a resolução em disco via `tr_default`
+falha por caminhos irresolvíveis; o caminho normal é o JSON semeado
+em disco.
 
 ## Proibido no Rust
 
@@ -181,19 +185,21 @@ código Rust — se um dia precisar, é rotina `root` (regra acima).
 - Arquivo passando de ~800 linhas deve ser dividido por
   responsabilidade (checagem de olho na revisão/auditoria por agentes).
 - Identificadores em inglês; comentários/docs em português.
-- Core jurídico sem GUI; erros tipados (`thiserror`), sem `panic!`
+- Core sem GUI; erros tipados com `Display`/`Error` manuais localizados
+  via `languages::Text` (sem dependência `thiserror`), sem `panic!`
   em caminho de dados.
 
 ## Licenças: o build carrega a de tudo
 
 - `LICENSES.md` é **regenerado pelo build** (`build.ps1`, do grafo
   do Cargo) e embutido na página Sobre.
-- **O build falha** se qualquer dependência resolvida não tiver
+- **O build (`build.ps1`) falha** se qualquer dependência resolvida não tiver
   licença declarada, ou se alguma fonte embutida
   (`crates/gui/assets/fonts/*.ttf`) não tiver sua licença no
-  `OFL.txt` ao lado dela.
+  `OFL.txt` ao lado dela. Esse gate roda no `build.ps1`; `cargo build`/
+  `cargo test` simples não executam a checagem de licenças.
 - Fonte nova no repo = arquivo + licença dela no mesmo commit
-  (texto OFL completo em `assets/fonts/OFL.txt`).
+  (texto OFL completo em `crates/gui/assets/fonts/OFL.txt`).
 
 ## Teste rápido antes de qualquer mudança
 

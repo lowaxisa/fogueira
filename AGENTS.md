@@ -29,8 +29,10 @@ docs/SESSIONS/   histórico por sessão de trabalho (não é fonte de status)
 
 Raiz de dados em runtime: `FOGUEIRA_HOME`, senão a pasta `fogueira/` do exe
 (portátil), senão `ProjectDirs`. Contém `accounts.json`,
-`users/<owner>/{settings.json,instances/}`, `java/`, `libraries/`, `assets/`,
-`versions/`, `cache/`, `logs/` e as pastas semeadas no boot
+`users/<owner>/settings.json` (configurações por usuário) e
+`instances/<nome>/` (global na raiz; a GUI filtra pelo `owner` do
+`instance.json`), `java/`, `libraries/`, `assets/`, `versions/`, `cache/`,
+`logs/` e as pastas semeadas no boot
 (`drivers/{find,load,root,misc}/`, `languages/`).
 
 ## Comandos
@@ -81,11 +83,16 @@ cargo fmt --all
   primeira execução (`assets/drivers/` → `drivers/{find,load,root,misc}/`,
   `assets/languages/` → `languages/`), **só onde
   faltarem** (Configurações pode forçar a recriação dos drivers padrão);
-  depois disso tudo é lido do disco. Configurações são **por usuário**
+  depois disso tudo é lido do disco. Exceção consciente: o idioma padrão
+  **embutido** (selecionado pelo `meta.default`, nunca por nome) só entra
+  como fallback quando a resolução em disco via `tr_default` falha porque
+  os caminhos não são resolvíveis; o caminho normal são os JSONs semeados
+  em `languages/`. Configurações são **por usuário**
   (`users/<owner>/settings.json`) e não são semeadas. A tabela de seed em
   `drivers.rs` é só empacotamento — nenhuma lógica depende dos nomes dela.
-- **Core sem GUI**, sem `panic!` em caminho de dados; erros `thiserror` +
-  `Result` de `error.rs`. Identificadores em inglês; comentários/docs em
+- **Core sem GUI**, sem `panic!` em caminho de dados; erros tipados com
+  `Display`/`Error` manuais localizados via `languages::Text` (sem
+  dependência `thiserror`) + `Result` de `error.rs`. Identificadores em inglês; comentários/docs em
   português. Persistência `serde` com `#[serde(default)]`.
 - **i18n:** nenhuma string de UI nem de progresso do núcleo hardcoded
   solta — sempre via variantes de `languages::Text` (enum por local de uso)
@@ -119,6 +126,9 @@ cargo fmt --all
 
 - **Ícone procedural:** `fire_icon(size)` em `crates/gui/src/main.rs` gera os
   pixels RGBA da chama (ícone da janela + logo). Sem arquivo externo.
+- **Marca:** o literal `Fogueira` no título da janela e no logo é nome
+  próprio da marca — exceção consciente à regra de não hardcodar strings
+  (não é texto traduzível).
 - **Fontes embutidas:** Noto subsetadas (OFL-1.1) em `crates/gui/assets/fonts/`
   + `OFL.txt` (Sans, Naskh Arabic, Sans JP, Sans SC completo p/ Han
   comum e Sans Symbols 2 p/ `▶`/`▢`/`❐`/`▾`), registradas com
@@ -141,19 +151,14 @@ Conventional Commits em **inglês**, imperativo, uma mudança lógica por commit
 
 ## Status e próximos passos
 
-Ver **§8 Estado atual e próximos passos** no [`docs/PLAN.md`](docs/PLAN.md).
-Resumo: **v2 (2.0.0) em preparação** — versionamento em marco único
-`v1`/`v2`/`v3`… (`v1` retroativo sobre a release 0.1.0 publicada e auditada,
-tag `v0.1.0` mantida); histórico pós-0.1.1 colapsado em commits temáticos.
-Limitações conhecidas (detalhe no PLAN §8): Forge/NeoForge sem validação
-ao vivo de processors e atualização de instância importada de modpack
-pendente.
+Ver **§8 Estado atual e próximos passos** no [`docs/PLAN.md`](docs/PLAN.md)
+— fonte única de status, roadmap e limitações conhecidas.
 
 ## Pendências conhecidas
 
 - Tudo que varia é driver Fogo (`.f`) — ver [`docs/FOGO.md`](docs/FOGO.md).
   Usuário adiciona/sobrescreve em `<root>/drivers/find/*.f` (e irmãos).
-- **JVM:** desempenho máximo — Temurin/HotSpot + flags estilo Aikar's
-  declaradas pelo driver de runtime (`runtime_flags`, literais — heap
-  incluso; **nenhum** argumento Java mora no Rust, nem campo de memória);
-  `java_args` por instância editáveis na GUI, aplicados depois das do driver.
+- **JVM:** ver PLAN §2.2/§11 — desempenho via driver de runtime
+  (Temurin/HotSpot + flags estilo Aikar's literais em `runtime_flags`, heap
+  incluso) e `java_args` por instância aplicados depois; **nenhum**
+  argumento Java mora no Rust.

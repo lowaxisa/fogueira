@@ -11,7 +11,7 @@ nem roda processos. **Exceção:** a categoria `root` (§6.6) recebe o
 | Capacidade | Funções |
 |------------|---------|
 | `source`   | `search`, `project`, `versions` (obrig.); `hash_lookup` (opc.) |
-| `loader`   | `loader_versions`, `loader_plan`; `content_paths` (opc.) |
+| `loader`   | `loader_versions`, `loader_plan`; `content_paths` (obrig. no driver dono da instância) |
 | `runtime`  | `runtime_versions`; `runtime_flags` (opc.) |
 | `game`     | `game_versions`, `game_plan` |
 | `root`     | `start_on_boot(ctx)` (todo boot); `routine(ctx)` (periódico, `routine_sleep_time` do meta) |
@@ -119,6 +119,10 @@ O host instala direto a partir de `files[].url` das versões retornadas por
 driver é **ignorada**; resolução de URL/CDN via driver não é suportada nesta
 versão.
 
+- **Shipped:** `modrinth.f` (`find/`) — implementa
+  `search`/`project`/`versions`/`hash_lookup` (capacidade `source` via nomes
+  granulares) + `network`, via API do Modrinth.
+
 ### 6.3 Capacidade `loader` (instaladores)
 
 Descreve como obter versões do loader e como montar a instalação, **sem executar
@@ -183,6 +187,10 @@ origem dos dados no `.f`.
   instância; a fonte só sabe buscar/baixar. Sem a função ou sem um dos quatro
   campos, instalar/listar conteúdo dessa instância é erro — não há padrão no
   núcleo.
+
+- **Shipped:** `vanilla.f` (`load/`, init vanilla — `default = true`,
+  `mods = false`), `fabric.f`, `quilt.f`, `forge.f`, `neoforge.f` (`load/`,
+  loaders de mods).
 
 ### 6.4 Capacidade `runtime` (JVM)
 
@@ -288,9 +296,10 @@ Arquivos shipped:
 - **`routine.f`** — meta `is_routine = true` + `routine_sleep_time`;
   `routine(ctx)` roda **a cada `routine_sleep_time`** (do
   `meta()` do arquivo; padrão 5000ms sem declaração) no tick da GUI.
-- **`utils.f`** — libzinha de helpers exportados (declara `register`;
-  qualquer módulo com `register` pode chamar via
-  `register.function_call`), pra não repetir código.
+- **`utils.f`** — libzinha de helpers exportados (capacidade só `register`;
+  não é serviço `root`: sem super API/`start_on_boot`/`routine` — mora em
+  `root/` mas só exporta helpers via `register.function_call`), pra não
+  repetir código.
 
 Qualquer outro `.f` em `root/` também pode declarar
 `start_on_boot`/`is_routine` no meta e é chamado do mesmo jeito.

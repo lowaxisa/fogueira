@@ -77,7 +77,7 @@ foco em:
 | Drivers     | **Fogo** (`.f`, ver `docs/FOGO.md`) | Todo o que varia (fontes, loaders, runtimes) é descrito em linguagem própria; o Rust executa o que não muda. |
 | Arquivos    | `zip`, `tar`, `flate2`           | Jars, modpacks `.mrpack`, JVM `.zip`. |
 | Hash        | `sha1`, `sha2`                   | Verificação de downloads (Mojang usa SHA-1). |
-| Erros       | `thiserror` (core) / `anyhow` (borda) | Erros tipados no domínio. |
+| Erros       | tipados manuais no core (`Display`/`Error` via `languages::Text`, sem `thiserror`) | Erros localizados do domínio. |
 | Logs        | `tracing` + `tracing-subscriber` | Diagnóstico e console do jogo. |
 | Datas dirs  | `directories`                    | `ProjectDirs` por SO + `FOGUEIRA_HOME`. |
 
@@ -96,9 +96,10 @@ com padrão voltado a performance:
 - **Eclipse Temurin (HotSpot/OpenJDK):** padrão recomendado — JIT maduro,
   melhor *throughput* e compatibilidade ampla.
 - **GraalVM CE (HotSpot):** opcional para quem quer JIT otimizado;
-  validar compatibilidade por versão de MC.
-- **OpenJ9 (Semeru):** disponível como opção para quem prioriza RAM, mas
-  **não** é o padrão (throughput menor).
+  validar compatibilidade por versão de MC (proposta, **não shipped** —
+  só viraria via driver `.f` novo).
+- **OpenJ9 (Semeru):** possível para quem prioriza RAM, mas **não** é o
+  padrão (throughput menor) nem shipped hoje (idem: driver `.f` novo).
 - **jlink:** é sobre **tamanho**, não desempenho; fora do escopo por ora.
 
 Além da distribuição, o desempenho depende das flags da JVM. Quem declara
@@ -146,7 +147,7 @@ fogueira/
 O core é uma biblioteca pura. A GUI é uma casca fina que envia comandos e
 recebe eventos do core. Uma futura CLI poderá reutilizar o core.
 
-### 3.2 Árvore de módulos (`crates/core/src`) — estado atual
+### 3.2 Árvore de módulos (`crates/core/src` + `crates/core/assets/` fora de `src/`) — estado atual
 
 ```
 lib.rs
@@ -200,12 +201,12 @@ content/
   index.rs               # .fogueira-content.json (proveniência)
   manage.rs              # toggle (.disabled) / excluir
   version_range.rs       # faixas estilo Maven
-assets/                  # defaults SOMENTE para o boot semear em disco
+../assets/               # crates/core/assets/ (fora de src/) — defaults SOMENTE p/ o boot semear em disco
   drivers/find/          # mojang.f, temurin.f, modrinth.f
   drivers/load/          # vanilla.f, fabric.f, quilt.f, forge.f, neoforge.f, generic_runner.f
   drivers/root/          # boot.f, routine.f, utils.f
-drivers/misc/          # (criada vazia no boot: libs do usuário; ganham `module` no loader)
   languages/*.json       # 9 idiomas (english é o meta.default)
+# runtime (não shipped): <raiz>/drivers/misc/ criada vazia no boot — libs do usuário, ganham `module` no loader
 ```
 
 Futuro (não implementado): `auth/` online — ver roadmap.
@@ -297,7 +298,9 @@ modo dev): `FOGUEIRA_HOME` ou `ProjectDirs`
 
 - Nome 3–16 chars `[A-Za-z0-9_]`, **único** entre as contas (sem distinguir
   caixa — é a chave das pastas, duplicado é recusado).
-- Pasta/settings/instâncias usam o **nome literal**: `users/<username>/`.
+- Pasta/settings usam o **nome literal**: `users/<username>/settings.json`
+  (configurações por usuário). As instâncias vivem **globais** em
+  `instances/<nome>/`, filtradas pela GUI pelo `owner` do `instance.json`.
   O UUID é só para o jogo/autenticação (ex.: servidor offline que usa o
   UUID como identidade do jogador).
 - `player_uuid` (o `--uuid` do launch): **padrão v4** aleatório na criação;
@@ -330,7 +333,7 @@ núcleo executa as etapas abaixo (download, hash, extração, launch).
    verificar SHA-1. Layout `assets/objects/<2hex>/<hash>`.
 5. **Client jar** no cache global (`versions/<id>/`, máx. 3 versões — as
    antigas são expulsas) e **copiado para dentro da instância**
-   (`users/<owner>/instances/<uuid>/versions/<id>/<id>.jar`, plano
+   (`instances/<nome>/versions/<id>/<id>.jar`, plano
    `<id>.json` idem); libraries/assets continuam caches compartilhados.
 6. Verificação por SHA-1 e tamanho; pular o que já existe e está válido.
 7. Progresso agregado (bytes baixados / total, itens concluídos).
@@ -342,8 +345,8 @@ Observação: downloads idempotentes e retomáveis; usar `cache/` para `.part`.
 1. Garantir versão instalada + JVM + (loader, se houver).
 2. **Classpath:** libs aplicáveis (paths Maven) + client jar. No Windows,
    separador `;` (else `:`).
-3. **Natives:** extrair para `<instance>/minecraft/natives/` e passar
-   `-Djava.library.path=...`.
+3. **Natives:** extrair para `instances/<nome>/natives/` (o game dir é a
+   própria pasta da instância) e passar `-Djava.library.path=...`.
 4. **JVM args:** `arguments.jvm` dos planos (resolver rules e placeholders) +
    flags **literais** do driver de runtime (`runtime_flags`, heap incluso —
    nenhum argumento Java mora no Rust, nem por memória) + argumentos Java
@@ -364,7 +367,7 @@ Observação: downloads idempotentes e retomáveis; usar `cache/` para `.part`.
 
 Loaders são **drivers Fogo** (capacidade `loader`) que devolvem um **plano
 declarativo**; o núcleo executa a mecânica estável. Contrato em
-[`docs/FOGO.md`](FOGO.md) §6.3. Cada driver implementa
+[`docs/FOGO/contratos.md`](FOGO/contratos.md) §6.3. Cada driver implementa
 `loader_versions(ctx)` e `loader_plan(ctx)`.
 
 - **Fabric:** `loader_versions` lê `https://meta.fabricmc.net/v2/versions/loader`;
@@ -438,14 +441,20 @@ Operações por item:
 hashes, classpath, launch, UI); tudo que é **externo e mutável** vira um driver
 `.f` que devolve **dados/planos declarativos**. O Rust não conhece endpoints nem
 formatos específicos: carrega o driver, chama a função da capacidade e executa a
-mecânica estável. Especificação/contratos em [`docs/FOGO.md`](FOGO.md) §6.
+mecânica estável. Especificação/contratos em [`docs/FOGO/contratos.md`](FOGO/contratos.md) §6.
 
 | Capacidade | Driver | O que o `.f` descreve | O Rust executa |
 |------------|--------|-----------------------|----------------|
-| `source`   | Modrinth | busca/projeto/versões/arquivos | baixar/instalar conteúdo |
-| `loader`   | Fabric, Quilt, Forge, NeoForge | versões + plano (libs/files/processors/args) | merge de version JSON, download, processors, launch |
-| `runtime`  | Temurin, GraalVM, OpenJ9 | versões de JVM + URLs + flags padrão (`runtime_flags`) | baixar/extrair/selecionar `java`, aplicar flags |
-| `game`     | manifesto Mojang | lista/JSON de versões | instalar/lançar |
+| `source`   | Modrinth (shipped `find/modrinth.f`) | busca/projeto/versões/arquivos | baixar/instalar conteúdo |
+| `loader`   | vanilla (init, shipped `load/vanilla.f`), Fabric, Quilt, Forge, NeoForge (`load/`) | versões + plano (libs/files/processors/args) | merge de version JSON, download, processors, launch |
+| `runtime`  | Temurin shipped (`find/temurin.f` download + `load/generic_runner.f` lado load); GraalVM/OpenJ9 só possíveis/propostos (não shipped) | versões de JVM + URLs + flags padrão (`runtime_flags`) | baixar/extrair/selecionar `java`, aplicar flags |
+| `game`     | manifesto Mojang (shipped `find/mojang.f`) | lista/JSON de versões | instalar/lançar |
+| `root`     | serviços shipped `root/boot.f`, `root/routine.f` | `start_on_boot`/`routine` + super API | chamar no boot/timer, com `fs`/`process`/`http.download` gated |
+
+Capacidades ortogonais (sem driver de domínio próprio): `network` libera
+`http`/`archive`; `register` libera o registro (`function_export`/`function_call`,
+helpers como `utils.f`); `module` não libera namespace — marcador de lib fora
+do domínio (`misc/` ganha no loader). Ver `docs/FOGO/contratos.md` §6.
 
 Assim, mesmo um launcher antigo suporta fontes/instaladores novos só trocando o
 `.f`, sem recompilar.
@@ -488,9 +497,9 @@ Assim, mesmo um launcher antigo suporta fontes/instaladores novos só trocando o
   `iter_where` genérico, em qualquer pasta. **Toda migração de formato é rotina** (ex.: a
   `boot.f` shipped injeta o bloco `meta` em JSONs de idioma antigos
   preservando textos e migra instâncias/settings legados) — embutir
-  migração no núcleo é proibido. Ver `docs/FOGO.md` §6.6–§6.7.
+  migração no núcleo é proibido. Ver `docs/FOGO/contratos.md` §6.6–§6.7.
 
-#### Contrato por capacidade (ver `docs/FOGO.md` §6)
+#### Contrato por capacidade (ver `docs/FOGO/contratos.md` §6)
 
 ```lua
 -- meta() (obrigatória em todo driver)
@@ -506,7 +515,7 @@ function hash_lookup(ctx) -> version | nil end   -- opcional
 -- capacidade loader (implementada)
 function loader_versions(ctx) -> [ { version_id, stable? } ] end
 function loader_plan(ctx) -> plan end            -- libs/files/processors/args
-function content_paths(ctx) -> pastas end        -- opcional
+function content_paths(ctx) -> pastas end        -- obrigatória no driver dono da instância (sem ela/sem os 4 campos, erro)
 
 -- capacidade runtime (implementada)
 function runtime_versions(ctx) -> [ { id, version, url, os, arch, ... } ] end
@@ -514,7 +523,7 @@ function runtime_flags(ctx) -> [string] end         -- opcional (política de fl
 
 -- capacidade game (implementada)
 function game_versions(ctx) -> [ { id, type, url, sha1? } ] end
-function game_plan(ctx) -> plan end              -- client/libraries/assets/args
+function game_plan(ctx) -> plan end              -- client/libraries/assets (args vazios no shipped mojang.f: vêm do plano do loader/manifesto)
 
 -- capacidade root (implementada, serviço de background + super API)
 function start_on_boot(ctx) -> nil end                  -- todo boot, meta start_on_boot=true (boot.f)
@@ -588,7 +597,10 @@ A UI só conhece esses tipos. Instalar = pegar `VersionFile.url` e salvar em
 - Biblioteca: `http`, `json`, `env`, `url`, `str`, `len`, `type`, `push`,
   `keys`, `range`, `log`, `error`, `assert`.
 - Interpretação **tree-walking** (sem bytecode) com limites de passos/recursão
-  e sandbox (só `http(s)`, sem arquivos/processos).
+  e sandbox por capacidade (presence-gated): builtins puros são de todos;
+  `http`/`archive` exigem `network`; `fs` gravável/`process`/`path`/
+  `http.download` só de root aceito (em `root/`); `fs` somente-leitura de
+  `java/` + `path` exigem `runtime`.
 
 As capacidades (`ModSource`, `FogoLoader`, `FogoRuntime`, `FogoGame`) são a
 única costura que o resto do código conhece. **Proibido** ramificar no núcleo
@@ -652,7 +664,10 @@ coordenadas Maven) — são specs de arquivo, não lógica de driver.
   `default`, `aliases`) e a lista vem da varredura de `languages/` —
   soltar um JSON novo basta, sem recompilar; o padrão é o de
   `meta.default` (arquivos antigos sem `meta` são migrados pela rotina
-  `boot.f`). O núcleo lê
+  `boot.f`). Exceção consciente: o idioma padrão embutido (selecionado pelo
+  `meta.default` embutido, nunca por nome) só é fallback quando a resolução
+  em disco via `tr_default` falha por caminhos irresolvíveis; o caminho
+  normal é o JSON semeado em `languages/`. O núcleo lê
   os arquivos e os converte para `HashMap<languages::Text, String>` (enum
   tipado por local de uso). UI e progresso usam esse mapa; o idioma ativo
   é um id no `settings.json` **do usuário** e o seletor (busca + lista,
@@ -664,7 +679,7 @@ andamento e as traduções do idioma ativo.
 
 ## 7. Dependências atuais
 
-Workspace: `serde`, `serde_json`, `thiserror`, `uuid`, `md-5`, `sha1`,
+Workspace: `serde`, `serde_json`, `uuid`, `md-5`, `sha1`,
 `sha2`, `directories`, `zip`, `flate2`, `tar`, `iced` (GUI). O transporte
 HTTP padrão é o `curl` do sistema (`http::CurlClient`, sem build scripts);
 `reqwest` bloqueante fica atrás da feature `reqwest` do core. Faixas de
@@ -795,7 +810,8 @@ Detalhe nas sessões de 2026-12-09.
   id de fonte/loader/runtime/jogo fora dos `.f`/testes. Dados de formato
   público (nomes de arquivo de metadados, coordenadas Maven) são specs,
   não drivers — ver §5.7.
-- Erros: `thiserror` no core; `anyhow` só nas bordas (GUI/CLI).
+- Erros tipados no core via `Display`/`Error` manuais, localizados por
+  `languages::Text` (sem dependência `thiserror`).
 - Nunca `panic!`/`unwrap()` em caminho de dados do usuário no core; propagar
   `Result`. `expect` apenas para invariantes realmente impossíveis.
 - Serde: `#[serde(default)]` e `rename_all` para evoluir formatos.
@@ -850,5 +866,5 @@ com `dist/SHA256SUMS.txt`.
 4. Siga o layout de módulos da seção 3.2/3.3 ao criar arquivos.
 5. Ao introduzir dependências, descomente-as no `Cargo.toml` do workspace e
    adicione via `workspace = true` no crate correspondente.
-6. Ao alterar contratos/dependências de drivers, atualize `docs/FOGO.md`
+6. Ao alterar contratos/dependências de drivers, atualize `docs/FOGO/contratos.md`
    (contratos por capacidade) e este roadmap.
