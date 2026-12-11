@@ -256,10 +256,18 @@ pub fn java_flags(
     let Ok(registry) = crate::drivers::DriverRegistry::load(paths, http.clone()) else {
         return Vec::new();
     };
-    let driver = provider
+    let download_driver = provider
         .and_then(|id| registry.by_id(id))
         .filter(|driver| driver.has_capability("runtime"))
         .or_else(|| registry.first_with_capability("runtime"));
+    // Flags vêm do par `load` (capacidade `runtime-load`) do mesmo
+    // provedor, emparelhado pelo id do meta; sem par, o próprio driver
+    // de download responde (driver único download+load continua válido).
+    let driver = download_driver.and_then(|driver| {
+        registry
+            .by_id_and_capability(&driver.id, "runtime-load")
+            .or(Some(driver))
+    });
     match driver {
         Some(driver) => super::runtime::FogoRuntime::new(driver)
             .flags(major)

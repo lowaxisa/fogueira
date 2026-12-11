@@ -10,17 +10,17 @@
 //! **por usuário** e não são semeadas: usuário sem arquivo usa os padrões
 //! em memória até salvar as suas.
 //!
-//! Por último, as **rotinas** (`drivers/routines/`, categoria `routines`)
-//! rodam: todo `boot(ctx)` declarado é chamado sempre no boot (serviço
-//! de background — é lá que mora qualquer migração de formato, nunca no
-//! núcleo). Ver `drivers::run_routines_boot`.
+//! Por último, os serviços `root` (`drivers/root/`, categoria `root`)
+//! rodam: todo `start_on_boot(ctx)` declarado é chamado sempre no boot
+//! (serviço de background — é lá que mora qualquer migração de formato,
+//! nunca no núcleo). Ver `drivers::run_routines_boot`.
 
 use crate::error::Result;
 use crate::paths::Paths;
 
-/// Garante os defaults (drivers + idiomas) na raiz de dados e roda as
-/// rotinas de boot. Idempotente; nunca sobrescreve arquivos do usuário
-/// (rotinas podem migrar formatos — a regra é delas, em `drivers/routines/`).
+/// Garante os defaults (drivers + idiomas) na raiz de dados e chama os
+/// `start_on_boot`. Idempotente; nunca sobrescreve arquivos do usuário
+/// (roots podem migrar formatos — a regra é deles, em `drivers/root/`).
 pub fn ensure_defaults(paths: &Paths) -> Result<()> {
     crate::drivers::ensure_default_drivers(paths)?;
     crate::languages::ensure_language_files(paths)?;
@@ -39,7 +39,7 @@ mod tests {
         let paths = Paths::with_root(&root);
 
         ensure_defaults(&paths).expect("semeia defaults");
-        let driver = paths.drivers_dir().join("sources").join("modrinth.f");
+        let driver = paths.drivers_dir().join("find").join("modrinth.f");
         assert!(driver.exists(), "driver default semeado");
         assert!(paths.root().join("languages").join("english.json").exists());
 

@@ -92,7 +92,7 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
 
     match state.selected.and_then(|index| state.instances.get(index)) {
         Some(instance) => {
-            let loader = if instance.loader.is_vanilla() {
+            let loader = if instance.loader.is_default() {
                 state.tr(Text::CommonVanilla)
             } else {
                 instance.loader.label()

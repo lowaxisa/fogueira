@@ -5,7 +5,7 @@ host instala um adaptador Rust para cada uma e valida os retornos.
 
 **Regra de ouro:** o driver **descreve**, o Rust **executa**. O `.f` só faz
 HTTP/JSON e devolve dados ou um **plano**; nunca escreve em disco, extrai arquivos
-nem roda processos. **Exceção:** a categoria `routines` (§6.6) recebe o
+nem roda processos. **Exceção:** a categoria `root` (§6.6) recebe o
 `fs` escopado à raiz de dados para manutenção (migrações etc.).
 
 | Capacidade | Funções |
@@ -14,7 +14,7 @@ nem roda processos. **Exceção:** a categoria `routines` (§6.6) recebe o
 | `loader`   | `loader_versions`, `loader_plan`; `content_paths` (opc.) |
 | `runtime`  | `runtime_versions`; `runtime_flags` (opc.) |
 | `game`     | `game_versions`, `game_plan` |
-| `routines` | `boot(ctx)` (todo boot); `routine(ctx)` (periódico, `interval_ms` do meta) |
+| `routines` | `start_on_start_on_boot(ctx)` (todo boot); `routine(ctx)` (periódico, `routine_sleep_time` do meta) |
 
 ### 6.1 `meta()` (obrigatória)
 
@@ -22,9 +22,9 @@ nem roda processos. **Exceção:** a categoria `routines` (§6.6) recebe o
 return {
   id = "modrinth",                -- único, minúsculo
   name = "Modrinth",              -- exibição
-  capabilities = ["source"],      -- source | loader | runtime | game | routines
+  capabilities = ["source"],      -- source | loader | runtime | runtime-load | game | root
   kinds = ["mod", "resourcepack", "shader", "modpack", "datapack"], -- só source
-  interval_ms = 30000,            -- só routines: período de routine(ctx)
+  routine_sleep_time = 30000,            -- só routines: período de routine(ctx)
 }
 ```
 
@@ -229,30 +229,36 @@ function game_plan(ctx) -> plan end                              -- obrigatória
   `javaVersion` (era 1.6.x). `os.version` de `rules` não é avaliado pelo
   driver (sem efeito prático nos dados atuais).
 
-### 6.6 Capacidade `routines` (serviços de background)
+### 6.6 Capacidade `root` (serviços de background, super API)
 
-Drivers em `drivers/routines/*.f` são **rotinas**: serviços chamados
-sempre, sem serem invocados por uma ação da UI. **Aceite como rotina**
-só quem está na pasta `routines/` **e** declara `routines` em
-`capabilities` no `meta` — só ele recebe o `fs`, roda
-`boot`/`routine` e pode expor funções ao registro. Dois arquivos
-especiais shipped:
+Drivers em `drivers/root/*.f` são **roots**: serviços com a super API
+(`fs` na raiz de dados inteira, `process.spawn/kill/wait`,
+`http.download`). **Aceite como root** só quem está na pasta `root/`
+**e** declara `root` em `capabilities` no `meta` — só ele recebe a
+super API, roda `start_on_boot`/`routine` (se declarar no meta) e pode
+expor funções ao registro. Arquivos shipped:
 
-- **`boot.f`** — `boot(ctx)` roda **em todo boot**, depois da semeadura
+- **`boot.f`** — meta `start_on_boot = true`; `start_on_boot(ctx)` roda **em todo boot**, depois da semeadura
   de defaults e antes de a GUI carregar idiomas/configurações.
-- **`routine.f`** — `routine(ctx)` roda **a cada `interval_ms`** (do
+- **`routine.f`** — meta `is_routine = true` + `routine_sleep_time`;
+  `routine(ctx)` roda **a cada `routine_sleep_time`** (do
   `meta()` do arquivo; padrão 5000ms sem declaração) no tick da GUI.
+- **`utils.f`** — libzinha de helpers exportados (qualquer driver pode
+  chamar via `core.register_call`), pra não repetir código.
 
-Qualquer outro `.f` em `routines/` também pode declarar `boot`/`routine`
-e é chamado do mesmo jeito. `ctx = { root = "<raiz de dados>" }`. Erro
-numa rotina é logado e não derruba o boot nem as outras rotinas. É aqui
-que mora **toda migração de formato** (o núcleo não embute nenhuma):
-a shipped `boot.f` injeta o bloco `meta` em JSONs de idioma antigos,
-preservando os textos. Rotinas são o caminho para o usuário adaptar em
-`.f` o que o launcher não suporta nativamente, sem recompilar.
+Qualquer outro `.f` em `root/` também pode declarar
+`start_on_boot`/`is_routine` no meta e é chamado do mesmo jeito.
+`ctx = { root = "<raiz de dados>" }`. Erro num serviço é logado e não
+derruba o boot nem os outros. É aqui que mora **toda migração de
+formato** (o núcleo não embute nenhuma): a shipped `boot.f` injeta o
+bloco `meta` em JSONs de idioma antigos, preservando os textos.
+Roots são o caminho para o usuário adaptar em `.f` o que o launcher
+não suporta nativamente, sem recompilar — a válvula de escape se a
+API genérica do Rust ficar velha demais.
 
-**Arquivos (`fs`):** só esta categoria recebe o namespace `fs` da stdlib,
-com caminhos relativos à raiz de dados (`..`/absoluto = erro).
+**Super API:** só esta categoria recebe `fs`, `process` e
+`http.download` da stdlib, com caminhos relativos à raiz de dados
+(`..`/absoluto = erro no `fs`).
 
 **Registro de chamadas (`core`):**
 
@@ -277,7 +283,7 @@ r = core.register_call("example-routine", "ping", [])
 - A função exposta recebe **sempre** `call_filepath` e
   `call_fileregister` (caminho do `.f` e `meta.id` de **quem chamou**)
   antes dos seus argumentos declarados.
-- Só arquivos de `routines/` podem expor; qualquer categoria pode
+- Só arquivos de `root/` podem expor; qualquer categoria pode
   chamar, e uma rotina pode chamar outra rotina ou a si mesma
   (recursão limitada por `max_depth` do interpretador).
 

@@ -58,6 +58,10 @@ pub struct LoaderPlan {
     pub inherits_from: Option<String>,
     #[serde(default)]
     pub main_class: Option<String>,
+    /// Major do Java declarado pelo loader (loader tem prioridade sobre
+    /// o do download do jogo ao escolher a JVM).
+    #[serde(default)]
+    pub java_major: Option<u32>,
     #[serde(default)]
     pub version_json: Option<serde_json::Value>,
     #[serde(default)]
@@ -311,6 +315,7 @@ fn parse_plan(value: &Value) -> Result<LoaderPlan> {
     Ok(LoaderPlan {
         inherits_from: opt_string(value, "inherits_from"),
         main_class: opt_string(value, "main_class"),
+        java_major: opt_u64(value, "java_major").map(|n| n as u32),
         version_json: get(value, "version_json").map(|item| value_to_json(&item)),
         libraries,
         files,

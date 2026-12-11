@@ -73,7 +73,7 @@ loader da instância e coloca o arquivo no destino retornado. Sem loader
 Os `.f` do projeto ficam em `crates/core/assets/drivers/` no repositório, mas
 **nada vem embutido no runtime**: na primeira execução, o boot escreve os
 arquivos default daquela versão do build em `<raiz>/drivers/`
-(`sources/`, `loaders/`, `runtimes/`, `games/`) — qualquer arquivo que faltar
+(`find/`, `load/`, `root/`) — qualquer arquivo que faltar
 é recriado no próximo boot (nunca sobrescreve os do usuário já existentes;
 a tela Configurações tem "Forçar recriação dos drivers padrão" para quem
 quer sobrescrever). A partir daí o registro só lê do disco. A mesma regra
@@ -81,10 +81,10 @@ vale para os JSONs de idioma semeados em `languages/` — padrão/embutido
 sempre vira arquivo em disco. As configurações são **por usuário**
 (`users/<owner>/settings.json`) e não são semeadas.
 
-- Fontes: `drivers/sources/modrinth.f`
-- Loaders: `drivers/loaders/{fabric,quilt,forge,neoforge}.f`
-- Runtime: `drivers/runtimes/temurin.f`
-- Jogo: `drivers/games/mojang.f`
+- Fontes: `drivers/find/modrinth.f`
+- Loaders: `drivers/load/{fabric,quilt,forge,neoforge}.f`
+- Runtime: `drivers/find/temurin.f`
+- Jogo: `drivers/find/mojang.f`
 
 O usuário pode adicionar/editar esses `.f` direto na pasta de dados, sem
 recompilar.

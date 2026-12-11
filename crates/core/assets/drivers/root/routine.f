@@ -1,7 +1,8 @@
-// Rotina periódica (categoria `routines`): o núcleo chama `routine(ctx)`
-// a cada `interval_ms` (declarado no meta() abaixo), para sempre,
-// enquanto o app roda. Modelo vazio para rotinas do usuário — edite à
-// vontade (ou crie outro .f em drivers/routines/ com routine(ctx)).
+// Rotina periódica (categoria `root`, meta `is_routine = true`): o
+// núcleo chama `routine(ctx)` a cada `routine_sleep_time` ms (meta
+// abaixo), para sempre, enquanto o app roda. Modelo vazio para
+// rotinas do usuário — edite à vontade (ou crie outro .f em
+// drivers/root/ com is_routine no meta).
 
 core.allow_register_call_functions(["ping"])
 
@@ -15,7 +16,8 @@ end
 
 function meta()
   return { id = "example-routine", name = "Exemplo de rotina",
-           capabilities = ["routines"], interval_ms = 30000 }
+           capabilities = ["root"], is_routine = true,
+           routine_sleep_time = 30000 }
 end
 
 function routine(ctx)

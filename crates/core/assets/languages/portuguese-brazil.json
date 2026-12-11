@@ -300,6 +300,7 @@
   "msg.uuid_custom_set": "UUID personalizado definido.",
   "msg.invalid_uuid": "UUID inválido.",
   "msg.user_not_found": "Usuário não encontrado.",
+  "msg.mods_unsupported": "Esta instância não suporta mods. Mude o loader para um que suporte para ter acesso a este conteúdo.",
   "about.title": "Sobre",
   "about.version": "Versão {version}",
   "about.note": "O Fogueira é software livre sob a licença MIT. Abaixo estão apenas os componentes de terceiros cujas licenças exigem aviso/atribuição (nome, versão e expressão SPDX de licença dos metadados do pacote).",

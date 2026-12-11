@@ -23,7 +23,7 @@ use crate::error::{FogueiraError, Result};
 ///     settings.json      preferências **do usuário** (não vazam entre contas)
 ///     instances/<id>/    instância do usuário (game dir isolado + instance.json)
 ///   drivers/             drivers Fogo (.f) semeados no boot
-///     {sources,loaders,runtimes,games}/
+///     {find,load,root}/
 ///   cache/               downloads temporários / metadados HTTP
 ///   java/<major>/        JVMs baixadas por versão principal
 ///   libraries/           bibliotecas Java deduplicadas (layout Maven)
@@ -134,7 +134,7 @@ impl Paths {
         self.root.join("logs")
     }
 
-    /// Diretório de drivers Fogo (`drivers/{sources,loaders,runtimes,games,routines}/`).
+    /// Diretório de drivers Fogo (`drivers/{find,load,root}/`).
     pub fn drivers_dir(&self) -> PathBuf {
         self.root.join("drivers")
     }

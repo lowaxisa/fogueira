@@ -57,7 +57,7 @@ impl FogoModule {
     }
 
     /// Como [`Self::from_source`], expondo também o namespace `fs`
-    /// (arquivos relativos a `fs_root`) — só para drivers `routines`.
+    /// (arquivos relativos a `fs_root`) — só para drivers `root`.
     /// `calls` é o registro compartilhado do `DriverRegistry` dono;
     /// `caller_path` é o caminho do arquivo `.f` deste módulo.
     pub fn from_source_with_fs(
@@ -83,10 +83,17 @@ impl FogoModule {
         })
     }
 
-    /// Instala o namespace `fs` (relativo a `root`) neste módulo — só
-    /// para rotinas aceitas, após o `meta()` declarar a capacidade.
-    pub fn install_filesystem(&self, root: PathBuf) {
-        stdlib::install_fs(&self.globals, root);
+    /// Instala a super API (fs + process + http.download) — só para
+    /// drivers `root` aceitos, após o `meta()` declarar a capacidade.
+    pub fn install_super_api(
+        &self,
+        http: Rc<dyn HttpClient>,
+        root: PathBuf,
+        processes: Rc<stdlib::ProcessRegistry>,
+    ) {
+        stdlib::install_fs(&self.globals, root.clone());
+        stdlib::install_process(&self.globals, processes, root.clone());
+        stdlib::install_http_download(&self.globals, http, root);
     }
 
     /// Escopo global do módulo.

@@ -301,6 +301,7 @@
   "msg.uuid_custom_set": "Custom UUID set.",
   "msg.invalid_uuid": "Invalid UUID.",
   "msg.user_not_found": "User not found.",
+  "msg.mods_unsupported": "This instance doesn't support mods. Change the loader to one that supports mods to access this content.",
   "about.title": "About",
   "about.version": "Version {version}",
   "about.note": "Fogueira is free software under the MIT license. Listed below are only the third-party components whose licenses require a notice/attribution (name, version and SPDX license expression from the package metadata).",

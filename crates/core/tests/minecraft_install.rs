@@ -115,11 +115,21 @@ fn manifest_e_detalhes_parseiam() {
         Some("net.minecraft.client.main.Main")
     );
     assert_eq!(plan.java_major, Some(17));
-    assert_eq!(plan.jvm_args, vec!["-Xmx2G".to_string()]);
+    assert!(
+        plan.jvm_args.is_empty() && plan.game_args.is_empty(),
+        "download não emite args"
+    );
+    // Args são do loader de init (vanilla), não do download.
+    let vanilla = fogueira_core::loaders::FogoLoader::new(
+        registry.by_id("vanilla").expect("driver vanilla (load)"),
+    );
+    let init = vanilla.plan("1.20.1", "1.20.1").expect("plano de init");
+    assert_eq!(init.jvm_args, vec!["-Xmx2G".to_string()]);
     assert_eq!(
-        plan.game_args,
+        init.game_args,
         vec!["--username".to_string(), "${auth_player_name}".to_string()]
     );
+    assert_eq!(init.java_major, Some(17));
 }
 
 #[test]
@@ -175,12 +185,19 @@ fn launch_monta_args_e_classpath() {
     let installed =
         ensure_version_installed(&paths, &instance, &http, "1.20.1", &|_| {}).expect("instala");
     let account = fogueira_core::accounts::Account::offline("Steve").expect("conta");
+    let registry = fogueira_core::drivers::DriverRegistry::load(&paths, http.clone())
+        .expect("carrega registro");
+    let vanilla =
+        fogueira_core::loaders::FogoLoader::new(registry.by_id("vanilla").expect("loader vanilla"));
+    let init_plan = vanilla
+        .plan("1.20.1", "1.20.1")
+        .expect("plano de init vanilla");
     let spec = fogueira_core::minecraft::build_launch(
         &paths,
         &instance,
         &account,
         &installed,
-        None,
+        Some(&init_plan),
         std::path::PathBuf::from("java"),
         &["-Xms2048M".to_string(), "-Xmx2048M".to_string()],
     );
@@ -246,10 +263,14 @@ fn regras_filtram_libraries_e_args() {
     } else {
         assert!(names.is_empty(), "sem libraries neste SO: {names:?}");
     }
-    assert!(plan.jvm_args.contains(&"sempre".to_string()));
-    assert!(plan.jvm_args.contains(&"liberado".to_string()));
+    // Rules de args agora vivem no loader de init (vanilla).
+    let vanilla =
+        fogueira_core::loaders::FogoLoader::new(registry.by_id("vanilla").expect("driver vanilla"));
+    let init = vanilla.plan("1.20.1", "1.20.1").expect("plano de init");
+    assert!(init.jvm_args.contains(&"sempre".to_string()));
+    assert!(init.jvm_args.contains(&"liberado".to_string()));
     assert_eq!(
-        plan.jvm_args.contains(&"so-mac".to_string()),
+        init.jvm_args.contains(&"so-mac".to_string()),
         os == "osx",
         "arg só-mac só entra no macOS"
     );
@@ -289,8 +310,15 @@ fn legado_usa_minecraft_arguments() {
         .expect("carrega registro");
     let game = FogoGame::new(registry.by_id("mojang").expect("driver mojang"));
     let plan = game.plan("1.12.2").expect("plano legado");
+    assert!(plan.game_args.is_empty(), "download não emite args");
+    // Args legados são do loader de init (vanilla).
+    let vanilla =
+        fogueira_core::loaders::FogoLoader::new(registry.by_id("vanilla").expect("driver vanilla"));
+    let init = vanilla
+        .plan("1.12.2", "1.12.2")
+        .expect("plano de init legado");
     assert_eq!(
-        plan.game_args,
+        init.game_args,
         vec![
             "--username".to_string(),
             "${auth_player_name}".to_string(),
@@ -299,9 +327,9 @@ fn legado_usa_minecraft_arguments() {
         ]
     );
     assert_eq!(
-        plan.jvm_args,
+        init.jvm_args,
         vec!["-Djava.library.path=${natives_directory}".to_string()],
-        "o driver declara o natives no plano legado (sem manifesto JVM)"
+        "o loader declara o natives no plano legado (sem manifesto JVM)"
     );
 }
 
@@ -484,7 +512,7 @@ impl HttpClient for MockContent {
 #[test]
 fn conteudo_vai_para_a_pasta_do_loader() {
     let paths = temp_paths("content-loader");
-    let loaders_dir = paths.drivers_dir().join("loaders");
+    let loaders_dir = paths.drivers_dir().join("load");
     std::fs::create_dir_all(&loaders_dir).expect("cria loaders");
     std::fs::write(
         loaders_dir.join("custom-test.f"),

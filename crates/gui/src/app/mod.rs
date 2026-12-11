@@ -327,7 +327,12 @@ impl Default for App {
         let (pixels, size) = fire_icon(64);
         let default_loader_kind = driver_infos
             .iter()
-            .find(|info| info.capabilities.iter().any(|cap| cap == "loader"))
+            .find(|info| info.is_default && info.capabilities.iter().any(|cap| cap == "loader"))
+            .or_else(|| {
+                driver_infos
+                    .iter()
+                    .find(|info| info.capabilities.iter().any(|cap| cap == "loader"))
+            })
             .map(|info| info.id.clone())
             .unwrap_or_default();
         let mut app = Self {
@@ -535,7 +540,12 @@ impl App {
             self.loader_kind = self
                 .driver_infos
                 .iter()
-                .find(|info| info.capabilities.iter().any(|cap| cap == "loader"))
+                .find(|info| info.is_default && info.capabilities.iter().any(|cap| cap == "loader"))
+                .or_else(|| {
+                    self.driver_infos
+                        .iter()
+                        .find(|info| info.capabilities.iter().any(|cap| cap == "loader"))
+                })
                 .map(|info| info.id.clone())
                 .unwrap_or_default();
         }
@@ -595,7 +605,7 @@ impl App {
             .find(|instance| Some(instance.id) == selected_id)
         {
             Some(instance) => {
-                self.edit_loader = if instance.loader.is_vanilla() {
+                self.edit_loader = if instance.loader.is_default() {
                     String::new()
                 } else {
                     instance.loader.label()
@@ -621,6 +631,29 @@ impl App {
     }
     pub(crate) fn tr(&self, text: Text) -> String {
         fogueira_core::languages::tr(text, &self.texts).to_string()
+    }
+
+    /// O loader efetivo da instância (o escolhido ou o `default` do
+    /// registro) declara `mods` no meta? Sem info de drivers, não
+    /// bloqueia (falha de carga já é reportada em outro lugar).
+    pub(crate) fn loader_supports_mods(
+        &self,
+        instance: &fogueira_core::instance::Instance,
+    ) -> bool {
+        let kind = if instance.loader.kind.is_empty() {
+            self.driver_infos
+                .iter()
+                .find(|info| info.is_default && info.capabilities.iter().any(|cap| cap == "loader"))
+                .map(|info| info.id.clone())
+                .unwrap_or_default()
+        } else {
+            instance.loader.kind.clone()
+        };
+        self.driver_infos
+            .iter()
+            .find(|info| info.id == kind)
+            .map(|info| info.supports_mods)
+            .unwrap_or(true)
     }
     pub(crate) fn tr_repl(&self, text: Text, pairs: &[(&str, String)]) -> String {
         // Valores dinâmicos (nomes, paths, resultados) sanitizados p/

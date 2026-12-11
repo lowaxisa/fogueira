@@ -7,7 +7,9 @@
   1. Gera crates/gui/icon.ico a partir do mesmo desenho procedural de
      `fire_icon(size)` em crates/gui/src/main.rs (port fiel em PowerShell;
      PNG de 256x256 dentro do container ICO).
-  2. Builda o binario release x86_64 para cada alvo pedido e copia para
+   Licencas: regenera LICENSES.md a partir do grafo do Cargo.lock (sempre,
+   antes de compilar) para a pagina Sobre nunca ficar desatualizada.
+   2. Builda o binario release x86_64 para cada alvo pedido e copia para
      dist/: fogueira-windows-x86_64.exe e fogueira-linux-x86_64.
   3. Grava dist/SHA256SUMS.txt com o hash dos artefatos.
 
@@ -192,6 +194,75 @@ function Ensure-RustTarget {
     }
 }
 
+# ------------------------------------------------------------- licencas ---
+# Sempre regenera LICENSES.md do grafo resolvido (cargo metadata), antes de
+# compilar: a pagina Sobre embute o arquivo e nao pode ficar desatualizada.
+# Regra (RULES.md): o build FALHA se alguma dependencia resolvida nao tiver
+# licenca declarada ou se alguma fonte embutida nao estiver coberta pelo
+# OFL.txt ao lado dela — nada entra no exe sem licenca carregada junto.
+function Update-Licenses {
+    Write-Host "==> Regenerando LICENSES.md (cargo metadata)"
+    $raw = & cargo metadata --format-version 1 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw "cargo metadata falhou (codigo $LASTEXITCODE)"
+    }
+    $meta = ($raw -join "`n") | ConvertFrom-Json
+    $workspace = @{}
+    foreach ($id in $meta.workspace_members) { $workspace[$id] = $true }
+    $dash = [char]0x2014
+    $entries = @()
+    $semLicenca = @()
+    foreach ($pkg in $meta.packages) {
+        if ($workspace.ContainsKey($pkg.id)) { continue }
+        if ([string]::IsNullOrWhiteSpace($pkg.license)) {
+            $semLicenca += "$($pkg.name) $($pkg.version)"
+            continue
+        }
+        $entries += "- $($pkg.name) $($pkg.version) $dash $($pkg.license)"
+    }
+    if ($semLicenca.Count -gt 0) {
+        throw "dependencias sem licenca declarada (build abortado): $($semLicenca -join ', ')"
+    }
+
+    # Fontes embutidas: cada .ttf exige o OFL.txt cobrindo o arquivo.
+    $fontsDir = Join-Path $Root "crates\gui\assets\fonts"
+    $oflPath = Join-Path $fontsDir "OFL.txt"
+    if (-not (Test-Path -LiteralPath $oflPath)) {
+        throw "OFL.txt das fontes nao encontrado em $fontsDir"
+    }
+    $ofl = Get-Content -LiteralPath $oflPath -Raw -Encoding UTF8
+    $fontLines = @()
+    foreach ($font in @(Get-ChildItem -LiteralPath $fontsDir -Filter "*.ttf")) {
+        if ($ofl -notlike "*$($font.Name)*") {
+            throw "fonte embutida sem licenca no OFL.txt: $($font.Name)"
+        }
+        $fontLines += "- $($font.Name) $dash OFL-1.1 (ver crates/gui/assets/fonts/OFL.txt)"
+    }
+
+    $sorted = @($entries | Sort-Object)
+    $header = @(
+        '# Third-party license notices',
+        '',
+        'Dependencies whose licenses require attribution/notice, extracted from the',
+        '`cargo metadata` package graph (name, version and SPDX license expression).',
+        'Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.',
+        '',
+        '## Embedded fonts (not cargo packages)',
+        ''
+    )
+    $lines = @($header) + $sorted
+    if ($fontLines.Count -gt 0) {
+        $lines += @('', 'Embedded fonts shipped in `crates/gui/assets/fonts/`:') + $fontLines
+    }
+    $path = Join-Path $Root "LICENSES.md"
+    [System.IO.File]::WriteAllText(
+        $path,
+        (($lines -join "`n") + "`n"),
+        (New-Object System.Text.UTF8Encoding $false)
+    )
+    Write-Host "    LICENSES.md: $($sorted.Count) entradas, $($fontLines.Count) fontes"
+}
+
 # --------------------------------------------------------------- builds ---
 function Build-Windows {
     Ensure-RustTarget "x86_64-pc-windows-msvc"
@@ -227,6 +298,8 @@ try {
     if (-not $SkipIcon) {
         Write-FireIcon $IconPath
     }
+
+    Update-Licenses
 
     $artifacts = @()
     $failures = @()

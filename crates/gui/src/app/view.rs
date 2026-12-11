@@ -45,7 +45,7 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     // explica os dois passos (Explore precisa de um destino para instalar).
     // A Conta nunca entra aqui.
     let missing_user = state.active_account().is_none();
-    let overlay_text = if matches!(state.page, Page::Home | Page::Content | Page::Explore)
+    let mut overlay_text = if matches!(state.page, Page::Home | Page::Content | Page::Explore)
         && (missing_user || state.instances.is_empty())
     {
         Some(Text::MsgCreateInstanceOverlay)
@@ -54,6 +54,16 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     } else {
         None
     };
+    // Conteúdo pede loader que suporte mods (meta `mods` do driver
+    // efetivo da instância — vanilla declara false, loaders true).
+    if overlay_text.is_none()
+        && state.page == Page::Content
+        && state
+            .selected_instance()
+            .is_some_and(|instance| !state.loader_supports_mods(&instance))
+    {
+        overlay_text = Some(Text::MsgModsUnsupported);
+    }
 
     let content: Element<'_, Message> = if let Some(pending) = &state.pending_delete {
         crate::ui::confirm::delete_confirm_page(state, pending.label())

@@ -1,37 +1,12 @@
-// Driver de runtime Eclipse Temurin (Adoptium).
-// Contrato: docs/FOGO.md §6.4 (runtime_versions + runtime_flags).
+// Driver de download de JVMs Eclipse Temurin (Adoptium) — categoria
+// `find`, capacidade `runtime` (candidatos de download). Como carregar
+// a JVM baixada (flags) é o par `load/temurin.f` (capacidade
+// `runtime-load`, mesmo id): o núcleo emparelha pelo id do meta.
+// Contrato: docs/FOGO.md (runtime_versions).
 
 function meta()
   return { id = "temurin", name = "Eclipse Temurin",
            capabilities = ["runtime"] }
-end
-
-// Flags padrão da JVM (política de desempenho do provedor — vive no
-// driver, não no núcleo; heap incluso é literal daqui. Ajuste por
-// instância: campo de argumentos Java da instância, aplicado depois.)
-function runtime_flags(ctx)
-  out = ["-Xms2G", "-Xmx2G"]
-  if ctx.major >= 8 then
-    push(out, "-XX:+UseG1GC")
-    push(out, "-XX:+ParallelRefProcEnabled")
-    push(out, "-XX:MaxGCPauseMillis=200")
-    push(out, "-XX:+UnlockExperimentalVMOptions")
-    push(out, "-XX:+DisableExplicitGC")
-    push(out, "-XX:+AlwaysPreTouch")
-    push(out, "-XX:G1NewSizePercent=30")
-    push(out, "-XX:G1MaxNewSizePercent=40")
-    push(out, "-XX:G1HeapRegionSize=8M")
-    push(out, "-XX:G1ReservePercent=20")
-    push(out, "-XX:G1HeapWastePercent=5")
-    push(out, "-XX:G1MixedGCCountTarget=4")
-    push(out, "-XX:InitiatingHeapOccupancyPercent=15")
-    push(out, "-XX:G1MixedGCLiveThresholdPercent=90")
-    push(out, "-XX:SurvivorRatio=32")
-    push(out, "-XX:+PerfDisableSharedMem")
-    push(out, "-XX:MaxTenuringThreshold=1")
-    push(out, "-Dusing.aikars.flags=https://mcflags.emc.gs")
-  end
-  return out
 end
 
 function fetch_assets(major, arch, api_os)

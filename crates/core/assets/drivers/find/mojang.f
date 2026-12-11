@@ -1,5 +1,8 @@
-// Driver de jogo Mojang (capacidade `game`).
-// Contrato: docs/FOGO.md §6.5 (game_versions + game_plan).
+// Driver de download do Minecraft cru (categoria `find`, capacidade
+// `game`): versões e o plano de download (client, libraries, assets).
+// Os argumentos de lançamento são do loader de init (`load/vanilla.f`
+// ou o loader de mods), nunca deste arquivo.
+// Contrato: docs/FOGO.md (game_versions + game_plan).
 
 function meta()
   return { id = "mojang", name = "Mojang (vanilla)",
@@ -44,34 +47,6 @@ function rules_allow(rules, ctx)
   return allowed
 end
 
-function flatten_args(list, ctx)
-  out = []
-  for _, value in list do
-    if type(value) == "string" then
-      push(out, normalize_token(value))
-    elseif type(value) == "map" then
-      if rules_allow(value.rules, ctx) then
-        inner = value.value
-        if type(inner) == "string" then
-          push(out, normalize_token(inner))
-        elseif type(inner) == "list" then
-          for _, item in inner do
-            push(out, normalize_token(item))
-          end
-        end
-      end
-    end
-  end
-  return out
-end
-
-// Placeholders sem substituto no host viram os nomes atuais/{}.
-function normalize_token(token)
-  if type(token) != "string" then return token end
-  token = str.replace(token, "${user_properties}", "{}")
-  return token
-end
-
 function game_versions(ctx)
   manifest = fetch_json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")
   out = []
@@ -96,27 +71,11 @@ function game_plan(ctx)
   plan.java_major = nil
   if ver.javaVersion != nil then plan.java_major = ver.javaVersion.majorVersion end
 
+  // Só download: argumentos de lançamento são do loader de init.
   plan.jvm_args = []
   plan.game_args = []
-  if ver.arguments != nil then
-    if ver.arguments.jvm != nil then plan.jvm_args = flatten_args(ver.arguments.jvm, ctx) end
-    if ver.arguments.game != nil then plan.game_args = flatten_args(ver.arguments.game, ctx) end
-  elseif ver.minecraftArguments != nil then
-    // Legado (pré-1.13, rd-160052 → 1.12.2): argumentos do jogo numa
-    // única string separada por espaços, sem `arguments.jvm` — o
-    // driver declara o que o manifesto moderno declararia (classpath
-    // o host monta; natives_directory o host substitui). Placeholders
-    // antigos são normalizados para os nomes atuais.
-    if plan.java_major == nil then plan.java_major = 8 end
-    push(plan.jvm_args, "-Djava.library.path=${natives_directory}")
-    for _, token in str.split(str.trim(ver.minecraftArguments), " ") do
-      if token != "" then
-        token = str.replace(token, "${auth_session}", "${auth_access_token}")
-        token = str.replace(token, "${game_assets}", "${assets_root}")
-        token = str.replace(token, "${user_properties}", "{}")
-        push(plan.game_args, token)
-      end
-    end
+  if plan.java_major == nil and ver.minecraftArguments != nil then
+    plan.java_major = 8
   end
 
   plan.client = nil

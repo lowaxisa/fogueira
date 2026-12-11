@@ -105,7 +105,7 @@ impl App {
                     return;
                 }
             };
-            let driver = if instance.loader.is_vanilla() {
+            let driver = if instance.loader.is_default() {
                 None
             } else {
                 registry.by_id(&instance.loader.kind)
@@ -228,7 +228,7 @@ impl App {
                 (|| -> Result<Vec<fogueira_core::content::scan::InstalledContent>, String> {
                     let registry = fogueira_core::drivers::DriverRegistry::load(&paths, http)
                         .map_err(|err| err.to_string())?;
-                    let loader_paths = if instance.loader.is_vanilla() {
+                    let loader_paths = if instance.loader.is_default() {
                         fogueira_core::loaders::ContentPaths::default()
                     } else {
                         registry
@@ -380,7 +380,7 @@ impl App {
                 let _ = tx.send((generation, updates));
                 return;
             };
-            let loader_name = if instance.loader.is_vanilla() {
+            let loader_name = if instance.loader.is_default() {
                 None
             } else {
                 Some(instance.loader.kind.clone())
@@ -498,7 +498,7 @@ impl App {
                 ));
                 return;
             };
-            let loader_name = if instance.loader.is_vanilla() {
+            let loader_name = if instance.loader.is_default() {
                 None
             } else {
                 Some(instance.loader.kind.as_str())
@@ -534,7 +534,7 @@ impl App {
                 fail(tr(Text::MsgNewVersionNoFile, &texts).to_string());
                 return;
             };
-            let loader_driver = if instance.loader.is_vanilla() {
+            let loader_driver = if instance.loader.is_default() {
                 None
             } else {
                 registry

@@ -300,6 +300,7 @@
   "msg.uuid_custom_set": "カスタム UUID を設定しました。",
   "msg.invalid_uuid": "無効な UUID です。",
   "msg.user_not_found": "ユーザーが見つかりません。",
+  "msg.mods_unsupported": "このインスタンスはmodに対応していません。mod対応のローダーに変更するとこのコンテンツにアクセスできます。",
   "about.title": "情報",
   "about.version": "バージョン {version}",
   "about.note": "Fogueira は MIT ライセンスのフリーソフトウェアです。以下は、ライセンス上、告知/帰属が必要なサードパーティコンポーネントのみを記載しています (名前、バージョン、パッケージメタデータの SPDX ライセンス式)。",

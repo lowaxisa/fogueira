@@ -1,24 +1,15 @@
-// Serviço de background (categoria `routines`): o núcleo chama
-// `boot(ctx)` em TODO boot, depois de semear drivers/idiomas novos.
-// Contrato: docs/FOGO.md (rotinas). ctx.root = raiz de dados (string).
+// Serviço de boot (categoria `root`, meta `start_on_boot = true`): o
+// núcleo chama `start_on_boot(ctx)` em TODO boot, depois de semear
+// drivers/idiomas novos. ctx.root = raiz de dados (string).
 //
 // Migração de formato: JSONs de idioma antigos (sem bloco `meta`)
 // ganham o meta abaixo, preservando todos os textos. A REGRA mora aqui
-// (driver .f), nunca no núcleo — migração nova = rotina nova neste
-// arquivo (ou em outro .f de `routines/` com `boot(ctx)`).
-
-core.allow_register_call_functions(["probe"])
-
-// Função exposta ao registro (qualquer driver pode chamar via
-// core.register_call("migrations", "probe", []); recebe
-// call_filepath/call_fileregister do chamador antes dos argumentos).
-function probe(call_filepath, call_fileregister)
-  return "boot:" .. call_fileregister .. "@" .. call_filepath
-end
+// (driver .f), nunca no núcleo — migração nova = outro `start_on_boot`
+// em `drivers/root/` (ou rotina periódica se não for coisa de boot).
 
 function meta()
-  return { id = "migrations", name = "Migrations (rotinas de sistema)",
-           capabilities = ["routines"] }
+  return { id = "migrations", name = "Migrations (root)",
+           capabilities = ["root"], start_on_boot = true }
 end
 
 function metas()
@@ -45,18 +36,23 @@ function metas()
   return out
 end
 
-function boot(ctx)
+function start_on_boot(ctx)
   by_stem = metas()
   for _, name in fs.list("languages") do
     // Isolamento por arquivo: um JSON corrompido não bloqueia os demais.
     try
       parts = str.split(name, ".")
       if len(parts) >= 2 and str.lower(parts[len(parts) - 1]) == "json" then
+        // Stem via lib do root (utils.f); fallback inline se sumir.
         stem = ""
-        for i, part in parts do
-          if i < len(parts) - 1 then
-            if i > 0 then stem = stem .. "." end
-            stem = stem .. part
+        try
+          stem = core.register_call("utils", "stem_of", [name])
+        except err2
+          for i, part in parts do
+            if i < len(parts) - 1 then
+              if i > 0 then stem = stem .. "." end
+              stem = stem .. part
+            end
           end
         end
         text = fs.read("languages/" .. name)

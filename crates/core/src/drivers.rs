@@ -4,19 +4,22 @@
 //! só carrega módulos `.f` **do disco**, lê o `meta()` de cada um (id, nome,
 //! capacidades) e expõe chamadas genéricas por nome de função. Nada vem
 //! embutido no runtime: o **boot** semeia os arquivos default desta versão
-//! do executável em `<raiz>/drivers/{sources,loaders,runtimes,games,routines}/` (só se
+//! do executável em `<raiz>/drivers/{find,load,root}/` (só se
 //! faltarem) — ver [`ensure_default_drivers`]. Depois disso, o registro
-//! assume que os drivers estão na pasta `drivers/` e só lê dali. As pastas
-//! antigas no topo da raiz (`<raiz>/sources/` etc.) não são mais lidas.
+//! assume que os drivers estão na pasta `drivers/` e só lê dali. Pastas de
+//! categorias antigas não são mais lidas (ignora e semeia as novas).
 //!
-//! Categoria `routines`: serviços de background — `drivers/routines/boot.f`
-//! roda em todo boot ([`run_routines_boot`]), `routine.f` roda a cada
-//! `interval_ms` do `meta()` ([`DriverRegistry::run_due_routines`], tick
-//! da GUI). **Aceite como rotina** só quem está na pasta `routines/` **e**
-//! declara a capacidade `routines` no `meta` — só ele recebe o `fs`
-//! escopado à raiz e expõe funções ao registro
-//! (`core.allow_register_call_functions`); qualquer driver pode **chamar**
-//! via `core.register_call`.
+//! Categorias por pasta (três só):
+//! - `find/`: quem busca e baixa (jogo cru, JVMs, fontes de mods).
+//! - `load/`: quem planeja/carrega (init do jogo vanilla e de cada
+//!   loader, flags de runtime).
+//! - `root/`: super API — **aceito** só quem está em `root/` **e**
+//!   declara a capacidade `root` no `meta`; só ele recebe `fs`
+//!   (raiz de dados), `process` (spawn/kill/wait), `http.download`,
+//!   expõe funções ao registro (`core.allow_register_call_functions`)
+//!   e pode declarar `start_on_boot` / `is_routine` +
+//!   `routine_sleep_time` no meta. Qualquer driver pode **chamar**
+//!   funções expostas via `core.register_call`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -36,54 +39,70 @@ use crate::paths::Paths;
 /// nomes — são apenas caminhos de empacotamento dos arquivos `.f` shipped.
 const DEFAULT_FILES: &[(&str, &str, &str)] = &[
     (
-        "sources",
+        "find",
         "modrinth.f",
-        include_str!("../assets/drivers/sources/modrinth.f"),
+        include_str!("../assets/drivers/find/modrinth.f"),
     ),
     (
-        "loaders",
-        "fabric.f",
-        include_str!("../assets/drivers/loaders/fabric.f"),
-    ),
-    (
-        "loaders",
-        "quilt.f",
-        include_str!("../assets/drivers/loaders/quilt.f"),
-    ),
-    (
-        "loaders",
-        "forge.f",
-        include_str!("../assets/drivers/loaders/forge.f"),
-    ),
-    (
-        "loaders",
-        "neoforge.f",
-        include_str!("../assets/drivers/loaders/neoforge.f"),
-    ),
-    (
-        "runtimes",
-        "temurin.f",
-        include_str!("../assets/drivers/runtimes/temurin.f"),
-    ),
-    (
-        "games",
+        "find",
         "mojang.f",
-        include_str!("../assets/drivers/games/mojang.f"),
+        include_str!("../assets/drivers/find/mojang.f"),
     ),
     (
-        "routines",
+        "find",
+        "temurin.f",
+        include_str!("../assets/drivers/find/temurin.f"),
+    ),
+    (
+        "load",
+        "vanilla.f",
+        include_str!("../assets/drivers/load/vanilla.f"),
+    ),
+    (
+        "load",
+        "fabric.f",
+        include_str!("../assets/drivers/load/fabric.f"),
+    ),
+    (
+        "load",
+        "quilt.f",
+        include_str!("../assets/drivers/load/quilt.f"),
+    ),
+    (
+        "load",
+        "forge.f",
+        include_str!("../assets/drivers/load/forge.f"),
+    ),
+    (
+        "load",
+        "neoforge.f",
+        include_str!("../assets/drivers/load/neoforge.f"),
+    ),
+    (
+        "load",
+        "temurin.f",
+        include_str!("../assets/drivers/load/temurin.f"),
+    ),
+    (
+        "root",
         "boot.f",
-        include_str!("../assets/drivers/routines/boot.f"),
+        include_str!("../assets/drivers/root/boot.f"),
     ),
     (
-        "routines",
+        "root",
         "routine.f",
-        include_str!("../assets/drivers/routines/routine.f"),
+        include_str!("../assets/drivers/root/routine.f"),
+    ),
+    (
+        "root",
+        "utils.f",
+        include_str!("../assets/drivers/root/utils.f"),
     ),
 ];
 
-/// Subpastas de capacidade dentro de `<raiz>/drivers/`.
-const USER_DIRS: [&str; 5] = ["sources", "loaders", "runtimes", "games", "routines"];
+/// Subpastas de categoria dentro de `<raiz>/drivers/` (três só:
+/// `find` baixa, `load` planeja/carrega, `root` super API).
+const USER_DIRS: [&str; 3] = ["find", "load", "root"];
 
 /// Intervalo padrão de uma rotina sem `interval_ms` no `meta()`.
 const DEFAULT_ROUTINE_INTERVAL_MS: u64 = 5_000;
@@ -97,6 +116,10 @@ pub struct DriverInfo {
     pub name: String,
     pub capabilities: Vec<String>,
     pub kinds: Vec<String>,
+    /// `mods` do meta: este driver (loader/game) suporta mods.
+    pub supports_mods: bool,
+    /// `default` do meta: loader padrão quando a instância não escolheu um.
+    pub is_default: bool,
 }
 
 /// Um módulo Fogo carregado, identificado pelo seu `meta()`.
@@ -105,15 +128,25 @@ pub struct Driver {
     pub name: String,
     pub capabilities: Vec<String>,
     pub kinds: Vec<String>,
-    /// Subpasta de capacidade (`sources`, `routines`, ...).
+    /// Subpasta de categoria (`find`, `load`, `root`).
     subdir: String,
+    /// Aceito como `root` (pasta `root/` + capacidade `root`): super API.
+    is_root: bool,
+    /// `start_on_boot` do meta (só honrado em root aceito).
+    start_on_boot: bool,
+    /// `is_routine` do meta (só honrado em root aceito).
+    is_routine: bool,
+    /// `routine_sleep_time` do meta (ms entre chamadas de `routine`).
+    routine_sleep_time: Option<u64>,
+    /// `mods` do meta: suporta mods (página de Conteúdo lê isto).
+    supports_mods: bool,
+    /// `default` do meta: loader padrão sem escolha na instância.
+    is_default: bool,
     /// Caminho do arquivo `.f` (arg `call_filepath` p/ quem este chama).
     path: PathBuf,
     /// Funções que este módulo expõe ao registro via
-    /// `core.allow_register_call_functions` (só honrado em `routines`).
+    /// `core.allow_register_call_functions` (só honrado em `root` aceito).
     allowed_calls: Vec<String>,
-    /// `interval_ms` do meta (só p/ rotinas periódicas).
-    interval_ms: Option<u64>,
     module: Rc<FogoModule>,
 }
 
@@ -123,13 +156,14 @@ impl Driver {
         http: Rc<dyn HttpClient>,
         fs_root: Option<PathBuf>,
         calls: Rc<CallRegistry>,
+        processes: Rc<crate::fogo::stdlib::ProcessRegistry>,
         subdir: &str,
         filepath: PathBuf,
     ) -> Result<Self> {
         let module = Rc::new(
             FogoModule::from_source_with_fs(
                 source,
-                http,
+                http.clone(),
                 None,
                 calls,
                 filepath.display().to_string(),
@@ -158,21 +192,21 @@ impl Driver {
         {
             capabilities.push("source".to_string());
         }
-        let interval_ms = match get(&meta, "interval_ms") {
+        let meta_bool = |key: &str| matches!(get(&meta, key), Some(Value::Bool(true)));
+        let routine_sleep_time = match get(&meta, "routine_sleep_time") {
             Some(Value::Number(n)) if n > 0.0 => Some(n as u64),
             _ => None,
         };
-        // Aceite como rotina só com pasta `routines/` + capacidade
-        // `routines` declarada — só então ganha o namespace `fs`.
-        let declares_routines = capabilities
-            .iter()
-            .any(|capability| capability == "routines");
-        if subdir == "routines"
-            && declares_routines
-            && let Some(root) = fs_root
-        {
-            module.install_filesystem(root);
+        // Aceite como `root` só com pasta `root/` + capacidade `root`
+        // declarada — só então ganha a super API (fs/process/download)
+        // e as declarações de serviço (start_on_boot/is_routine).
+        let is_root =
+            subdir == "root" && capabilities.iter().any(|capability| capability == "root");
+        if is_root && let Some(root) = fs_root {
+            module.install_super_api(http.clone(), root, processes);
         }
+        let start_on_boot = is_root && meta_bool("start_on_boot");
+        let is_routine = is_root && meta_bool("is_routine");
         let allowed_calls = module.api_state().allowed_call_functions.borrow().clone();
         Ok(Self {
             id,
@@ -180,8 +214,13 @@ impl Driver {
             capabilities,
             kinds: string_list(&meta, "kinds"),
             subdir: subdir.to_string(),
+            is_root,
+            start_on_boot,
+            is_routine,
+            routine_sleep_time,
+            supports_mods: meta_bool("mods"),
+            is_default: meta_bool("default"),
             allowed_calls,
-            interval_ms,
             path: filepath,
             module,
         })
@@ -198,6 +237,8 @@ impl Driver {
             name: self.name.clone(),
             capabilities: self.capabilities.clone(),
             kinds: self.kinds.clone(),
+            supports_mods: self.supports_mods,
+            is_default: self.is_default,
         }
     }
 
@@ -240,14 +281,15 @@ fn routine_ctx(root: &Path) -> Value {
 
 impl DriverRegistry {
     /// Carrega os drivers **do disco**
-    /// (`<raiz>/drivers/{sources,loaders,runtimes,games,routines}/*.f`).
+    /// (`<raiz>/drivers/{find,load,root}/*.f`).
     /// Assume que o boot já semeou os defaults (ver [`ensure_default_drivers`]).
-    /// Drivers de `routines/` recebem o namespace `fs` (raiz de dados) e
-    /// expõem ao registro as funções da sua allowlist
+    /// Drivers de `root/` aceitos recebem a super API (fs/process/download)
+    /// e expõem ao registro as funções da sua allowlist
     /// (`core.allow_register_call_functions`).
     pub fn load(paths: &Paths, http: Rc<dyn HttpClient>) -> Result<Self> {
         let mut drivers: Vec<Driver> = Vec::new();
         let calls = Rc::new(CallRegistry::default());
+        let processes = Rc::new(crate::fogo::stdlib::ProcessRegistry::default());
 
         for sub in USER_DIRS {
             let dir = paths.drivers_dir().join(sub);
@@ -264,7 +306,7 @@ impl DriverRegistry {
                 let Ok(source) = std::fs::read_to_string(&file) else {
                     continue;
                 };
-                let fs_root = if sub == "routines" {
+                let fs_root = if sub == "root" {
                     Some(paths.root().to_path_buf())
                 } else {
                     None
@@ -274,11 +316,17 @@ impl DriverRegistry {
                     http.clone(),
                     fs_root,
                     calls.clone(),
+                    processes.clone(),
                     sub,
                     file.clone(),
                 ) {
                     Ok(driver) => {
-                        if let Some(existing) = drivers.iter_mut().find(|item| item.id == driver.id)
+                        // Dedupe por (pasta, id): pares find/load com o
+                        // mesmo id (download + load do mesmo provedor)
+                        // coexistem de propósito.
+                        if let Some(existing) = drivers
+                            .iter_mut()
+                            .find(|item| item.subdir == driver.subdir && item.id == driver.id)
                         {
                             *existing = driver;
                         } else {
@@ -295,10 +343,10 @@ impl DriverRegistry {
             }
         }
 
-        // Expõe ao registro só as funções allowlisted de rotinas aceitas
-        // (pasta `routines/` + capacidade `routines` declarada).
+        // Expõe ao registro só as funções allowlisted de roots aceitos
+        // (pasta `root/` + capacidade `root` declarada).
         for driver in &drivers {
-            if driver.subdir != "routines" || !driver.has_capability("routines") {
+            if !driver.is_root {
                 continue;
             }
             for function in &driver.allowed_calls {
@@ -316,21 +364,20 @@ impl DriverRegistry {
     }
 
     /// Roda as rotinas periódicas vencidas (`routine(ctx)` a cada
-    /// `interval_ms` do meta; a primeira vez roda no primeiro tick).
+    /// `routine_sleep_time` do meta; a primeira vez roda no primeiro tick).
     /// Chamado no tick da GUI. Erro de uma rotina é logado e não
     /// derruba as demais. Retorna quantas rodaram.
     pub fn run_due_routines(&self) -> usize {
         let now = Instant::now();
         let mut ran = 0usize;
         for driver in &self.drivers {
-            if driver.subdir != "routines"
-                || !driver.has_capability("routines")
-                || !driver.has_function("routine")
-            {
+            if !driver.is_routine || !driver.has_function("routine") {
                 continue;
             }
             let interval = std::time::Duration::from_millis(
-                driver.interval_ms.unwrap_or(DEFAULT_ROUTINE_INTERVAL_MS),
+                driver
+                    .routine_sleep_time
+                    .unwrap_or(DEFAULT_ROUTINE_INTERVAL_MS),
             );
             let due = {
                 let last = self.last_routine_run.borrow();
@@ -357,6 +404,14 @@ impl DriverRegistry {
         self.drivers.iter().find(|driver| driver.id == id)
     }
 
+    /// Driver pelo par (id, capacidade) — p/ parear download/load do
+    /// mesmo provedor em pastas distintas sem conhecer nomes.
+    pub fn by_id_and_capability(&self, id: &str, capability: &str) -> Option<&Driver> {
+        self.drivers
+            .iter()
+            .find(|driver| driver.id == id && driver.has_capability(capability))
+    }
+
     pub fn with_capability(&self, capability: &str) -> Vec<&Driver> {
         self.drivers
             .iter()
@@ -375,26 +430,23 @@ impl DriverRegistry {
     }
 }
 
-/// Boot: roda as rotinas de `drivers/routines/` que declaram `boot(ctx)`
-/// (o `boot.f` shipped incluso) — serviço de background chamado **sempre**
-/// no boot, depois da semeadura. Erro de uma rotina é logado e não
-/// derruba o boot. Retorna quantas rodaram.
+/// Boot: chama os `start_on_boot` dos roots aceitos que declaram
+/// `start_on_boot = true` no meta (o `boot.f` shipped incluso) —
+/// **sem ordem definida**, depois da semeadura. Erro de um é logado
+/// e não derruba o boot. Retorna quantos rodaram.
 pub fn run_routines_boot(paths: &Paths) -> usize {
     let Ok(registry) = DriverRegistry::load(paths, crate::http::default_client()) else {
         return 0;
     };
     let mut ran = 0usize;
     for driver in &registry.drivers {
-        if driver.subdir != "routines"
-            || !driver.has_capability("routines")
-            || !driver.has_function("boot")
-        {
+        if !driver.start_on_boot || !driver.has_function("start_on_boot") {
             continue;
         }
-        match driver.call("boot", routine_ctx(paths.root())) {
+        match driver.call("start_on_boot", routine_ctx(paths.root())) {
             Ok(_) => ran += 1,
             Err(err) => {
-                crate::logging::error(format!("rotina de boot '{}' falhou: {err}", driver.id));
+                crate::logging::error(format!("start_on_boot '{}' falhou: {err}", driver.id));
             }
         }
     }
@@ -493,13 +545,13 @@ mod tests {
 
         write_driver(
             &root,
-            "routines",
+            "root",
             "boot.f",
             r#"
-core.allow_register_call_functions(["echo", "recurse", "escape"])
+core.allow_register_call_functions(["echo", "recurse", "escape", "spawn_missing"])
 function meta()
   return { id = "test-routines", name = "Test routines",
-           capabilities = ["routines"], interval_ms = 60000 }
+           capabilities = ["root"], start_on_boot = true, is_routine = true, routine_sleep_time = 60000 }
 end
 function echo(call_filepath, call_fileregister, x)
   return call_fileregister .. ":" .. x
@@ -511,10 +563,18 @@ end
 function escape(call_filepath, call_fileregister)
   return fs.read("../fora.txt")
 end
+function spawn_missing(call_filepath, call_fileregister)
+  try
+    process.spawn(["definitely-missing-binary-xyz"])
+    return "spawned"
+  except err
+    return "caught"
+  end
+end
 function secret(call_filepath, call_fileregister)
   return "segredo"
 end
-function boot(ctx)
+function start_on_boot(ctx)
   fs.write("boot-ran.txt", "ok")
   return nil
 end
@@ -528,7 +588,7 @@ end
         );
         write_driver(
             &root,
-            "sources",
+            "find",
             "caller.f",
             r#"
 function meta()
@@ -552,13 +612,19 @@ end
 function go_fake(ctx)
   return core.register_call("fake", "fakefn", [])
 end
+function go_spawn(ctx)
+  return core.register_call("test-routines", "spawn_missing", [])
+end
+function hack_spawn(ctx)
+  return process.spawn(["definitely-missing-binary-xyz"])
+end
 "#,
         );
-        // Na pasta routines/ mas SEM declarar a capacidade: não é aceito
-        // como rotina (sem fs, sem boot, sem expor função).
+        // Na pasta root/ mas SEM declarar a capacidade: não é aceito
+        // como root (sem fs/process, sem start_on_boot, sem expor função).
         write_driver(
             &root,
-            "routines",
+            "root",
             "fake.f",
             r#"
 core.allow_register_call_functions(["fakefn"])
@@ -568,7 +634,7 @@ end
 function fakefn(call_filepath, call_fileregister)
   return "fake"
 end
-function boot(ctx)
+function start_on_boot(ctx)
   fs.write("fake-boot.txt", "x")
   return nil
 end
@@ -598,10 +664,20 @@ end
         // fs não vaza para fora da raiz nem para outras categorias.
         assert!(caller.call("go_escape", ctx_value("")).is_err());
         assert!(caller.call("hack", ctx_value("")).is_err());
-        // Pasta routines/ sem declarar `routines`: nada exposto.
+        // Pasta root/ sem declarar `root`: nada exposto.
         assert!(caller.call("go_fake", ctx_value("")).is_err());
+        // Super API: process existe no root aceito (binário some = erro
+        // capturado lá dentro), mas não vaza pra outra categoria.
+        match caller
+            .call("go_spawn", ctx_value(""))
+            .expect("spawn via registro")
+        {
+            Value::Str(text) => assert_eq!(&*text, "caught"),
+            other => panic!("esperava string, veio {other:?}"),
+        }
+        assert!(caller.call("hack_spawn", ctx_value("")).is_err());
 
-        // boot(ctx) roda via run_routines_boot; routine(ctx) no tick due.
+        // start_on_boot(ctx) roda via run_routines_boot; routine(ctx) no tick due.
         // (O fake sem declaração não conta nem roda.)
         assert_eq!(run_routines_boot(&paths), 1);
         assert!(!root.join("fake-boot.txt").exists());

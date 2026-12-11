@@ -666,6 +666,7 @@ pub enum Text {
     MsgUuidCustomSet,
     MsgInvalidUuid,
     MsgUserNotFound,
+    MsgModsUnsupported,
     // -- about.*
     AboutTitle,
     AboutVersion,
@@ -974,6 +975,7 @@ impl Text {
             Text::MsgUuidCustomSet => "msg.uuid_custom_set",
             Text::MsgInvalidUuid => "msg.invalid_uuid",
             Text::MsgUserNotFound => "msg.user_not_found",
+            Text::MsgModsUnsupported => "msg.mods_unsupported",
             Text::AboutTitle => "about.title",
             Text::AboutVersion => "about.version",
             Text::AboutNote => "about.note",
@@ -1280,6 +1282,7 @@ impl Text {
             "msg.uuid_custom_set" => Text::MsgUuidCustomSet,
             "msg.invalid_uuid" => Text::MsgInvalidUuid,
             "msg.user_not_found" => Text::MsgUserNotFound,
+            "msg.mods_unsupported" => Text::MsgModsUnsupported,
             "about.title" => Text::AboutTitle,
             "about.version" => Text::AboutVersion,
             "about.note" => Text::AboutNote,

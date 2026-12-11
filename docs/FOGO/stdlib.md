@@ -22,7 +22,7 @@ Funções globais disponíveis aos drivers:
 
 ### Registro (`core`) — chamadas entre drivers
 - `core.register_call(registro, função, args) -> valor` — chama uma função
-  **exposta** por um driver `routines` (identificado pelo `meta.id` =
+  **exposta** por um driver `root` (identificado pelo `meta.id` =
   registro), com retorno. `args` é um array (ou `nil`). A função chamada
   recebe sempre, antes dos seus argumentos,
   `call_filepath` (caminho do `.f` chamador) e `call_fileregister`
@@ -30,11 +30,11 @@ Funções globais disponíveis aos drivers:
   inclusive a si mesmas; função fora da allowlist do alvo é erro.
 - `core.allow_register_call_functions(["nome", ...])` — no topo do `.f`,
   declara quais funções **deste** arquivo o registro pode chamar. Só é
-  honrado em arquivos da categoria `routines` (proteção: o resto nem é
+  honrado em arquivos da categoria `root` (proteção: o resto nem é
   exposto).
 
-### Arquivos (`fs`) — **só categoria `routines` aceita**
-Aceita = arquivo em `drivers/routines/` **e** `capabilities` com
+### Arquivos (`fs`) — **só categoria `root` aceita**
+Aceita = arquivo em `drivers/root/` **e** `capabilities` com
 `"routines"` no `meta`. Caminhos relativos à **raiz de dados**
 (absoluto/`..` é erro; nada fora dela). Drivers não aceitos nem
 recebem o namespace.
@@ -60,7 +60,7 @@ recebem o namespace.
 - `error(msg)` — aborta o driver com erro.
 
 > **Sandbox:** sem acesso a arquivos/processos — **exceto** o namespace
-> `fs` dos drivers `routines` (escopado à raiz de dados, sem `..`); `env.get`
+> `fs` dos drivers `root` (escopado à raiz de dados, sem `..`); `env.get`
 > restrito a `FOGUEIRA_*`; limites do interpretador de passos (5_000_000 nós
 > avaliados) e profundidade de chamada (200) para evitar loops/abuso. Tempo
 > e tamanho de rede ficam no transporte do host (`HttpClient`: timeouts do

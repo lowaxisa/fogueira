@@ -31,7 +31,7 @@ Raiz de dados em runtime: `FOGUEIRA_HOME`, senão a pasta `fogueira/` do exe
 (portátil), senão `ProjectDirs`. Contém `accounts.json`,
 `users/<owner>/{settings.json,instances/}`, `java/`, `libraries/`, `assets/`,
 `versions/`, `cache/`, `logs/` e as pastas semeadas no boot
-(`drivers/{sources,loaders,runtimes,games}/`, `languages/`).
+(`drivers/{find,load,root}/`, `languages/`).
 
 ## Comandos
 
@@ -55,19 +55,20 @@ cargo fmt --all
   coordenadas Maven) são specs de arquivo, não lógica de driver.
 - **Nunca migração integrada ao núcleo:** proibido embutir no Rust
   qualquer sistema de migração/upgrade de formato (ex.: reescrever
-  arquivo antigo com campo novo). Migração é rotina em **driver `.f`**
-  da categoria `routines` (`drivers/routines/`, serviço de background:
-  `boot.f` roda em todo boot), usando a API `fs` do Fogo escopada à
-  raiz de dados. Só é aceito como rotina quem está na pasta
-  `drivers/routines/` **e** declara `routines` nas `capabilities` do
-  `meta` (só ele usa `fs` e expõe funções ao registro). O núcleo expõe
-  só o mecanismo genérico (registro da
-  categoria + chamadas `boot`/`routine` + stdlib `fs`/`core`); a regra
-  da migração vive no `.f`.
+  arquivo antigo com campo novo). Migração é serviço em **driver `.f`**
+  da categoria `root` (`drivers/root/`: `start_on_boot` roda em todo
+  boot; `is_routine` liga o timer de `routine` a cada
+  `routine_sleep_time`), usando a super API do Fogo (`fs` escopada à
+  raiz de dados, `process`, `http.download`). Só é aceito como root
+  quem está na pasta `drivers/root/` **e** declara `root` nas
+  `capabilities` do `meta` (só ele usa a super API e expõe funções ao
+  registro). O núcleo expõe só o mecanismo genérico (registro da
+  categoria + chamadas `start_on_boot`/`routine` + stdlib); a regra
+  da migração vive no `.f`, e arquivo problemático é pulado com log.
 - **Nada vem embutido no runtime — tudo padrão é semeado no boot:** drivers
   (`.f`, em `drivers/`) e idiomas (JSONs) são escritos na pasta de dados na
-  primeira execução (`assets/drivers/` → `drivers/{sources,loaders,
-  runtimes,games,routines}/`, `assets/languages/` → `languages/`), **só onde
+  primeira execução (`assets/drivers/` → `drivers/{find,load,root}/`,
+  `assets/languages/` → `languages/`), **só onde
   faltarem** (Configurações pode forçar a recriação dos drivers padrão);
   depois disso tudo é lido do disco. Configurações são **por usuário**
   (`users/<owner>/settings.json`) e não são semeadas. A tabela de seed em
@@ -129,7 +130,7 @@ pendente.
 ## Pendências conhecidas
 
 - Tudo que varia é driver Fogo (`.f`) — ver [`docs/FOGO.md`](docs/FOGO.md).
-  Usuário adiciona/sobrescreve em `<root>/drivers/sources/*.f` (e irmãos).
+  Usuário adiciona/sobrescreve em `<root>/drivers/find/*.f` (e irmãos).
 - **JVM:** desempenho máximo — Temurin/HotSpot + flags estilo Aikar's
   declaradas pelo driver de runtime (`runtime_flags`, literais — heap
   incluso; **nenhum** argumento Java mora no Rust, nem campo de memória);

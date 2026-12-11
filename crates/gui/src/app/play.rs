@@ -116,9 +116,11 @@ impl App {
                     }
                 },
             };
-            let loader_plan = if instance.loader.is_vanilla() {
-                None
-            } else {
+            // Loader efetivo: o escolhido na instância ou, sem escolha,
+            // o `load` marcado `default` no meta (init vanilla). Sempre
+            // há plano de init — quem emite args é o loader, nunca o
+            // download do jogo.
+            let loader_plan = {
                 let registry =
                     match fogueira_core::drivers::DriverRegistry::load(&paths, http.clone()) {
                         Ok(registry) => registry,
@@ -131,20 +133,36 @@ impl App {
                             return;
                         }
                     };
-                let Some(driver) = registry.by_id(&instance.loader.kind) else {
+                let effective_kind = if instance.loader.kind.is_empty() {
+                    registry
+                        .infos()
+                        .iter()
+                        .find(|info| {
+                            info.is_default && info.capabilities.iter().any(|cap| cap == "loader")
+                        })
+                        .map(|info| info.id.clone())
+                        .unwrap_or_default()
+                } else {
+                    instance.loader.kind.clone()
+                };
+                let Some(driver) = registry.by_id(&effective_kind) else {
                     fail(tr_repl(
                         Text::MsgLoaderDriverMissing,
                         &texts,
-                        &[("kind", instance.loader.kind.clone())],
+                        &[("kind", effective_kind.clone())],
                     ));
                     return;
                 };
                 let loader = fogueira_core::loaders::FogoLoader::new(driver);
-                let loader_version = instance.loader.version.as_deref().unwrap_or_default();
+                let loader_version = instance
+                    .loader
+                    .version
+                    .as_deref()
+                    .unwrap_or(instance.game_version.as_str());
                 progress(tr_repl(
                     Text::MsgLoaderPlanLoading,
                     &texts,
-                    &[("label", instance.loader.label())],
+                    &[("label", driver.name.clone())],
                 ));
                 match loader.plan(&instance.game_version, loader_version) {
                     Ok(plan) => {
@@ -180,9 +198,13 @@ impl App {
                     }
                 }
             };
-            let major = instance
-                .java_major_override
-                .unwrap_or_else(|| installed.plan.java_major.unwrap_or(17));
+            let major = instance.java_major_override.unwrap_or_else(|| {
+                loader_plan
+                    .as_ref()
+                    .and_then(|plan| plan.java_major)
+                    .or(installed.plan.java_major)
+                    .unwrap_or(17)
+            });
             // Nenhum argumento Java mora no Rust: as flags (heap incluso)
             // são literais do driver de runtime (`runtime_flags`); os
             // argumentos editados da instância vão depois deles.
@@ -273,7 +295,7 @@ impl App {
                     Text::MsgLaunchCommand,
                     &[
                         ("program", spec.program.display().to_string()),
-                        ("args", spec.args.join(" ")),
+                        ("args", redacted_args(&spec.args)),
                     ],
                 ));
                 match spawn(&spec) {
@@ -295,4 +317,32 @@ impl App {
             }
         }
     }
+}
+
+/// Args do comando de lançamento para o log, com qualquer valor de UUID
+/// mascarado — o UUID do jogador nunca vai para o console nem para o
+/// arquivo de log (o jogo recebe o valor real; só o registro é censurado).
+fn redacted_args(args: &[String]) -> String {
+    args.iter()
+        .map(|arg| {
+            if is_uuid_like(arg) {
+                "••••••••-••••-••••-••••-••••••••••••".to_string()
+            } else {
+                arg.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn is_uuid_like(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let hyphenated = bytes.len() == 36
+        && [8usize, 13, 18, 23].iter().all(|&i| bytes[i] == b'-')
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| [8usize, 13, 18, 23].contains(&i) || b.is_ascii_hexdigit());
+    let simple = bytes.len() == 32 && bytes.iter().all(|b| b.is_ascii_hexdigit());
+    hyphenated || simple
 }

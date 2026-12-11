@@ -46,16 +46,21 @@ fn live_plan_por_era_de_args() {
             plan.java_major.is_some(),
             "{version}: era arguments tem javaVersion"
         );
-        assert!(!plan.jvm_args.is_empty(), "{version}: sem jvm args");
+        // Args são do init (loader vanilla), não do download.
+        let vanilla = fogueira_core::loaders::FogoLoader::new(
+            registry.by_id("vanilla").expect("driver vanilla"),
+        );
+        let init = vanilla.plan(version, version).expect("plano de init");
+        assert!(!init.jvm_args.is_empty(), "{version}: sem jvm args");
+        assert_eq!(init.java_major, plan.java_major, "{version}: major do init");
         assert!(
-            plan.game_args.iter().any(|a| a == "--username"),
+            init.game_args.iter().any(|a| a == "--username"),
             "{version}"
         );
     }
 
-    // Era legada (rd → 1.12.2): o driver declara o
-    // `-Djava.library.path=${natives_directory}` que o manifesto
-    // moderno traria (sem isso o LWJGL legado nem carrega); Java 8
+    // Era legada (rd → 1.12.2): download sem args; quem emite os args
+    // de init (incl. -Djava.library.path) é o loader vanilla. Java 8
     // (explícito ou da era 1.6.x sem javaVersion).
     for version in [
         "1.12.2",
@@ -75,13 +80,24 @@ fn live_plan_por_era_de_args() {
         check_common(version, &plan);
         assert_eq!(plan.java_major, Some(8), "{version}: legado roda em Java 8");
         assert!(
-            plan.jvm_args
+            plan.jvm_args.is_empty() && plan.game_args.is_empty(),
+            "{version}: download legado não emite args (é do init)"
+        );
+        let vanilla = fogueira_core::loaders::FogoLoader::new(
+            registry.by_id("vanilla").expect("driver vanilla"),
+        );
+        let init = vanilla
+            .plan(version, version)
+            .expect("plano de init legado");
+        assert_eq!(init.java_major, Some(8), "{version}: init declara Java 8");
+        assert!(
+            init.jvm_args
                 .iter()
                 .any(|a| a == "-Djava.library.path=${natives_directory}"),
-            "{version}: legado sem java.library.path no plano: {:?}",
-            plan.jvm_args
+            "{version}: init legado sem java.library.path: {:?}",
+            init.jvm_args
         );
-        assert!(!plan.game_args.is_empty(), "{version}: sem game args");
+        assert!(!init.game_args.is_empty(), "{version}: sem game args");
     }
 
     let _ = std::fs::remove_dir_all(&root);

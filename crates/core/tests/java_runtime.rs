@@ -80,8 +80,13 @@ fn flags_vem_do_driver_de_runtime() {
     let http: Rc<dyn HttpClient> = Rc::new(MockRuntimeHttp::new());
     let registry =
         fogueira_core::drivers::DriverRegistry::load(&paths, http).expect("carrega registro");
-    let runtime = FogoRuntime::new(registry.by_id("temurin").expect("driver temurin"));
-
+    // Flags vêm do par `load` do temurin (find = download, load = flags),
+    // emparelhado pelo id — o núcleo não fixa nenhum argumento Java.
+    let runtime = FogoRuntime::new(
+        registry
+            .by_id_and_capability("temurin", "runtime-load")
+            .expect("driver temurin load"),
+    );
     let flags = runtime.flags(17).expect("flags do driver");
     assert!(flagscontains(&flags, "-Xms2G"));
     assert!(flagscontains(&flags, "-Xmx2G"));

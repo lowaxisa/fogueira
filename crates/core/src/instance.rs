@@ -24,45 +24,34 @@ use uuid::Uuid;
 use crate::error::{FogueiraError, Result};
 use crate::paths::Paths;
 
-/// Loader de mods associado à instância, como referência opaca
+/// Loader associado à instância, como referência opaca
 /// (`kind:version`, ex.: `<driver>:<versão>`).
 ///
 /// O núcleo **não conhece** nenhum loader pelo nome: `kind` é só o `id` do
-/// driver correspondente no registro; `vanilla` significa "sem driver".
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// driver correspondente no registro; vazio = "sem escolha" (vale o loader
+/// marcado `default = true` no meta, ex.: o init vanilla).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LoaderRef {
-    /// Identificador do driver do loader (`vanilla` = nenhum).
-    #[serde(default = "default_loader_kind")]
+    /// Identificador do driver do loader (vazio = padrão do registro).
+    #[serde(default)]
     pub kind: String,
     /// Versão do loader, quando houver.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
 }
 
-fn default_loader_kind() -> String {
-    "vanilla".to_string()
-}
-
-impl Default for LoaderRef {
-    fn default() -> Self {
-        Self {
-            kind: default_loader_kind(),
-            version: None,
-        }
-    }
-}
-
 impl LoaderRef {
-    pub fn vanilla() -> Self {
+    pub fn unspecified() -> Self {
         Self::default()
     }
 
-    /// Interpreta texto como `<driver>:<versão>` (vazio ou `vanilla` = sem loader).
-    /// Qualquer `kind` é aceito — quem resolve é o registro de drivers.
+    /// Interpreta texto como `<driver>:<versão>` (vazio = sem escolha;
+    /// token solto = kind sem versão). Qualquer `kind` é aceito — quem
+    /// resolve é o registro de drivers.
     pub fn parse(text: &str) -> Option<LoaderRef> {
         let text = text.trim();
         if text.is_empty() {
-            return Some(LoaderRef::vanilla());
+            return Some(LoaderRef::unspecified());
         }
         match text.split_once(':') {
             Some((kind, version)) => {
@@ -71,27 +60,21 @@ impl LoaderRef {
                 if kind.is_empty() || version.is_empty() {
                     return None;
                 }
-                if kind == "vanilla" {
-                    return Some(LoaderRef::vanilla());
-                }
                 Some(LoaderRef {
                     kind,
                     version: Some(version.to_string()),
                 })
             }
-            None => {
-                let kind = text.to_lowercase();
-                if kind == "vanilla" {
-                    Some(LoaderRef::vanilla())
-                } else {
-                    None
-                }
-            }
+            None => Some(LoaderRef {
+                kind: text.to_lowercase(),
+                version: None,
+            }),
         }
     }
 
-    pub fn is_vanilla(&self) -> bool {
-        self.kind.eq_ignore_ascii_case("vanilla")
+    /// Sem escolha explícita: vale o loader `default = true` do registro.
+    pub fn is_default(&self) -> bool {
+        self.kind.is_empty()
     }
 
     /// Forma textual `kind:version` (ou só o kind quando vanilla).
@@ -141,7 +124,7 @@ impl Instance {
             id: Uuid::new_v4(),
             name: name.into(),
             game_version: game_version.into(),
-            loader: LoaderRef::vanilla(),
+            loader: LoaderRef::unspecified(),
             java_major_override: None,
             owner: owner.into(),
             java_path: None,

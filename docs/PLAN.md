@@ -19,9 +19,9 @@
 > instância**; **9 idiomas** shipped (EN, pt-BR, ES, DE, FR, RU, JA, ZH simplificado,
 > AR) **descobertos pelo `meta`** dos JSONs em disco (o núcleo não conhece
 > nenhum) com **reescrita forçada** dos JSONs padrão em Configurações;
-> categoria **`routines`** (serviço de background em `drivers/routines/`:
+> categoria **`routines`** (serviço de background em `drivers/root/`:
 > `boot.f` em todo boot — onde mora migração de formato, **nunca no
-> núcleo** — e `routine.f` periódico por `interval_ms`, com
+> núcleo** — e `routine.f` periódico por `routine_sleep_time`, com
 > `core.register_call`/`fs`); `mojang.f` cobrindo todas as eras de
 > argumentos (rd → 26.x). Fase **pré-lançamento — polimento, refatoração
 > e adição** para a 0.1.1; Home com Jogar/Parar exclusivos (Jogar
@@ -192,7 +192,7 @@ content/
   manage.rs              # toggle (.disabled) / excluir
   version_range.rs       # faixas estilo Maven
 assets/                  # defaults SOMENTE para o boot semear em disco
-  drivers/sources/*.f  drivers/loaders/*.f  drivers/runtimes/*.f  drivers/games/*.f  drivers/routines/*.f
+  drivers/find/*.f  drivers/load/*.f  drivers/find/*.f  drivers/find/*.f  drivers/root/*.f
   languages/*.json
 ```
 
@@ -273,10 +273,9 @@ modo dev): `FOGUEIRA_HOME` ou `ProjectDirs`
   cache/                   # downloads temporários/metadados
   logs/
   drivers/               # todos os drivers .f (semeados no boot)
-    sources/             #   fontes de conteúdo
-    loaders/             #   loaders
-    runtimes/            #   runtimes JVM
-    games/               #   jogo
+    find/                #   quem busca e baixa (jogo, JVMs, conteúdo)
+    load/                #   quem planeja/carrega (init vanilla/loaders, flags JVM)
+    root/                #   super API (fs/process/download, start_on_boot/is_routine)
   languages/             # idiomas da UI (english.json padrão, pt-BR, ...)
 ```
 
@@ -441,7 +440,7 @@ Assim, mesmo um launcher antigo suporta fontes/instaladores novos só trocando o
 #### Onde ficam os drivers
 
 - **Boot semeia (padrão):** o executável escreve os `.f` default daquela
-  versão do build em `<raiz>/drivers/{sources,loaders,runtimes,games,routines}/*.f`
+  versão do build em `<raiz>/drivers/{find,load,root}/*.f`
   (e os idiomas em `languages/`) só onde faltarem; o runtime só lê do
   disco. Regra única: padrão/embutido = semeado no boot (drivers e
   idiomas). Configurações **não** são semeadas: são por usuário
@@ -451,19 +450,19 @@ Assim, mesmo um launcher antigo suporta fontes/instaladores novos só trocando o
   os idiomas: Configurações > "Forçar reescrita das linguagens padrão"
   reescreve os JSONs shipped em `languages/` (extras intactos) e recarrega
   o dicionário do idioma ativo na hora.
-- **Do usuário (extras/overrides):** `<root>/drivers/sources/*.f` e irmãos
-  (`loaders/`, `runtimes/`, `games/`, `routines/`). Um driver com o mesmo `id` (em
-  `meta()`) sobrescreve o anterior — corrigir/adicionar sem recompilar.
+- **Do usuário (extras/overrides):** `<root>/drivers/find/*.f`, `load/*.f`
+  e `root/*.f`. Um driver com o mesmo `id` na mesma pasta (`meta()`)
+  sobrescreve o anterior — corrigir/adicionar sem recompilar.
   Pastas antigas no topo da raiz (`<raiz>/sources/` etc., pré-2026-12-10)
-  não são mais lidas.
+  e as categorias antigas sob `drivers/` não são mais lidas.
 - **Segredos:** nunca no `.f`; usar `env.get("FOGUEIRA_...")` (só envs com esse
   prefixo são expostas).
-- **Rotinas (`routines/`):** serviço de background **sempre chamado** —
-  `boot.f` roda em todo boot (depois da semeadura, antes da GUI carregar
-  idioma/configurações); `routine.f` roda a cada `interval_ms` do
-  `meta()` no tick da GUI (padrão 5000ms). Só é aceita como rotina quem
-  está em `routines/` **e** declara `routines` nas `capabilities` — só
-  ela recebe o `fs` (raiz de dados) e pode **expor**
+- **Root (`root/`):** serviço de background **sempre chamado** —
+  `boot.f` roda via `start_on_boot` em todo boot (depois da semeadura, antes da GUI carregar
+  idioma/configurações); `routine.f` roda a cada `routine_sleep_time` do
+  `meta()` no tick da GUI (padrão 5000ms). Só é aceito como root quem
+  está em `root/` **e** declara `root` nas `capabilities` — só
+  ele recebe a super API (`fs`, `process`, `http.download`) e pode **expor**
   funções ao registro via `core.allow_register_call_functions([...])`;
   qualquer driver **chama** com `core.register_call(registro, função,
   args)` — com retorno, recebendo `call_filepath`/`call_fileregister`
@@ -499,9 +498,9 @@ function runtime_flags(ctx) -> [string] end         -- opcional (política de fl
 function game_versions(ctx) -> [ { id, type, url, sha1? } ] end
 function game_plan(ctx) -> plan end              -- client/libraries/assets/args
 
--- capacidade routines (implementada, serviço de background)
-function boot(ctx) -> nil end          -- todo boot (boot.f)
-function routine(ctx) -> nil end       -- a cada interval_ms do meta (routine.f)
+-- capacidade root (implementada, serviço de background + super API)
+function start_on_boot(ctx) -> nil end          -- todo boot, meta start_on_boot=true (boot.f)
+function routine(ctx) -> nil end       -- meta is_routine=true + routine_sleep_time (routine.f)
 ```
 
 `ctx` carrega entradas normalizadas por capacidade (source: query, kind,
@@ -536,8 +535,9 @@ pub struct GamePlan { version_id, main_class?, java_major?, jvm_args, game_args,
   `FogoLoader`, `FogoRuntime`, `FogoGame`) que chama a função do contrato e
   converte `Value` ↔ tipos normalizados/planos.
 - O `DriverRegistry` (`drivers.rs`) carrega os `.f` **do disco**
-  (`<raiz>/drivers/{sources,loaders,runtimes,games}/*.f`), remove duplicados por
-  `id` (o posterior sobrescreve) e indexa por **capacidade**. O boot semeia
+  (`<raiz>/drivers/{find,load,root}/*.f`), remove duplicados por
+  `(pasta, id)` (o posterior sobrescreve; pares find/load com o mesmo
+  id coexistem) e indexa por **capacidade**. O boot semeia
   os defaults antes; o registro nunca lê embutidos.
 
 #### Tipos normalizados (independentes de fonte)

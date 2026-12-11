@@ -182,7 +182,7 @@ fn loader_from_dependencies(
             return candidate;
         }
     }
-    fallback.unwrap_or_else(LoaderRef::vanilla)
+    fallback.unwrap_or_else(LoaderRef::unspecified)
 }
 
 #[allow(clippy::too_many_arguments)]

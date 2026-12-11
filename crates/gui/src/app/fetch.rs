@@ -166,7 +166,7 @@ impl App {
             kind: ContentKind::from_name(&self.explore_kind).unwrap_or_default(),
             game_version: instance.as_ref().map(|item| item.game_version.clone()),
             loader: instance.as_ref().and_then(|item| {
-                if item.loader.is_vanilla() {
+                if item.loader.is_default() {
                     None
                 } else {
                     Some(item.loader.kind.clone())
@@ -250,7 +250,7 @@ impl App {
         let instance = self.selected_instance();
         let game_version = instance.as_ref().map(|item| item.game_version.clone());
         let loader = instance.as_ref().and_then(|item| {
-            if item.loader.is_vanilla() {
+            if item.loader.is_default() {
                 None
             } else {
                 Some(item.loader.kind.clone())

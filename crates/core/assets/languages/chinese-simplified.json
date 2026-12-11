@@ -300,6 +300,7 @@
   "msg.uuid_custom_set": "自定义 UUID 已设置。",
   "msg.invalid_uuid": "无效的 UUID。",
   "msg.user_not_found": "找不到该用户。",
+  "msg.mods_unsupported": "此实例不支持模组。请更换为支持模组的加载器以访问此内容。",
   "about.title": "关于",
   "about.version": "版本 {version}",
   "about.note": "Fogueira 是遵循 MIT 许可证的自由软件。下方仅列出许可证要求注明/署名的第三方组件 (名称、版本以及来自包元数据的 SPDX 许可证表达式)。",
