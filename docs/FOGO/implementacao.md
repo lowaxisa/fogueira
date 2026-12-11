@@ -9,7 +9,9 @@ ast.rs        # nós (Expr, Stmt)
 parser.rs     # recursive descent por precedência (cadeia or/and/comparação/...)
 value.rs      # Value, truthiness, igualdade, conversões, Rc<RefCell> p/ list/map
 interp.rs     # avaliador tree-walking + escopos + limites
-stdlib.rs     # http/json/env/str/log/... (liga ao host Rust)
+stdlib.rs     # builtins puros + namespaces por capacidade (register/http/archive) (liga ao host Rust)
+fs_api.rs     # namespace fs escopado (root gravável / runtime read-only)
+super_api.rs  # process.spawn/kill/wait + http.download (só root aceito)
 error.rs      # FogoError com linha/coluna
 ```
 
@@ -38,12 +40,13 @@ java/            # FogoRuntime -> candidatos + flags; manager executa download/e
 minecraft/game.rs# FogoGame -> GamePlan
 ```
 
-- Defaults shipped em `crates/core/assets/drivers/{find,load,root}/*.f`,
+- Defaults shipped em `crates/core/assets/drivers/{find,load,root}/*.f`
+  (`misc/` nasce vazia no boot, sem arquivo shipped),
   incorporados com `include_str!` **só na tabela de seed** do boot
   (`drivers.rs::ensure_default_drivers`); o runtime nunca os lê embutidos.
   A recriação forçada de Configurações usa a mesma tabela sobrescrevendo
   (`drivers.rs::force_default_drivers`).
-- Usuário: `<root>/drivers/{find,load,root}/*.f` (semeados no
+- Usuário: `<root>/drivers/{find,load,root,misc}/*.f` (semeados no
   boot); mesmo `id` sobrescreve o default anterior — dá para
   corrigir/adicionar sem recompilar.
 - Adaptadores convertem `Value` ↔ tipos normalizados, chamam a função e

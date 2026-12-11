@@ -4,6 +4,11 @@
 > instalação ou drivers específicos.** Esta é regra de estado do
 > repositório: vale para todo commit, toda sessão e todo agente.
 
+> **Este arquivo só tem regras de estado** (quem pode saber o quê,
+> o que é proibido, o que é obrigatório). Documentação do projeto
+> (arquitetura, status, exemplos, contratos detalhados) **nunca**
+> mora aqui — vive em `docs/PLAN.md`, `docs/FOGO*` e `AGENTS.md`.
+
 ## Seguir as regras é obrigatório (e fiscalizado por leitura)
 
 - Antes de qualquer mudança, **leia este arquivo** (e o `AGENTS.md`).
@@ -16,33 +21,39 @@
 
 ### Drivers `.f` sabem (tudo que varia), por categoria de pasta
 
-Só três categorias, todas em `drivers/<categoria>/`:
+As pastas em `drivers/<categoria>/` são **organização** (intenção
+do arquivo); o Rust as usa para identificar os drivers dos papéis
+de domínio:
 
-- **`find/`** — quem busca e baixa: o jogo cru (ex.: `mojang.f`),
-  as JVMs (lado download) e as fontes de conteúdo (ex.: `modrinth.f`).
-  Endpoints, esquemas de versão, checksums, o que baixar.
-- **`load/`** — quem planeja/carrega: o init do jogo vanilla
-  (`vanilla.f`), cada modloader (fabric, forge, neoforge, quilt —
-  que baixam o loader e planejam seu init) e o lado *load* das JVMs
-  (flags). Cada loader sabe até como carregar a instância Java e
-  emitir os args (main class, JVM/jogo, major).
-  - `meta.mods = true/false` declara se carrega mods (vanilla é
-    `false` hoje, mas `vanilla.f` existe: se um dia o vanilla tiver
-    suporte nativo a mods, muda só o `.f`). A página de Conteúdo
-    usa isso: sem suporte, overlay em vez da página.
-  - `meta.default = true` marca o loader usado quando a instância
-    não escolheu um (o init vanilla). O Rust resolve pelo meta,
-    nunca por nome.
-  - Pares download/load do mesmo provedor (ex.: JVM) vivem um em
-    `find/` e outro em `load/`; o núcleo emparelha pelo `id` do meta
-    ou pelo runner genérico marcado `default = true`
-    (`generic_runner.f`), sem conhecer nome nenhum. Drivers com a
-    capacidade `runtime` enxergam a pasta das JVMs a fundo em
-    somente-leitura (`fs` escopado a `java/`, com `list_recursive`):
-    olham e devolvem caminho — não executam nada nem mexem em nada.
-- **`root/`** — a super API (detalhe abaixo). Inclui a libzinha
-  `utils.f` com helpers exportados pra qualquer driver poder chamar
-  via `core.register_call` e não repetir código.
+- **`find/`** — quem busca e baixa: endpoints, esquemas de versão,
+  checksums, o que baixar. Só aqui um driver é candidato aos
+  papéis de download (jogo, JVM, fontes).
+- **`load/`** — quem planeja/carrega: init do jogo e de cada
+  modloader, lado *load* das JVMs (flags). Cada loader sabe como
+  carregar a instância e emitir os args do contrato.
+  - `meta.mods = true/false` declara se carrega mods; quem não
+    carrega não ganha a página de Conteúdo.
+  - `meta.default = true` marca o driver usado quando nada foi
+    escolhido. O Rust resolve pelo meta, nunca por nome.
+  - Pares download/load do mesmo provedor vivem um em `find/` e
+    outro em `load/`; o núcleo emparelha pelo `id` do meta ou
+    pelo runner `default = true`, sem conhecer nome nenhum.
+  - Drivers com a capacidade `runtime` enxergam a pasta das JVMs
+    em somente-leitura (`fs` escopado a `java/`) e sondam
+    existência de caminho absoluto (`path.exists`, só o teste):
+    olham e devolvem caminho — não executam nem mexem em nada.
+- **`root/`** — serviços e super API (detalhe abaixo).
+- **`misc/`** — código qualquer/lib (ex.: biblioteca escrita em
+  Fogo por terceiros): pode declarar qualquer capacidade, mas o
+  Rust **ignora** ali na seleção de domínio (um driver de loader
+  em `misc/` nunca aparece como loader). O mecanismo é genérico:
+  tudo em `misc/` ganha a capacidade **`module`** automaticamente
+  no loader (única exceção por pasta, concentrada lá), e a
+  seleção de domínio filtra por capacidade
+  (`c != "module"`) — declarar `module` em qualquer pasta tira
+  o driver do domínio do mesmo jeito, sem ninguém checar pasta.
+  Só é acessível por busca específica no registro (`meta.id`),
+  declarando `register`.
 
 ### A categoria `root` (poder total, declarado no meta)
 
@@ -52,8 +63,11 @@ capacidade `root` no `meta()`; só então tem acesso à super API:
 - `fs` escopado à raiz de dados inteira (`fogueira/` toda);
 - `process.spawn/kill/wait` (processos do sistema);
 - `http.download` (baixar coisas pra dentro da raiz);
-- expor funções ao registro (`core.allow_register_call_functions`)
-  para qualquer driver chamar via `core.register_call`.
+- sonda `path.exists` (caminho absoluto, só existência — leitura
+  continua sendo do `fs` escopado).
+
+(Usar o registro **não** é poder de root: é a capacidade
+`register`, abaixo.)
 
 E só root aceito pode declarar no meta os args especiais de serviço:
 
@@ -62,14 +76,35 @@ E só root aceito pode declarar no meta os args especiais de serviço:
 - `is_routine = true` → depois do boot, o serviço de timers chama a
   função `routine(ctx)` a cada `routine_sleep_time` ms do meta.
 
-**Fluxo de boot:** o Fogueira acorda → sistema de boot do Rust →
-inicializa o Fogo → chama todos os `start_on_boot` (sem ordem
-definida) → inicia os serviços `is_routine` → começa o programa.
+Os `root` são a **válvula de escape**: o que a API genérica do
+Rust não cobre se supre com driver `root` — nunca remendo de
+conhecimento específico no núcleo.
 
-Os `root` são também a **válvula de escape** do projeto: os planos
-genéricos ficam no Rust (abaixo), mas se um dia a API genérica do
-Rust ficar velha demais, quem dá suporte/supre é um driver `root` —
-nunca remendo de conhecimento específico no núcleo.
+### Namespaces por capacidade (`register`, `network`, `root`, `runtime`, `module`)
+
+Toda capacidade que libera algo libera um **namespace** — sem a
+capacidade, o namespace nem é instalado (presença, como o `fs`):
+
+- `register` → namespace `register` (`function_call`/
+  `function_export`): permite usar o registro. Sem ela,
+  `function_call` não é instalado e export é ignorado; ser
+  `root` sozinho não dá registro. O namespace **`core`** não
+  existe mais.
+- `module` → **nenhum namespace**: é o marcador genérico de
+  lib/módulo fora do domínio. A seleção de domínio filtra
+  `c != "module"`; `misc/` ganha a capacidade automaticamente
+  no loader, e declará-la em qualquer pasta tem o mesmo efeito.
+- `network` → namespaces `http` e `archive`. (`http.download`
+  escreve arquivo: continua sendo da capacidade `root`.)
+- `root` (só em `root/`) → `fs` gravável, `process`, `path`,
+  `http.download`.
+- `runtime` (sem `module`) → `fs` somente-leitura de `java/`
+  e `path`.
+- Builtins puros, sem namespace ou com namespace comum
+  (`len`, `push`, `json.*`, `str.*`, …), são de todos, sem gate.
+
+O contrato detalhado de cada namespace vive em `docs/FOGO/`
+— não duplicar aqui.
 
 ### Rust sabe (só o que nunca muda)
 
@@ -82,9 +117,9 @@ nunca remendo de conhecimento específico no núcleo.
   extrair natives, montar classpath, trocar os placeholders do
   contrato, rodar o processo com os args do plano).
 - **A linguagem Fogo**: lexer, parser, interpretador e stdlib de
-  mecanismos genéricos (`http`, `json`, `archive`, `str`, `core`, e
-  a super API gated por categoria `root`). Mecanismo novo só entra
-  quando um driver precisar; a regra de uso fica no `.f`.
+  mecanismos genéricos, com namespaces gated por capacidade
+  (acima). Mecanismo novo só entra quando um driver precisar; a
+  regra de uso fica no `.f`.
 
 ### Idiomas humanos são dados
 
@@ -120,10 +155,23 @@ do plano, nunca lógica de um driver.
 
 ## Pastas antigas de drivers
 
-Categorias antigas em disco (`games/`, `loaders/`, `sources/`,
-`runtimes/`, `routines/`) são **ignoradas**; o boot semeia as pastas
-novas (`find/`, `load/`, `root/`) onde faltarem. Não migrar pasta por
+Categorias antigas em disco são **ignoradas**; o boot semeia as
+pastas novas (`find/`, `load/`, `root/`, `misc/`) onde faltarem. Não migrar pasta por
 código Rust — se um dia precisar, é rotina `root` (regra acima).
+
+## Documentação: tudo documentado, sempre
+
+- **Cada coisa é documentada, e a doc é atualizada na mesma
+  tarefa** — mudar comportamento, contrato, estrutura, função da
+  stdlib, capacidade ou regra sem atualizar a doc competente é
+  tarefa **incompleta**, no mesmo nível de não ter teste.
+- A doc de cada tema mora **fora daqui** (mapa em `AGENTS.md` →
+  "Documentação"): status/arquitetura no `PLAN.md`, linguagem e
+  contratos em `docs/FOGO*`, convenções no `AGENTS.md`, histórico
+  em `docs/SESSIONS/`. **Nunca** documentação de projeto neste
+  arquivo — só a regra.
+- Achou doc desatualizada ao mexer? Corrija na mesma tarefa —
+  drift de doc é bug.
 
 ## Código limpo e modular no Rust
 

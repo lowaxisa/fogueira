@@ -1,18 +1,21 @@
 ## 5. Biblioteca padrão (fornecida pelo host)
 
-Funções globais disponíveis aos drivers:
+Builtins puros (`len`, `type`, `tostring`, `tonumber`, `push`, `keys`,
+`range`, `error`, `assert` e os namespaces `json`/`str`/`url`/`env`/
+`log`) são de todos, sem gate. Namespaces de capacidade só existem
+para quem declara a capacidade (presença pós-meta, como o `fs`).
 
-### Rede
+### Rede (`network`) — só com a capacidade `network`
 - `http.request(req) -> { status, headers, body }`
   - `req.method` (padrão `"GET"`), `req.url` (**obrigatório**; repassada ao
     transporte do host), `req.headers` (mapa), `req.query` (mapa →
     URL-encoded), `req.body` (string). Resposta com `body` em string.
 - `http.get(url, headers?)` — atalho para `GET`.
-
-### Arquivos (leitura via host)
 - `archive.json_at(url, entrada) -> value` — baixa o zip em `url` **no host**
   e devolve o JSON parseado de `entrada` dentro dele (ex.: JSONs dentro de
   instaladores zip). O driver nunca recebe bytes/binários.
+- Sem `network`, os namespaces `http`/`archive` nem são instalados
+  (`http.download` é exceção: vem da capacidade `root`, abaixo).
 
 ### JSON / ambiente / URL
 - `json.parse(s) -> value` (erro se inválido)
@@ -20,28 +23,43 @@ Funções globais disponíveis aos drivers:
 - `env.get(name) -> string|nil` (só variáveis com prefixo `FOGUEIRA_`)
 - `url.encode(s) -> string` (percent-encoding)
 
-### Registro (`core`) — chamadas entre drivers
-- `core.register_call(registro, função, args) -> valor` — chama uma função
-  **exposta** por um driver `root` (identificado pelo `meta.id` =
-  registro), com retorno. `args` é um array (ou `nil`). A função chamada
-  recebe sempre, antes dos seus argumentos,
-  `call_filepath` (caminho do `.f` chamador) e `call_fileregister`
-  (`meta.id` do chamador). Qualquer categoria pode chamar — rotinas
-  inclusive a si mesmas; função fora da allowlist do alvo é erro.
-- `core.allow_register_call_functions(["nome", ...])` — no topo do `.f`,
-  declara quais funções **deste** arquivo o registro pode chamar. Só é
-  honrado em arquivos da categoria `root` (proteção: o resto nem é
-  exposto).
+### Registro (`register`) — só com a capacidade `register`
+- `register.function_call(registro, função, args) -> valor` — chama
+  uma função **exportada** (registro = `meta.id` do alvo), com
+  retorno. `args` é um array (ou `nil`). A função chamada recebe
+  sempre, antes dos seus argumentos, `call_filepath` (caminho do
+  `.f` chamador) e `call_fileregister` (`meta.id` do chamador).
+  Função não exportada/alvo inexistente é erro. Sem a capacidade
+  `register`, `function_call` nem é instalado.
+- `register.function_export(["nome", ...])` — no topo do `.f`,
+  declara quais funções **deste** arquivo vão ao registro. Só é
+  honrado se o `meta()` declarar a capacidade `register` (qualquer
+  pasta, `misc/` inclusa); sem declarar, a lista é ignorada (ser
+  `root` sozinho não dá registro).
+- Não existe namespace `core`. A capacidade `module` existe
+  mas **não libera namespace**: é o marcador "lib fora do
+  domínio" — `misc/` ganha `module` automaticamente no loader
+  e a seleção de domínio do Rust filtra `c != "module"`
+  (ver `contratos.md` §6.8).
 
 ### Arquivos (`fs`) — **só categoria `root` aceita**
 Aceita = arquivo em `drivers/root/` **e** `capabilities` com
-`"routines"` no `meta`. Caminhos relativos à **raiz de dados**
-(absoluto/`..` é erro; nada fora dela). Drivers não aceitos nem
-recebem o namespace.
+`"root"` no `meta`. Caminhos relativos à **raiz de dados**
+(absoluto/`..`/symlink que escapa = erro; nada fora dela). Drivers
+não aceitos nem recebem o namespace.
 - `fs.read(path) -> string`, `fs.write(path, conteúdo)` (cria os pais),
   `fs.list(path) -> [nomes]` (ordenado), `fs.exists(path) -> boolean`,
-  `fs.mkdir(path)`, `fs.remove(path)` (arquivo ou árvore),
-  `fs.rename(de, para)`.
+  `fs.mkdir(path)`, `fs.remove(path)` (arquivo ou árvore; recusar a
+  própria raiz), `fs.rename(de, para)`.
+- `fs.list_recursive(path) -> [caminhos]` — fundo a partir de `path`,
+  separador `/` (a visão read-only dos drivers `runtime` usa esta
+  sobre `java/`; sem escrita/mkdir/remove/rename nela).
+
+### Sonda de caminho (`path`) — só `runtime` e `root`
+- `path.exists(caminhoAbsoluto) -> boolean` — só testa existência
+  (não lê nem lista). Instalado **só** para drivers com capacidade
+  `runtime` (procurar o `java` do sistema) e para `root` aceito;
+  qualquer outro driver nem recebe o namespace.
 
 ### Strings / utilidades
 - `len(x)` — tamanho de string/lista ou nº de chaves do mapa.
@@ -60,7 +78,10 @@ recebem o namespace.
 - `error(msg)` — aborta o driver com erro.
 
 > **Sandbox:** sem acesso a arquivos/processos — **exceto** o namespace
-> `fs` dos drivers `root` (escopado à raiz de dados, sem `..`); `env.get`
+> `fs` dos drivers `root` (escopado à raiz de dados, sem `..`), a
+> visão read-only `fs`/`path` dos drivers `runtime` e a rede
+> (`http`/`archive`) de quem declara `network`; namespaces de
+> capacidade só existem pós-meta p/ quem os declara. `env.get`
 > restrito a `FOGUEIRA_*`; limites do interpretador de passos (5_000_000 nós
 > avaliados) e profundidade de chamada (200) para evitar loops/abuso. Tempo
 > e tamanho de rede ficam no transporte do host (`HttpClient`: timeouts do

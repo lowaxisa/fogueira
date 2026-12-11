@@ -19,10 +19,11 @@
 > instância**; **9 idiomas** shipped (EN, pt-BR, ES, DE, FR, RU, JA, ZH simplificado,
 > AR) **descobertos pelo `meta`** dos JSONs em disco (o núcleo não conhece
 > nenhum) com **reescrita forçada** dos JSONs padrão em Configurações;
-> categoria **`routines`** (serviço de background em `drivers/root/`:
+> categoria **`root`** (serviço de background em `drivers/root/`:
 > `boot.f` em todo boot — onde mora migração de formato, **nunca no
 > núcleo** — e `routine.f` periódico por `routine_sleep_time`, com
-> `core.register_call`/`fs`); `mojang.f` cobrindo todas as eras de
+> `register.function_call`/`fs`; exportar pro registro é a
+> capacidade **`register`**); `mojang.f` cobrindo todas as eras de
 > argumentos (rd → 26.x). Fase **pré-lançamento — polimento, refatoração
 > e adição** para a 0.1.1; Home com Jogar/Parar exclusivos (Jogar
 > some ao apertar, Parar só durante instalação/jogo); janela **sem
@@ -68,7 +69,7 @@ foco em:
 | Área        | Escolha                          | Motivo |
 |-------------|----------------------------------|--------|
 | Linguagem   | Rust 2024                        | Segurança, performance, binário único. |
-| GUI         | `iced` 0.13                      | Declarativa, puro Rust, tema escuro, sem webview. |
+| GUI         | `iced` 0.14                      | Declarativa, puro Rust, tema escuro, sem webview. |
 | Async       | `std::thread` + `mpsc`           | Jobs/downloads na GUI e no núcleo; o Fogo é `Rc` (não-`Send`). |
 | HTTP        | `curl` do sistema; `reqwest` opcional | Sem build scripts por padrão; TLS do SO. |
 | JSON        | `serde`/`serde_json`             | Manifestos e configs. |
@@ -152,12 +153,14 @@ error.rs                 # FogueiraError + Result
 paths.rs                 # layout de diretórios (raiz portátil/ProjectDirs/FOGUEIRA_HOME)
 boot.rs                  # ensure_defaults: semeia drivers+idiomas (só onde faltam) e roda as rotinas de boot
 settings.rs              # preferências por usuário (users/<username>/settings.json)
-accounts.rs              # contas offline + UUID (OfflinePlayer:<nome>)
-instance.rs              # Instance + LoaderRef opaca (kind:version)
+accounts.rs              # contas offline; pasta pelo nome literal, player_uuid v4 padrão (v3/v4/custom na edição)
+instance.rs              # Instance (folder é a identidade; sem id/UUID) + LoaderRef opaca (kind:version)
 logging.rs               # logs/fogueira-<sessão>.log + espelho fogueira.log (32 arqs/10 MB)
 util.rs                  # filter_version_ids (busca por trecho)
 drivers.rs               # DriverRegistry genérico (só lê do disco) + tabela de seed/recriação do boot
 languages.rs             # Language (struct do meta dos JSONs em disco, sem nenhum idioma conhecido)/Text -> mapa
+  text.rs                # enum Text (variantes por local de uso) + key()
+  text_from.rs           # from_key(): chave do JSON -> variante
 http/
   mod.rs                 # trait HttpClient + helpers (get_text, sha1/sha256, download_file)
   curl.rs                # CurlClient (padrão; curl do sistema via arquivos temp)
@@ -169,7 +172,9 @@ fogo/                    # sub-linguagem Fogo (ver docs/FOGO.md)
   parser.rs              # recursive descent + precedência
   value.rs               # Value, truthiness, igualdade, conversões
   interp.rs              # avaliador tree-walking + escopos + limites
-  stdlib.rs              # http/json/env/url/str/archive + utilidades
+  stdlib.rs              # builtins puros + namespaces por capacidade (register/http/archive)
+  fs_api.rs              # namespace fs escopado (root gravável / runtime read-only)
+  super_api.rs           # process.spawn/kill/wait + http.download (só root aceito)
   error.rs               # FogoError com posição
 sources/
   mod.rs                 # tipos normalizados + trait ModSource + ContentKind
@@ -192,8 +197,11 @@ content/
   manage.rs              # toggle (.disabled) / excluir
   version_range.rs       # faixas estilo Maven
 assets/                  # defaults SOMENTE para o boot semear em disco
-  drivers/find/*.f  drivers/load/*.f  drivers/find/*.f  drivers/find/*.f  drivers/root/*.f
-  languages/*.json
+  drivers/find/          # mojang.f, temurin.f, modrinth.f
+  drivers/load/          # vanilla.f, fabric.f, quilt.f, forge.f, neoforge.f, generic_runner.f
+  drivers/root/          # boot.f, routine.f, utils.f
+drivers/misc/          # (criada vazia no boot: libs do usuário; ganham `module` no loader)
+  languages/*.json       # 9 idiomas (english é o meta.default)
 ```
 
 Futuro (não implementado): `auth/` online — ver roadmap.
@@ -251,9 +259,9 @@ modo dev): `FOGUEIRA_HOME` ou `ProjectDirs`
 ```
 <root>/
   accounts.json
-  users/<owner>/
+  users/<owner>/         # escopo por usuário (nome literal)
     settings.json        # preferências DESTE usuário (isoladas por conta)
-  instances/<nome>/        # nome da instância (slug); a pasta JÁ é o game dir
+  instances/<nome>/        # pasta global das instâncias (slug do nome); é o game dir — a GUI filtra pelo `owner` do instance.json
     instance.json          # Instance (dono, versão, loader, configs próprias)
     mods/
     resourcepacks/
@@ -275,6 +283,7 @@ modo dev): `FOGUEIRA_HOME` ou `ProjectDirs`
     find/                #   quem busca e baixa (jogo, JVMs, conteúdo)
     load/                #   quem planeja/carrega (init vanilla/loaders, flags JVM)
     root/                #   super API (fs/process/download, start_on_boot/is_routine)
+    misc/                #   código qualquer/lib (ganha `module` no loader; fora do domínio)
   languages/             # idiomas da UI (english.json padrão, pt-BR, ...)
 ```
 
@@ -372,15 +381,15 @@ gerenciada (bootstrap: baixar Java 17/21 primeiro).
 
 ### 5.5 Instâncias (FEITO modelo básico + escopo por usuário)
 
-- `Instance { id, name, folder, game_version, loader, java_major_override, java_path, java_args, owner }` (`java_args` = argumentos da JVM editáveis por instância; nenhum outro arg Java mora na instância nem no Rust). O `id` (UUID) é só identidade interna — **não** aparece no caminho.
+- `Instance { name, folder, game_version, loader, java_major_override, java_path, java_args, owner }` (`java_args` = argumentos da JVM editáveis por instância; nenhum outro arg Java mora na instância nem no Rust). **Sem campo id/UUID**: a pasta é a identidade — `folder` é o slug do nome fixado na primeira gravação (renomear o `instance.json` à mão não move a pasta); UUID é só da conta do jogador.
 - Escopo por usuário lógico, pasta global: as instâncias vivem em
   `<raiz>/instances/<nome>/` (o próprio game dir, sem subpasta); a GUI
   lista as do usuário ativo (filtro pelo `owner` do `instance.json`) e
   cada instância guarda suas próprias configs (Java) em `instance.json`.
 - Diretórios: `instances/<nome>/{mods,resourcepacks,shaderpacks,...}` (game dir direto).
-- `Instance::new(name, game_version, owner)`, `load(paths, owner, id)`, `save`
+- `Instance::new(name, game_version, owner)`, `load_dir(dir)`, `save`
   e helpers de diretório já existem. Layout antigo (`users/<owner>/instances/<uuid>/minecraft/`)
-  é migrado no boot pela rotina `root/boot.f` (migração em `.f`, nunca no Rust).
+  e o `settings.json` legado da raiz (→ `users/<ativo>/settings.json`) são migrados no boot pela rotina `root/boot.f` (migração em `.f`, nunca no Rust).
 
 ### 5.6 Gerenciamento de conteúdo (requisitos centrais)
 
@@ -440,7 +449,7 @@ Assim, mesmo um launcher antigo suporta fontes/instaladores novos só trocando o
 #### Onde ficam os drivers
 
 - **Boot semeia (padrão):** o executável escreve os `.f` default daquela
-  versão do build em `<raiz>/drivers/{find,load,root}/*.f`
+  versão do build em `<raiz>/drivers/{find,load,root,misc}/*.f`
   (e os idiomas em `languages/`) só onde faltarem; o runtime só lê do
   disco. Regra única: padrão/embutido = semeado no boot (drivers e
   idiomas). Configurações **não** são semeadas: são por usuário
@@ -462,15 +471,20 @@ Assim, mesmo um launcher antigo suporta fontes/instaladores novos só trocando o
   idioma/configurações); `routine.f` roda a cada `routine_sleep_time` do
   `meta()` no tick da GUI (padrão 5000ms). Só é aceito como root quem
   está em `root/` **e** declara `root` nas `capabilities` — só
-  ele recebe a super API (`fs`, `process`, `http.download`) e pode **expor**
-  funções ao registro via `core.allow_register_call_functions([...])`;
-  qualquer driver **chama** com `core.register_call(registro, função,
+  ele recebe a super API (`fs`, `process`, `http.download`). Usar o
+  registro é a capacidade **`register`** (qualquer pasta, `misc/`
+  inclusa): quem a declara usa `register.function_export([...])` no
+  topo do `.f` e ganha `register.function_call(registro, função,
   args)` — com retorno, recebendo `call_filepath`/`call_fileregister`
   (caminho e `meta.id` do chamador) antes dos args, inclusive rotina
-  chamando a si mesma. **Toda migração de formato é rotina** (ex.: a
+  chamando a si mesma. A capacidade **`module`** não libera
+  namespace: é o marcador "lib fora do domínio" — tudo em `misc/`
+  ganha `module` automaticamente no loader (única exceção por
+  pasta) e a seleção de domínio filtra `c != "module"` via
+  `iter_where` genérico, em qualquer pasta. **Toda migração de formato é rotina** (ex.: a
   `boot.f` shipped injeta o bloco `meta` em JSONs de idioma antigos
-  preservando textos) — embutir migração no núcleo é proibido. Ver
-  `docs/FOGO.md` §6.6.
+  preservando textos e migra instâncias/settings legados) — embutir
+  migração no núcleo é proibido. Ver `docs/FOGO.md` §6.6–§6.7.
 
 #### Contrato por capacidade (ver `docs/FOGO.md` §6)
 
@@ -499,8 +513,12 @@ function game_versions(ctx) -> [ { id, type, url, sha1? } ] end
 function game_plan(ctx) -> plan end              -- client/libraries/assets/args
 
 -- capacidade root (implementada, serviço de background + super API)
-function start_on_start_on_boot(ctx) -> nil end          -- todo boot, meta start_on_boot=true (boot.f)
+function start_on_boot(ctx) -> nil end                  -- todo boot, meta start_on_boot=true (boot.f)
 function routine(ctx) -> nil end       -- meta is_routine=true + routine_sleep_time (routine.f)
+
+-- capacidades de stdlib (ortogonais às de domínio)
+-- "network" libera http/archive; "register" libera o registro (function_export/function_call)
+-- "module" libera nada: marcador fora do domínio (misc/ ganha no loader)
 ```
 
 `ctx` carrega entradas normalizadas por capacidade (source: query, kind,
@@ -535,9 +553,13 @@ pub struct GamePlan { version_id, main_class?, java_major?, jvm_args, game_args,
   `FogoLoader`, `FogoRuntime`, `FogoGame`) que chama a função do contrato e
   converte `Value` ↔ tipos normalizados/planos.
 - O `DriverRegistry` (`drivers.rs`) carrega os `.f` **do disco**
-  (`<raiz>/drivers/{find,load,root}/*.f`), remove duplicados por
+  (`<raiz>/drivers/{find,load,root,misc}/*.f`), remove duplicados por
   `(pasta, id)` (o posterior sobrescreve; pares find/load com o mesmo
-  id coexistem) e indexa por **capacidade**. O boot semeia
+  id coexistem) e indexa por **capacidade**. No loader, drivers
+  de `misc/` ganham a capacidade `module` automaticamente (única
+  exceção por pasta); a seleção de domínio usa o callback
+  genérico `iter_where(|d| !d.has_capability("module"))`
+  (`is_domain_driver()`), sem checar pasta de novo. O boot semeia
   os defaults antes; o registro nunca lê embutidos.
 
 #### Tipos normalizados (independentes de fonte)
@@ -684,9 +706,13 @@ URLs Maven vazias e `data`/tokens de processors no Forge/NeoForge e no
 (cosmic-text novo: a 0.13 paniquava com overflow da glyph cache na
 página Configurações em árabe) e **`RULES.md`** fixando a fronteira:
 Rust = UI + gerenciamento básico + linguagem Fogo; drivers `.f`
-sabem de linguagem/JVM/instalação (ex.: o `mojang.f` legado declara
+sabem de linguagem/JVM/instalação (ex.: o `vanilla.f` legado declara
 o `-Djava.library.path` no plano; cache de plano invalidado por
-hash do fonte do driver).
+hash do fonte do driver). Registro entre módulos renomeado:
+`register.function_call` (só com a capacidade `register`) +
+`register.function_export`; o namespace `core` não existe, e a
+capacidade `module` restou como marcador fora do domínio (`misc/`
+ganha automaticamente no loader; seleção filtra `c != "module"`).
 
 ### Próximos passos
 

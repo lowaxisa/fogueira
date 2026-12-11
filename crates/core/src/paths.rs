@@ -21,9 +21,9 @@ use crate::error::{FogueiraError, Result};
 ///   accounts.json        contas offline
 ///   users/<username>/    contas (escopo por usuário, nome literal)
 ///     settings.json      preferências **do usuário** (não vazam entre contas)
-///     instances/<id>/    instância do usuário (game dir isolado + instance.json)
+///   instances/<nome>/    instância (game dir isolado + instance.json; pasta global, filtrada pelo dono)
 ///   drivers/             drivers Fogo (.f) semeados no boot
-///     {find,load,root}/
+///     {find,load,root,misc}/
 ///   cache/               downloads temporários / metadados HTTP
 ///   java/<major>/        JVMs baixadas por versão principal
 ///   libraries/           bibliotecas Java deduplicadas (layout Maven)
@@ -134,7 +134,7 @@ impl Paths {
         self.root.join("logs")
     }
 
-    /// Diretório de drivers Fogo (`drivers/{find,load,root}/`).
+    /// Diretório de drivers Fogo (`drivers/{find,load,root,misc}/`).
     pub fn drivers_dir(&self) -> PathBuf {
         self.root.join("drivers")
     }
@@ -142,7 +142,8 @@ impl Paths {
     /// Arquivo de preferências **do usuário** (`users/<username>/settings.json`).
     /// Sem conta ativa (`owner = None`, estado pré-cadastro), lê/grava o
     /// legado `<root>/settings.json` — usado só até a primeira conta existir
-    /// (aí o arquivo é migrado para o usuário e removido da raiz).
+    /// (aí a rotina `root/boot.f` o migra para o usuário ativo e o remove
+    /// da raiz; nunca o núcleo).
     pub fn settings_file_for(&self, owner: Option<&str>) -> PathBuf {
         match owner {
             Some(owner) => self.user_dir(owner).join("settings.json"),

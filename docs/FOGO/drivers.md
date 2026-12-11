@@ -82,9 +82,22 @@ sempre vira arquivo em disco. As configurações são **por usuário**
 (`users/<owner>/settings.json`) e não são semeadas.
 
 - Fontes: `drivers/find/modrinth.f`
-- Loaders: `drivers/load/{fabric,quilt,forge,neoforge}.f`
-- Runtime: `drivers/find/temurin.f`
+- Loaders: `drivers/load/{vanilla,fabric,quilt,forge,neoforge}.f`
+- Runtime: download em `drivers/find/temurin.f`; flags/detecção em
+  `drivers/load/generic_runner.f` (meta `default = true`)
 - Jogo: `drivers/find/mojang.f`
+- Root/serviços: `drivers/root/{boot,routine}.f`; helpers exportados:
+  `drivers/root/utils.f` (capacidade `register`)
+
+Para usar rede no seu driver, declare a capacidade `network` no
+`meta()` (libera `http`/`archive`). Para exportar uma função sua
+para outros módulos chamarem (e vice-versa), declare a capacidade
+`register` e use `register.function_export([...])` /
+`register.function_call` — ver `contratos.md` §6.7. Código avulso/
+lib sua pode morar em `drivers/misc/` (o loader carimba a
+capacidade `module` nela automaticamente: ignorada como driver
+de domínio, acessível só pelo registro; declarar `module` em
+qualquer pasta produz o mesmo efeito — ver `contratos.md` §6.8).
 
 O usuário pode adicionar/editar esses `.f` direto na pasta de dados, sem
 recompilar.

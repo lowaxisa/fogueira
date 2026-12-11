@@ -13,7 +13,7 @@ shaders/modpacks, JVM gerenciada por desempenho. Inspirado no SKLauncher.
 
 ## Stack
 
-- **Rust** (edition 2024), workspace com `fogueira-core` (sem GUI) + `fogueira` (binário iced 0.13).
+- **Rust** (edition 2024), workspace com `fogueira-core` (sem GUI) + `fogueira` (binário iced 0.14).
 - **Rede:** `curl` do sistema por padrão (`http::CurlClient`); `reqwest` bloqueante atrás da feature `reqwest`.
 - **Config:** `serde` + JSON em disco. Jobs em `std::thread` + `mpsc` (tick de 250 ms na GUI).
 
@@ -31,7 +31,7 @@ Raiz de dados em runtime: `FOGUEIRA_HOME`, senão a pasta `fogueira/` do exe
 (portátil), senão `ProjectDirs`. Contém `accounts.json`,
 `users/<owner>/{settings.json,instances/}`, `java/`, `libraries/`, `assets/`,
 `versions/`, `cache/`, `logs/` e as pastas semeadas no boot
-(`drivers/{find,load,root}/`, `languages/`).
+(`drivers/{find,load,root,misc}/`, `languages/`).
 
 ## Comandos
 
@@ -61,13 +61,24 @@ cargo fmt --all
   `routine_sleep_time`), usando a super API do Fogo (`fs` escopada à
   raiz de dados, `process`, `http.download`). Só é aceito como root
   quem está na pasta `drivers/root/` **e** declara `root` nas
-  `capabilities` do `meta` (só ele usa a super API e expõe funções ao
-  registro). O núcleo expõe só o mecanismo genérico (registro da
+  `capabilities` do `meta` (só ele usa a super API). O núcleo expõe só o mecanismo genérico (registro da
   categoria + chamadas `start_on_boot`/`routine` + stdlib); a regra
   da migração vive no `.f`, e arquivo problemático é pulado com log.
+  Exportar/chamar função no registro é a capacidade **`register`**
+  (qualquer pasta, inclusive `misc/`): `register.function_export([...])`
+  no topo só vale p/ quem declara `register`, e só quem declara
+  `register` ganha `register.function_call`. Namespaces são por
+  capacidade, presence-gated: `network` → `http`/`archive`,
+  `root` → `fs`/`process`/`http.download`/`path` (só em `root/`),
+  `runtime` → `fs` read-only de `java/` + `path`; builtins puros
+  são de todos. Não existe namespace `core`. A capacidade
+  **`module`** não libera namespace: marca lib/módulo fora do
+  domínio — `misc/` ganha `module` automaticamente no loader
+  (única exceção por pasta) e a seleção de domínio filtra
+  `c != "module"` genericamente.
 - **Nada vem embutido no runtime — tudo padrão é semeado no boot:** drivers
   (`.f`, em `drivers/`) e idiomas (JSONs) são escritos na pasta de dados na
-  primeira execução (`assets/drivers/` → `drivers/{find,load,root}/`,
+  primeira execução (`assets/drivers/` → `drivers/{find,load,root,misc}/`,
   `assets/languages/` → `languages/`), **só onde
   faltarem** (Configurações pode forçar a recriação dos drivers padrão);
   depois disso tudo é lido do disco. Configurações são **por usuário**
@@ -88,6 +99,17 @@ cargo fmt --all
 
 ## Documentação
 
+- **Tudo documentado, sempre** (regra no `RULES.md`): mudou qualquer
+  coisa → doc competente atualizada **na mesma tarefa**. Doc
+  desatualizada = tarefa incompleta. O `RULES.md` só tem regras —
+  documentação de projeto nunca mora lá.
+- Mapa de onde cada doc mora (não duplicar status fora do dono):
+  regra de estado → `RULES.md`; convenção/armadilha → este arquivo;
+  status/arquitetura/roadmap → `docs/PLAN.md` (fonte única);
+  linguagem Fogo/contratos → `docs/FOGO*`; `.f` shipped →
+  comentário no topo + `docs/FOGO/contratos.md`; texto novo →
+  `languages::Text` + os 9 JSONs; histórico → `docs/SESSIONS/`
+  (+ índice no README da pasta).
 - Mudou comportamento/estrutura/contrato → na **mesma tarefa**: atualizar
   `docs/PLAN.md` (status/roadmap/arquitetura), `docs/FOGO/*` (se envolver
   drivers/linguagem) e registrar a sessão em `docs/SESSIONS/`.

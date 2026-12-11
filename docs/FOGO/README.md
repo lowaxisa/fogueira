@@ -19,9 +19,12 @@ executa a mecânica estável (download, hash, extração, classpath, launch, UI)
 |------------|-------------------|-------------------|
 | `source`   | `search`, `project`, `versions`, `hash_lookup`?, `download`? | `modrinth.f` |
 | `loader`   | `loader_versions`, `loader_plan`, `content_paths`? | `fabric.f`, `quilt.f`, `forge.f`, `neoforge.f` |
-| `runtime`  | `runtime_versions`, `runtime_flags`? | `temurin.f` |
+| `runtime`  | `runtime_versions`, `runtime_flags`? (+ visão `fs`/`path` read-only) | `temurin.f`, `generic_runner.f` |
 | `game`     | `game_versions`, `game_plan` | `mojang.f` |
-| `routines` | `start_on_start_on_start_on_boot(ctx)` (`boot.f`, todo boot), `routine(ctx)` (`routine.f`, a cada `routine_sleep_time` do meta) | `boot.f`, `routine.f` |
+| `root`     | `start_on_boot(ctx)` (`boot.f`, todo boot), `routine(ctx)` (`routine.f`, a cada `routine_sleep_time` do meta) — só pasta `root/` + capacidade `root` | `boot.f`, `routine.f`, `utils.f` |
+| `network`  | (stdlib) namespaces `http` (`request`/`get`) e `archive` (`json_at`) | declarada pelos drivers de rede |
+| `register` | (transversal) namespace `register`: `function_export`/`function_call` — usar o registro exige a capacidade | `utils.f`, `routine.f`, `boot.f` |
+| `module`   | (marcador) nenhum namespace/função: lib fora do domínio (`c != "module"` na seleção); `misc/` ganha automaticamente no loader | libs do usuário em `misc/` |
 
 `meta()` é obrigatória em todo driver e declara `capabilities` (nomes
 granulares como `search` implicam `source`, por compatibilidade).
