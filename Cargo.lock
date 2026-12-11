@@ -1224,7 +1224,7 @@ dependencies = [
 
 [[package]]
 name = "fogueira"
-version = "0.1.1"
+version = "2.0.0"
 dependencies = [
  "fogueira-core",
  "iced",
@@ -1234,7 +1234,7 @@ dependencies = [
 
 [[package]]
 name = "fogueira-core"
-version = "0.1.1"
+version = "2.0.0"
 dependencies = [
  "directories",
  "flate2",

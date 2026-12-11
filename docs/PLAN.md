@@ -1,7 +1,8 @@
 # Fogueira — Plano do Projeto
 
 > Documento de referência para desenvolvimento em múltiplas sessões.
-> Última atualização: 2026-12-10 (**preparando a 0.1.1**: release 0.1.0 +
+> Última atualização: 2026-12-10 (**preparação da v2 (2.0.0)** — marco
+> único v1/v2/v3…, `v1` retroativo na release 0.1.0; release 0.1.0 +
 > correções: exclusões com confirmação; botão Atualizar só quando há
 > versão nova — checagem ao montar a lista de conteúdo; **sem Jogar
 > seguro** (removido); nenhum argumento Java no Rust — heap/flags
@@ -25,7 +26,7 @@
 > `register.function_call`/`fs`; exportar pro registro é a
 > capacidade **`register`**); `mojang.f` cobrindo todas as eras de
 > argumentos (rd → 26.x). Fase **pré-lançamento — polimento, refatoração
-> e adição** para a 0.1.1; Home com Jogar/Parar exclusivos (Jogar
+> e adição** para a v2; Home com Jogar/Parar exclusivos (Jogar
 > some ao apertar, Parar só durante instalação/jogo); janela **sem
 > decorações do SO** — minimizar/maximizar/fechar são botões do header
 > (arrastar pela barra do topo inteira; **F11** entra/sai da tela cheia,
@@ -714,6 +715,22 @@ hash do fonte do driver). Registro entre módulos renomeado:
 capacidade `module` restou como marcador fora do domínio (`misc/`
 ganha automaticamente no loader; seleção filtra `c != "module"`).
 
+**Preparação da v2 (2026-12-10, `2.0.0`):** versionamento em marco
+único (`v1`, `v2`, `v3`…; tag `v1` retroativa sobre a release 0.1.0,
+mantida também como `v0.1.0`). Os 28 commits após a preparação da
+0.1.1 (`963c7af`) foram colapsados em 8 commits temáticos por
+âncoras (i18n/rotinas/eras mojang → fontes v2 + `try/except` +
+auditoria → iced 0.14 + legado mojang → taxonomia find/load/root →
+splits de auditoria → runtime unificado → fix Fabric → instâncias
+por nome), preservando as árvores-âncora; o WIP de namespaces por
+presença (`register`/`network`, `misc/` + filtro `module`, hardening
+de `fs`, textos i18n de contrato) entrou fatiado em 6 commits. Fora
+do escopo: campo de versão no `meta()` de driver/idioma e shim de
+compatibilidade para `core.*` — a regra “sem versão na v1” de
+`FOGO/evolucao.md` segue valendo, e drivers antigos sem
+`network`/`register` quebram em runtime após o upgrade (o seed nunca
+sobrescreve: force a recriação em Configurações).
+
 ### Próximos passos
 
 - [ ] Atualizar instância importada de modpack quando o pack ganhar versão
@@ -724,7 +741,7 @@ ganha automaticamente no loader; seleção filtra `c != "module"`).
 - [ ] Telemetria local de logs (básico feito: arquivo por sessão em
   `logs/`, espelho do console) e tratamento de erro amigável.
 
-**Limitações conhecidas da 0.1.0** (documentadas, não bloqueantes):
+**Limitações conhecidas** (documentadas, não bloqueantes):
 
 - Forge/NeoForge: executor de `processors` pronto, **sem validação ao
   vivo** contra installers reais — experimental. Tokens `{INSTALLER}`/

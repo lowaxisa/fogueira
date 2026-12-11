@@ -40,7 +40,7 @@ cargo build --release -p fogueira   # target\release\fogueira.exe
 cargo test --workspace
 ```
 
-## Known limitations (0.1.1)
+## Known limitations (v2)
 
 - Forge/NeoForge loaders are experimental: the `processors` executor is
   implemented but not yet validated live against real installers.

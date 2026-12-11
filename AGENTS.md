@@ -142,9 +142,9 @@ Conventional Commits em **inglês**, imperativo, uma mudança lógica por commit
 ## Status e próximos passos
 
 Ver **§8 Estado atual e próximos passos** no [`docs/PLAN.md`](docs/PLAN.md).
-Resumo: **release 0.1.0 publicada e auditada** (segurança, coerência,
-portabilidade 100% na pasta `fogueira/`), com a correção pós-release do
-`--proto` do curl (`=http,https`) e do legado pré-1.13 no `mojang.f`.
+Resumo: **v2 (2.0.0) em preparação** — versionamento em marco único
+`v1`/`v2`/`v3`… (`v1` retroativo sobre a release 0.1.0 publicada e auditada,
+tag `v0.1.0` mantida); histórico pós-0.1.1 colapsado em commits temáticos.
 Limitações conhecidas (detalhe no PLAN §8): Forge/NeoForge sem validação
 ao vivo de processors e atualização de instância importada de modpack
 pendente.
