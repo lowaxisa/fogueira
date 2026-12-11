@@ -116,12 +116,19 @@ end
 
 function loader_versions(ctx)
   // Por versão do jogo (só loaders compatíveis), não a lista global.
+  // O endpoint por-jogo aninha: [{loader={version,stable,...}, ...}];
+  // o global é plano [{version,stable}] — aceitamos os dois.
   url = "https://meta.fabricmc.net/v2/versions/loader"
   if ctx.game_version != nil then url = url .. "/" .. ctx.game_version end
   data = fetch_json(url)
   out = []
   for _, entry in data do
-    push(out, { version_id = entry.version, stable = entry.stable })
+    loader = entry.loader
+    if loader != nil then
+      push(out, { version_id = loader.version, stable = loader.stable })
+    elseif entry.version != nil then
+      push(out, { version_id = entry.version, stable = entry.stable })
+    end
   end
   return out
 end

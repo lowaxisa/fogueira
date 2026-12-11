@@ -495,7 +495,9 @@ fn driver_fabric_monta_plano() {
             let body = if req.url.contains("/profile/json") {
                 r#"{"id":"1.20.1","inheritsFrom":"1.20.1","mainClass":"net.fabricmc.loader.impl.launch.knot.KnotClient","libraries":[{"name":"net.fabricmc:fabric-loader:0.16.0","downloads":{"artifact":{"url":"https://example.test/loader.jar","sha1":"abc","path":"net/fabricmc/fabric-loader/0.16.0/fabric-loader-0.16.0.jar"}}},{"name":"org.ow2.asm:asm:9.10.1","url":"https://example.test/maven/","sha1":"def"},{"name":"g:maconly:1","rules":[{"action":"allow","os":{"name":"osx"}}],"downloads":{"artifact":{"url":"https://example.test/no.jar","sha1":"x","path":"g/no.jar"}}}],"arguments":{"jvm":[],"game":[]}}"#
             } else if req.url.contains("meta.fabricmc.net/v2/versions/loader") {
-                r#"[{"version":"0.16.0","stable":true},{"version":"0.15.0","stable":false}]"#
+                // Formato real do endpoint por-jogo (aninhado em `loader`);
+                // o segundo item exercita o fallback plano da lista global.
+                r#"[{"loader":{"version":"0.16.0","stable":true},"intermediary":{"version":"0.0.0","stable":true},"launcherMeta":{"version":2}},{"version":"0.15.0","stable":false}]"#
             } else {
                 return Err(format!("URL inesperada: {}", req.url));
             };
@@ -522,6 +524,8 @@ fn driver_fabric_monta_plano() {
     assert_eq!(versions.len(), 2);
     assert_eq!(versions[0].version_id, "0.16.0");
     assert!(versions[0].stable);
+    assert_eq!(versions[1].version_id, "0.15.0");
+    assert!(!versions[1].stable);
     let plan = driver.plan("1.20.1", "0.16.0").expect("plano fabric");
     assert_eq!(
         plan.main_class.as_deref(),
