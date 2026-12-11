@@ -7,7 +7,11 @@ executa a mecânica estável (download, hash, extração, classpath, launch, UI)
 
 > **Regra de ouro:** o driver **descreve**, o Rust **executa**. Driver `.f`
 > nunca escreve em disco, extrai arquivos ou roda processos — só faz
-> HTTP/JSON e devolve dados/planos declarativos.
+> HTTP/JSON e devolve dados/planos declarativos. **Exceção consciente:**
+> drivers da categoria `routines` (serviços de background) recebem a API
+> `fs` escopada à raiz de dados para tarefas de manutenção como
+> migrações de formato — a regra vive no `.f`, o núcleo só expõe o
+> mecanismo genérico (ver §6.6 em contratos.md).
 
 ## Capacidades
 
@@ -17,6 +21,7 @@ executa a mecânica estável (download, hash, extração, classpath, launch, UI)
 | `loader`   | `loader_versions`, `loader_plan`, `content_paths`? | `fabric.f`, `quilt.f`, `forge.f`, `neoforge.f` |
 | `runtime`  | `runtime_versions`, `runtime_flags`? | `temurin.f` |
 | `game`     | `game_versions`, `game_plan` | `mojang.f` |
+| `routines` | `boot(ctx)` (`boot.f`, todo boot), `routine(ctx)` (`routine.f`, a cada `interval_ms` do meta) | `boot.f`, `routine.f` |
 
 `meta()` é obrigatória em todo driver e declara `capabilities` (nomes
 granulares como `search` implicam `source`, por compatibilidade).

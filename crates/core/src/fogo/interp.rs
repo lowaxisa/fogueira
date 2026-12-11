@@ -251,6 +251,29 @@ impl Interpreter {
                 Ok(Flow::Return(value))
             }
             Stmt::Break => Ok(Flow::Break),
+            Stmt::Try {
+                body,
+                error_name,
+                handler,
+            } => {
+                let scope = new_env(Some(env.clone()));
+                // Erro de limite (steps/depth) zera os contadores p/ o
+                // tratador não estourar no primeiro tick.
+                let saved_steps = self.steps.get();
+                let saved_depth = self.depth.get();
+                match self.run_block(&scope, body) {
+                    Ok(flow) => Ok(flow),
+                    Err(err) => {
+                        self.steps.set(saved_steps);
+                        self.depth.set(saved_depth);
+                        let handler_scope = new_env(Some(scope.clone()));
+                        if let Some(name) = error_name {
+                            env_define(&handler_scope, name, Value::str(err.to_string()));
+                        }
+                        self.run_block(&handler_scope, handler)
+                    }
+                }
+            }
             Stmt::Expr(expr) => {
                 self.eval(env, expr)?;
                 Ok(Flow::Normal)

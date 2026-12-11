@@ -20,7 +20,7 @@
   desconhecido vira o próprio caractere escapado (ex.: `\x` = `x`); sem `\u`.
 - Números: `123`, `3.14` (sem hex, sem expoente).
 - Palavras-chave: `function if then elseif else end while do for in
-  return break and or not nil true false`.
+  return break try except and or not nil true false`.
 - Identificadores: começam com letra (Unicode) ou `_` e continuam com
   letras/números/`_` (ex.: `café`, `user_name2`).
 
@@ -30,7 +30,7 @@
 program        := statement*
 
 statement      := funcDecl | ifStmt | whileStmt
-                | forStmt | returnStmt | breakStmt | assignOrExpr
+                | forStmt | tryStmt | returnStmt | breakStmt | assignOrExpr
 
 funcDecl       := "function" NAME "(" params ")" block "end"
 ifStmt         := "if" expr "then" block
@@ -38,6 +38,7 @@ ifStmt         := "if" expr "then" block
                   ( "else" block )? "end"
 whileStmt      := "while" expr "do" block "end"
 forStmt        := "for" NAME ("," NAME)? "in" expr "do" block "end"
+tryStmt        := "try" block "except" NAME? block "end"
 returnStmt     := "return" expr?
 breakStmt      := "break"
 assignOrExpr   := expr ( "=" expr )?          -- "=" só se expr for lvalue
@@ -89,5 +90,11 @@ Sem `;` — quebras de linha não são significativas.
   - `x` mapa → `a` = chave, `b` = valor.
   - `for v in lista do` → `v` = valor (com um só nome).
 - **`break` / `return`** propagam até o bloco de função/loop.
+- **`try ... except [nome] ... end`:** erro de execução no corpo (divisão
+  por zero, índice fora, `error("...")`, erro de stdlib) pula para o
+  tratador; `nome` (opcional) recebe a mensagem formatada do erro
+  (`"erro de execução na linha L, coluna C: ..."`). `return`/`break` no
+  corpo **não** são capturados; erro **dentro** do tratador propaga (try
+  aninhado captura o do tratador interno no externo).
 - **Funções** são valores de primeira classe e closures.
 

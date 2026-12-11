@@ -455,7 +455,13 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                 None => Task::none(),
             });
         }
-        Message::Quit => return iced::exit(),
+        Message::Quit => {
+            // Sem órfão: derruba o jogo rodando antes de sair.
+            if let Some(handle) = &mut state.handle {
+                let _ = handle.kill();
+            }
+            return iced::exit();
+        }
     }
     Task::none()
 }

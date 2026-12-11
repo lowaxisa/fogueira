@@ -83,6 +83,12 @@ impl FogoModule {
         })
     }
 
+    /// Instala o namespace `fs` (relativo a `root`) neste módulo — só
+    /// para rotinas aceitas, após o `meta()` declarar a capacidade.
+    pub fn install_filesystem(&self, root: PathBuf) {
+        stdlib::install_fs(&self.globals, root);
+    }
+
     /// Escopo global do módulo.
     pub fn globals(&self) -> &Env {
         &self.globals
@@ -216,6 +222,50 @@ mod tests {
         }
         match module.call("nome", vec![Value::Number(3.0)]).unwrap() {
             Value::Str(s) => assert_eq!(&*s, "mod-3"),
+            other => panic!("esperava string, veio {other:?}"),
+        }
+    }
+
+    #[test]
+    fn try_except_captura_e_propaga() {
+        let module = module(
+            "function seguro(x)\n  try\n    if x < 0 then error(\"negativo\") end\n    return \"ok:\" .. tostring(x)\n  except err\n    return \"capturou:\" .. err\n  end\nend\nfunction sem_erro_nomeado()\n  try\n    y = 10 / 0\n    return \"nunca\"\n  except\n    return \"dividiu\"\n  end\nend\nfunction retorno_dentro()\n  try\n    return \"dentro\"\n  except\n    return \"fora\"\n  end\nend\nfunction erro_no_tratador()\n  try\n    error(\"primeiro\")\n  except e\n    error(\"segundo:\" .. e)\n  end\nend\nfunction aninhado()\n  try\n    try\n      error(\"interno\")\n    except e1\n      error(\"externo\")\n    end\n  except e2\n    return \"pegou:\" .. e2\n  end\nend\nfunction tratou()\n  return \"tratou\"\nend\nfunction except_sem_nome()\n  try\n    error(\"x\")\n  except\n    tratou()\n    return tratou()\n  end\nend\n",
+        );
+        let ok = module.call("seguro", vec![Value::Number(3.0)]).unwrap();
+        match ok {
+            Value::Str(s) => assert_eq!(&*s, "ok:3"),
+            other => panic!("esperava string, veio {other:?}"),
+        }
+        // erro real cai no except, com a mensagem do erro na variável
+        let caught = module.call("seguro", vec![Value::Number(-1.0)]).unwrap();
+        match caught {
+            Value::Str(s) => {
+                assert!(s.starts_with("capturou:"), "{s}");
+                assert!(s.contains("negativo"), "{s}");
+            }
+            other => panic!("esperava string, veio {other:?}"),
+        }
+        match module.call("sem_erro_nomeado", vec![]).unwrap() {
+            Value::Str(s) => assert_eq!(&*s, "dividiu"),
+            other => panic!("esperava string, veio {other:?}"),
+        }
+        match module.call("retorno_dentro", vec![]).unwrap() {
+            Value::Str(s) => assert_eq!(&*s, "dentro"),
+            other => panic!("esperava string, veio {other:?}"),
+        }
+        // erro dentro do tratador propaga (não é recapturado)
+        match module.call("erro_no_tratador", vec![]) {
+            Err(e) => assert!(e.message.contains("segundo:"), "{e}"),
+            other => panic!("esperava erro propagado, veio {other:?}"),
+        }
+        // try aninhado: erro do tratador interno cai no externo
+        match module.call("aninhado", vec![]).unwrap() {
+            Value::Str(s) => assert!(s.contains("externo"), "{s}"),
+            other => panic!("esperava string, veio {other:?}"),
+        }
+        // `except` sem nome NÃO consome o Ident da linha seguinte.
+        match module.call("except_sem_nome", vec![]).unwrap() {
+            Value::Str(s) => assert_eq!(&*s, "tratou"),
             other => panic!("esperava string, veio {other:?}"),
         }
     }

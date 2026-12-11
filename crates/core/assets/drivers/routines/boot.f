@@ -46,19 +46,49 @@ function metas()
 end
 
 function boot(ctx)
-  metas = metas()
+  by_stem = metas()
   for _, name in fs.list("languages") do
-    if str.contains(name, ".json") then
-      text = fs.read("languages/" .. name)
-      data = json.parse(text)
-      if data.meta == nil then
-        stem = str.split(name, ".json")[0]
-        meta = metas[stem]
-        if meta == nil then meta = { id = stem, name = stem } end
-        data.meta = meta
-        fs.write("languages/" .. name, json.encode_pretty(data) .. "\n")
-        log.info("rotina migrations: meta injetado em languages/" .. name)
+    // Isolamento por arquivo: um JSON corrompido não bloqueia os demais.
+    try
+      parts = str.split(name, ".")
+      if len(parts) >= 2 and str.lower(parts[len(parts) - 1]) == "json" then
+        stem = ""
+        for i, part in parts do
+          if i < len(parts) - 1 then
+            if i > 0 then stem = stem .. "." end
+            stem = stem .. part
+          end
+        end
+        text = fs.read("languages/" .. name)
+        data = json.parse(text)
+        if type(data) == "map" and data.meta == nil then
+          inject = by_stem[stem]
+          if inject == nil then
+            // Casa por id ou apelido normalizado (en.json, pt-br.json, ...).
+            wanted = str.replace(str.lower(stem), "_", "-")
+            for _, candidate in by_stem do
+              if candidate.id == wanted then inject = candidate end
+              if candidate.aliases != nil then
+                for _, alias in candidate.aliases do
+                  if alias == wanted then inject = candidate end
+                end
+              end
+            end
+          end
+          if inject == nil then
+            inject = { id = str.replace(str.lower(stem), "_", "-"),
+                       name = stem }
+          end
+          data.meta = inject
+          // Escrita atômica: temp (sem sufixo .json) + rename por cima.
+          tmp = "languages/" .. name .. ".fogueira-tmp"
+          fs.write(tmp, json.encode_pretty(data) .. "\n")
+          fs.rename(tmp, "languages/" .. name)
+          log.info("rotina migrations: meta injetado em languages/" .. name)
+        end
       end
+    except err
+      log.info("rotina migrations: pulando languages/" .. name .. " (" .. err .. ")")
     end
   end
   return nil

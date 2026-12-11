@@ -25,9 +25,15 @@ pub(crate) fn language_picker_page(state: &App) -> Element<'_, Message> {
             ""
         };
         list = list.push(
-            button(text(format!("{marker}{}", lang.display_name())).size(18))
-                .on_press(Message::PickLanguage((*lang).clone()))
-                .width(Length::Fill),
+            button(
+                text(format!(
+                    "{marker}{}",
+                    crate::ui::safe_text(lang.display_name())
+                ))
+                .size(18),
+            )
+            .on_press(Message::PickLanguage((*lang).clone()))
+            .width(Length::Fill),
         );
     }
 

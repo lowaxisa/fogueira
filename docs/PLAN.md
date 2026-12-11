@@ -11,7 +11,26 @@
 > na subpágina Editar da Conta; drivers unificados em `drivers/` na raiz
 > e no core, sem campo `api` no `meta()`; configurações **por usuário**;
 > paginação no Explorar; rodapé de 1 linha; `build.ps1` multiplataforma
-> (Windows+Linux x86_64, ícone `fire_icon` embutido no exe). Histórico
+> (Windows+Linux x86_64, ícone `fire_icon` embutido no exe) regenerando
+> sempre o `LICENSES.md`; **UUID nunca logado** (console/log mostram só o
+> tipo gerado, e o comando de lançamento tem o valor mascarado); páginas
+> por usuário sem conta ativa cobertas por janela escura — Instâncias/
+> Configurações pedem só o usuário, Home/Conteúdo/Explorar pedem **usuário +
+> instância**; **9 idiomas** shipped (EN, pt-BR, ES, DE, FR, RU, JA, ZH simplificado,
+> AR) **descobertos pelo `meta`** dos JSONs em disco (o núcleo não conhece
+> nenhum) com **reescrita forçada** dos JSONs padrão em Configurações;
+> categoria **`routines`** (serviço de background em `drivers/routines/`:
+> `boot.f` em todo boot — onde mora migração de formato, **nunca no
+> núcleo** — e `routine.f` periódico por `interval_ms`, com
+> `core.register_call`/`fs`); `mojang.f` cobrindo todas as eras de
+> argumentos (rd → 26.x). Fase **pré-lançamento — polimento, refatoração
+> e adição** para a 0.1.1; Home com Jogar/Parar exclusivos (Jogar
+> some ao apertar, Parar só durante instalação/jogo); janela **sem
+> decorações do SO** — minimizar/maximizar/fechar são botões do header
+> (arrastar pela barra do topo inteira; **F11** entra/sai da tela cheia,
+> que esconde os botões da janela); endurecimento de paths (guarda no
+> `delete_user`, `safe_join` em planos de loader/libraries do jogo e
+> `version_id`/`index.id` sanitizados) e guarda no `neoforge.f`. Histórico
 > detalhado em `docs/SESSIONS/`; o roadmap antigo por fases foi removido
 > — ver §8).
 >
@@ -131,14 +150,14 @@ recebe eventos do core. Uma futura CLI poderá reutilizar o core.
 lib.rs
 error.rs                 # FogueiraError + Result
 paths.rs                 # layout de diretórios (raiz portátil/ProjectDirs/FOGUEIRA_HOME)
-boot.rs                  # ensure_defaults: semeia drivers (em drivers/) e idiomas (só onde faltam)
+boot.rs                  # ensure_defaults: semeia drivers+idiomas (só onde faltam) e roda as rotinas de boot
 settings.rs              # preferências por usuário (users/<username>/settings.json)
 accounts.rs              # contas offline + UUID (OfflinePlayer:<nome>)
 instance.rs              # Instance + LoaderRef opaca (kind:version)
 logging.rs               # logs/fogueira-<sessão>.log + espelho fogueira.log (32 arqs/10 MB)
 util.rs                  # filter_version_ids (busca por trecho)
 drivers.rs               # DriverRegistry genérico (só lê do disco) + tabela de seed/recriação do boot
-languages.rs             # enum Language/Text sobre os languages/*.json (base em disco, convertidos p/ mapa)
+languages.rs             # Language (struct do meta dos JSONs em disco, sem nenhum idioma conhecido)/Text -> mapa
 http/
   mod.rs                 # trait HttpClient + helpers (get_text, sha1/sha256, download_file)
   curl.rs                # CurlClient (padrão; curl do sistema via arquivos temp)
@@ -173,7 +192,7 @@ content/
   manage.rs              # toggle (.disabled) / excluir
   version_range.rs       # faixas estilo Maven
 assets/                  # defaults SOMENTE para o boot semear em disco
-  drivers/sources/*.f  drivers/loaders/*.f  drivers/runtimes/*.f  drivers/games/*.f
+  drivers/sources/*.f  drivers/loaders/*.f  drivers/runtimes/*.f  drivers/games/*.f  drivers/routines/*.f
   languages/*.json
 ```
 
@@ -195,7 +214,7 @@ ui/
   home.rs                # conta/instância ativa, Jogar / Parar
   instances.rs           # criar/listar/editar instância (+ seletores)
   account.rs             # contas offline (UUID: toggle, regenerar, personalizar)
-  settings.rs            # idioma (seletor), provedor Java, recriar drivers
+  settings.rs            # idioma (seletor), provedor Java, recriar drivers/idiomas padrão
   explore.rs             # fontes/tipos do registro, busca, versões, instalar
   content.rs             # conteúdo instalado: ativar/desativar, atualizar, excluir
   console.rs             # console + arquivo de log (limpar / abrir pasta)
@@ -422,20 +441,37 @@ Assim, mesmo um launcher antigo suporta fontes/instaladores novos só trocando o
 #### Onde ficam os drivers
 
 - **Boot semeia (padrão):** o executável escreve os `.f` default daquela
-  versão do build em `<raiz>/drivers/{sources,loaders,runtimes,games}/*.f`
+  versão do build em `<raiz>/drivers/{sources,loaders,runtimes,games,routines}/*.f`
   (e os idiomas em `languages/`) só onde faltarem; o runtime só lê do
   disco. Regra única: padrão/embutido = semeado no boot (drivers e
   idiomas). Configurações **não** são semeadas: são por usuário
   (`users/<owner>/settings.json`), com padrões em memória até salvar.
   Configurações > "Forçar recriação dos drivers padrão" sobrescreve só os
-  arquivos default shipped (extras do usuário ficam intactos).
+  arquivos default shipped (extras do usuário ficam intactos). Idem para
+  os idiomas: Configurações > "Forçar reescrita das linguagens padrão"
+  reescreve os JSONs shipped em `languages/` (extras intactos) e recarrega
+  o dicionário do idioma ativo na hora.
 - **Do usuário (extras/overrides):** `<root>/drivers/sources/*.f` e irmãos
-  (`loaders/`, `runtimes/`, `games/`). Um driver com o mesmo `id` (em
+  (`loaders/`, `runtimes/`, `games/`, `routines/`). Um driver com o mesmo `id` (em
   `meta()`) sobrescreve o anterior — corrigir/adicionar sem recompilar.
   Pastas antigas no topo da raiz (`<raiz>/sources/` etc., pré-2026-12-10)
   não são mais lidas.
 - **Segredos:** nunca no `.f`; usar `env.get("FOGUEIRA_...")` (só envs com esse
   prefixo são expostas).
+- **Rotinas (`routines/`):** serviço de background **sempre chamado** —
+  `boot.f` roda em todo boot (depois da semeadura, antes da GUI carregar
+  idioma/configurações); `routine.f` roda a cada `interval_ms` do
+  `meta()` no tick da GUI (padrão 5000ms). Só é aceita como rotina quem
+  está em `routines/` **e** declara `routines` nas `capabilities` — só
+  ela recebe o `fs` (raiz de dados) e pode **expor**
+  funções ao registro via `core.allow_register_call_functions([...])`;
+  qualquer driver **chama** com `core.register_call(registro, função,
+  args)` — com retorno, recebendo `call_filepath`/`call_fileregister`
+  (caminho e `meta.id` do chamador) antes dos args, inclusive rotina
+  chamando a si mesma. **Toda migração de formato é rotina** (ex.: a
+  `boot.f` shipped injeta o bloco `meta` em JSONs de idioma antigos
+  preservando textos) — embutir migração no núcleo é proibido. Ver
+  `docs/FOGO.md` §6.6.
 
 #### Contrato por capacidade (ver `docs/FOGO.md` §6)
 
@@ -462,6 +498,10 @@ function runtime_flags(ctx) -> [string] end         -- opcional (política de fl
 -- capacidade game (implementada)
 function game_versions(ctx) -> [ { id, type, url, sha1? } ] end
 function game_plan(ctx) -> plan end              -- client/libraries/assets/args
+
+-- capacidade routines (implementada, serviço de background)
+function boot(ctx) -> nil end          -- todo boot (boot.f)
+function routine(ctx) -> nil end       -- a cada interval_ms do meta (routine.f)
 ```
 
 `ctx` carrega entradas normalizadas por capacidade (source: query, kind,
@@ -568,15 +608,25 @@ coordenadas Maven) — são specs de arquivo, não lógica de driver.
   instalada, pela declaração da fonte), ativar/desativar, excluir com
   confirmação.
 - **Configurações (do usuário ativo):** idioma (seletor — aplica e persiste
-  na hora, no arquivo do usuário), provedor de Java, e **Forçar
+  na hora, no arquivo do usuário), provedor de Java, **Forçar
   recriação dos drivers padrão** (sobrescreve os `.f` shipped em
-  `drivers/`; extras do usuário intactos). Sem campo de memória: heap/flags
+  `drivers/`; extras do usuário intactos) e **Forçar reescrita das
+  linguagens padrão** (reescreve os JSONs shipped em `languages/`; extras
+  intactos, dicionário recarregado na hora). Sem campo de memória: heap/flags
   são literais do driver de runtime, ajustáveis por instância em
   `java_args`.
 - **Console:** saída do jogo + ações, caminho do log, limpar/abrir pasta.
 - **Sobre:** versão do app e licenças de terceiros (dependências com
   notice obrigatório do `cargo metadata`, em `LICENSES.md`).
-- **i18n:** a base são os `languages/*.json` semeados no boot; o núcleo lê
+- **i18n:** a base são os `languages/*.json` semeados no boot (9 idiomas:
+  inglês — base de fallback —, pt-BR, espanhol, alemão, francês, russo,
+  japonês, chinês simplificado e árabe; todos com as mesmas chaves e
+  placeholders, cobertos por teste de paridade). **Nenhum idioma é
+  conhecido pelo núcleo**: cada JSON declara seu `meta` (`id`, `name`,
+  `default`, `aliases`) e a lista vem da varredura de `languages/` —
+  soltar um JSON novo basta, sem recompilar; o padrão é o de
+  `meta.default` (arquivos antigos sem `meta` são migrados pela rotina
+  `boot.f`). O núcleo lê
   os arquivos e os converte para `HashMap<languages::Text, String>` (enum
   tipado por local de uso). UI e progresso usam esse mapa; o idioma ativo
   é um id no `settings.json` **do usuário** e o seletor (busca + lista,
@@ -621,8 +671,16 @@ Explora Modrinth com paginação e instala mod/textura/shader/modpack
 (`.mrpack` com files+overrides); gestão de conteúdo com proveniência
 (ativar/desativar/excluir/atualizar — botão só quando há versão nova,
 checada ao montar a lista); contas offline com UUID de jogador aleatório
-por conta (regenerar/personalizar na página Conta); i18n EN+pt-BR tipado
-por usuário; exe único portátil.
+por conta (regenerar/personalizar na página Conta); i18n tipado
+por usuário em 9 idiomas; exe único portátil. **Fase pré-lançamento
+(0.1.1, em curso):** fontes Noto embutidas (subset OFL, ver
+`crates/gui/assets/fonts/OFL.txt`) — abrir o seletor de idioma paniquava
+a cache de glifos do cosmic-text no fallback de sistema p/ árabe/CJK;
+Fogo ganhou `try ... except ... end`; auditoria dos drivers shipped
+(3 subagentes) corrigiu `mojang` (`${user_properties}`), `temurin`
+(macOS `mac`+fallback x64), versões Fabric por jogo, `stable` do Quilt,
+URLs Maven vazias e `data`/tokens de processors no Forge/NeoForge e no
+`boot.f` (isolamento por arquivo, escrita atômica).
 
 ### Próximos passos
 
@@ -637,7 +695,9 @@ por usuário; exe único portátil.
 **Limitações conhecidas da 0.1.0** (documentadas, não bloqueantes):
 
 - Forge/NeoForge: executor de `processors` pronto, **sem validação ao
-  vivo** contra installers reais — experimental.
+  vivo** contra installers reais — experimental. Tokens `{INSTALLER}`/
+  `{ROOT}` e entradas `data` internas do installer (`/data/...`) ainda
+  não resolvem (coordenadas `[g:a:v@ext]` já viram arquivo Maven).
 - Hash fail-open residual onde o driver omite checksum: libraries/
   processors de loader e objetos de asset já presentes (mitigado em JVM
   nova, asset index, natives/client com hash). Sandbox Fogo sem
@@ -645,11 +705,17 @@ por usuário; exe único portátil.
   restrito a http/https). Parser do Fogo sem limite de profundidade de
   aninhamento (driver local malicioso pode travar o processo).
 - Atualizar instância importada de modpack quando o pack mudar (acima).
-- Seed nunca sobrescreve arquivo existente (exceto a recriação forçada de
-  Configurações): drivers editados à mão ficam; para pegar driver default
-  novo nesta versão, apague o arquivo ou force a recriação. Raízes antigas
+- Seed nunca sobrescreve arquivo existente (exceto as recriações forçadas
+  de drivers e de idiomas em Configurações): drivers editados à mão ficam;
+  para pegar driver default
+  novo nesta versão, apague o arquivo ou force a recriação. O mesmo vale
+  para os JSONs de idioma em `languages/`. Raízes antigas
   com drivers no topo (`sources/` etc.) são ignoradas — os defaults são
   semeados em `drivers/`.
+- Lançamento pré-1.6 (`rd`/alpha/beta/1.2–1.5): o `mojang.f` monta o
+  plano (args normalizados, Java 8), mas o cliente antigo espera os
+  assets em layout de recursos (`--assetsDir`), não na loja hasheada —
+  falta ao host instalar a cópia virtual/de recursos dessas eras.
 - Portabilidade pressupõe: escrita na pasta do exe, `curl` no PATH,
   internet nos primeiros downloads. Caches de driver de GPU/SO e
   preferências do processo do jogo (JVM) ficam fora do controle do app.

@@ -776,44 +776,50 @@ pub fn install(
     };
     env_define(globals, "archive", archive_ns);
 
-    // Namespace `fs` só para drivers `routines` (serviço de background do
-    // boot): caminhos relativos à raiz de dados, nada fora dela.
+    // Namespace `fs` só para drivers `routines` aceitos (pasta +
+    // capabilities declarada): caminhos relativos à raiz de dados.
     if let Some(root) = fs_root {
-        let mut map = HashMap::new();
-        let root_read = root.clone();
-        map.insert(
-            "read".to_string(),
-            native(move |args| fs_read(&root_read, args)),
-        );
-        let root_write = root.clone();
-        map.insert(
-            "write".to_string(),
-            native(move |args| fs_write(&root_write, args)),
-        );
-        let root_list = root.clone();
-        map.insert(
-            "list".to_string(),
-            native(move |args| fs_list(&root_list, args)),
-        );
-        let root_exists = root.clone();
-        map.insert(
-            "exists".to_string(),
-            native(move |args| fs_exists(&root_exists, args)),
-        );
-        let root_mkdir = root.clone();
-        map.insert(
-            "mkdir".to_string(),
-            native(move |args| fs_mkdir(&root_mkdir, args)),
-        );
-        let root_remove = root.clone();
-        map.insert(
-            "remove".to_string(),
-            native(move |args| fs_remove(&root_remove, args)),
-        );
-        map.insert(
-            "rename".to_string(),
-            native(move |args| fs_rename(&root, args)),
-        );
-        env_define(globals, "fs", Value::map(map));
+        install_fs(globals, root);
     }
+}
+
+/// Instala o namespace `fs` (arquivos relativos a `root`) no escopo.
+/// Chamado na carga só p/ rotinas aceitas — ver `drivers::Driver::load`.
+pub fn install_fs(globals: &Env, root: PathBuf) {
+    let mut map = HashMap::new();
+    let root_read = root.clone();
+    map.insert(
+        "read".to_string(),
+        native(move |args| fs_read(&root_read, args)),
+    );
+    let root_write = root.clone();
+    map.insert(
+        "write".to_string(),
+        native(move |args| fs_write(&root_write, args)),
+    );
+    let root_list = root.clone();
+    map.insert(
+        "list".to_string(),
+        native(move |args| fs_list(&root_list, args)),
+    );
+    let root_exists = root.clone();
+    map.insert(
+        "exists".to_string(),
+        native(move |args| fs_exists(&root_exists, args)),
+    );
+    let root_mkdir = root.clone();
+    map.insert(
+        "mkdir".to_string(),
+        native(move |args| fs_mkdir(&root_mkdir, args)),
+    );
+    let root_remove = root.clone();
+    map.insert(
+        "remove".to_string(),
+        native(move |args| fs_remove(&root_remove, args)),
+    );
+    map.insert(
+        "rename".to_string(),
+        native(move |args| fs_rename(&root, args)),
+    );
+    env_define(globals, "fs", Value::map(map));
 }

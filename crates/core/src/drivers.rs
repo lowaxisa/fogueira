@@ -12,9 +12,11 @@
 //! Categoria `routines`: serviços de background — `drivers/routines/boot.f`
 //! roda em todo boot ([`run_routines_boot`]), `routine.f` roda a cada
 //! `interval_ms` do `meta()` ([`DriverRegistry::run_due_routines`], tick
-//! da GUI). Só rotinas expõem funções ao registro
-//! (`core.allow_register_call_functions`), via `fs` escopado à raiz;
-//! qualquer driver pode **chamar** via `core.register_call`.
+//! da GUI). **Aceite como rotina** só quem está na pasta `routines/` **e**
+//! declara a capacidade `routines` no `meta` — só ele recebe o `fs`
+//! escopado à raiz e expõe funções ao registro
+//! (`core.allow_register_call_functions`); qualquer driver pode **chamar**
+//! via `core.register_call`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -128,7 +130,7 @@ impl Driver {
             FogoModule::from_source_with_fs(
                 source,
                 http,
-                fs_root,
+                None,
                 calls,
                 filepath.display().to_string(),
             )
@@ -160,6 +162,17 @@ impl Driver {
             Some(Value::Number(n)) if n > 0.0 => Some(n as u64),
             _ => None,
         };
+        // Aceite como rotina só com pasta `routines/` + capacidade
+        // `routines` declarada — só então ganha o namespace `fs`.
+        let declares_routines = capabilities
+            .iter()
+            .any(|capability| capability == "routines");
+        if subdir == "routines"
+            && declares_routines
+            && let Some(root) = fs_root
+        {
+            module.install_filesystem(root);
+        }
         let allowed_calls = module.api_state().allowed_call_functions.borrow().clone();
         Ok(Self {
             id,
@@ -282,9 +295,10 @@ impl DriverRegistry {
             }
         }
 
-        // Expõe ao registro só as funções allowlisted de rotinas.
+        // Expõe ao registro só as funções allowlisted de rotinas aceitas
+        // (pasta `routines/` + capacidade `routines` declarada).
         for driver in &drivers {
-            if driver.subdir != "routines" {
+            if driver.subdir != "routines" || !driver.has_capability("routines") {
                 continue;
             }
             for function in &driver.allowed_calls {
@@ -309,7 +323,10 @@ impl DriverRegistry {
         let now = Instant::now();
         let mut ran = 0usize;
         for driver in &self.drivers {
-            if driver.subdir != "routines" || !driver.has_function("routine") {
+            if driver.subdir != "routines"
+                || !driver.has_capability("routines")
+                || !driver.has_function("routine")
+            {
                 continue;
             }
             let interval = std::time::Duration::from_millis(
@@ -368,7 +385,10 @@ pub fn run_routines_boot(paths: &Paths) -> usize {
     };
     let mut ran = 0usize;
     for driver in &registry.drivers {
-        if driver.subdir != "routines" || !driver.has_function("boot") {
+        if driver.subdir != "routines"
+            || !driver.has_capability("routines")
+            || !driver.has_function("boot")
+        {
             continue;
         }
         match driver.call("boot", routine_ctx(paths.root())) {
@@ -529,6 +549,29 @@ end
 function hack(ctx)
   return fs.read("accounts.json")
 end
+function go_fake(ctx)
+  return core.register_call("fake", "fakefn", [])
+end
+"#,
+        );
+        // Na pasta routines/ mas SEM declarar a capacidade: não é aceito
+        // como rotina (sem fs, sem boot, sem expor função).
+        write_driver(
+            &root,
+            "routines",
+            "fake.f",
+            r#"
+core.allow_register_call_functions(["fakefn"])
+function meta()
+  return { id = "fake", name = "Fake", capabilities = ["source"] }
+end
+function fakefn(call_filepath, call_fileregister)
+  return "fake"
+end
+function boot(ctx)
+  fs.write("fake-boot.txt", "x")
+  return nil
+end
 "#,
         );
 
@@ -555,9 +598,13 @@ end
         // fs não vaza para fora da raiz nem para outras categorias.
         assert!(caller.call("go_escape", ctx_value("")).is_err());
         assert!(caller.call("hack", ctx_value("")).is_err());
+        // Pasta routines/ sem declarar `routines`: nada exposto.
+        assert!(caller.call("go_fake", ctx_value("")).is_err());
 
         // boot(ctx) roda via run_routines_boot; routine(ctx) no tick due.
+        // (O fake sem declaração não conta nem roda.)
         assert_eq!(run_routines_boot(&paths), 1);
+        assert!(!root.join("fake-boot.txt").exists());
         assert_eq!(
             std::fs::read_to_string(root.join("boot-ran.txt")).expect("boot escreveu"),
             "ok"

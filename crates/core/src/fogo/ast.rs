@@ -112,5 +112,12 @@ pub enum Stmt {
     },
     Return(Option<Expr>),
     Break,
+    /// `try ... except [nome] ... end` — erro de execução no corpo cai
+    /// no tratador, com a mensagem do erro ligada a `error_name` (se houver).
+    Try {
+        body: Vec<Stmt>,
+        error_name: Option<String>,
+        handler: Vec<Stmt>,
+    },
     Expr(Expr),
 }

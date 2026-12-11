@@ -48,21 +48,28 @@ function flatten_args(list, ctx)
   out = []
   for _, value in list do
     if type(value) == "string" then
-      push(out, value)
+      push(out, normalize_token(value))
     elseif type(value) == "map" then
       if rules_allow(value.rules, ctx) then
         inner = value.value
         if type(inner) == "string" then
-          push(out, inner)
+          push(out, normalize_token(inner))
         elseif type(inner) == "list" then
           for _, item in inner do
-            push(out, item)
+            push(out, normalize_token(item))
           end
         end
       end
     end
   end
   return out
+end
+
+// Placeholders sem substituto no host viram os nomes atuais/{}.
+function normalize_token(token)
+  if type(token) != "string" then return token end
+  token = str.replace(token, "${user_properties}", "{}")
+  return token
 end
 
 function game_versions(ctx)
@@ -104,6 +111,7 @@ function game_plan(ctx)
       if token != "" then
         token = str.replace(token, "${auth_session}", "${auth_access_token}")
         token = str.replace(token, "${game_assets}", "${assets_root}")
+        token = str.replace(token, "${user_properties}", "{}")
         push(plan.game_args, token)
       end
     end

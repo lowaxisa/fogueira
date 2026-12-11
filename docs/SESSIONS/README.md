@@ -33,3 +33,8 @@ A documentação do projeto vive em `docs/`:
 - [2026-12-10 — Sem Jogar seguro, sem memória/args no Rust, UUID aleatório regenerável/personalizado](2026-12-10-remove-safe-play-java-args-uuid.md)
 - [2026-12-10 — Pastas por nome literal, UUID v3/v4/personalizado, Conta enxuta](2026-12-10-username-folders-uuid-kinds.md)
 - [2026-12-10 — Sem migração, ícone no exe, `build.ps1` Windows+Linux x86_64, licenças regeneradas](2026-12-10-build-script-multiplatform.md)
+- [2026-12-10 — UUID fora do log, overlay sem usuário, Jogar/Parar exclusivos, janela sem decorações do SO, `build.ps1` regenera licenças sempre, endurecimento de paths](2026-12-10-uuid-overlay-custom-window.md)
+- [2026-12-10 — Overlay usuário vs. usuário+instância, arrastar pela barra inteira, tela cheia F11](2026-12-10-instance-overlay-f11-fullscreen.md)
+- [2026-12-10 — Overlay no Explorar, reescrita forçada de idiomas, 9 idiomas](2026-12-10-explore-overlay-force-languages-9-languages.md)
+- [2026-12-10 — Fase pré-lançamento: rotinas (boot/routine/register_call/fs), idiomas por meta, mojang todas as eras](2026-12-10-prerelease-routines-languages-mojang.md)
+- [2026-12-10 — Overlay de criar instância também no Explorar, forçar reescrita das linguagens padrão, 9 idiomas](2026-12-10-explore-overlay-force-languages-9-languages.md)

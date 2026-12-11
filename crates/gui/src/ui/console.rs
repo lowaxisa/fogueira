@@ -11,7 +11,7 @@ pub(crate) fn console_page(state: &App) -> Element<'_, Message> {
         lines = lines.push(text(state.tr(Text::ConsoleEmpty)));
     }
     for line in &state.console {
-        lines = lines.push(text(line.clone()).size(14));
+        lines = lines.push(text(crate::ui::safe_text(line)).size(14));
     }
     let log_path = fogueira_core::logging::current_path()
         .map(|path| path.display().to_string())

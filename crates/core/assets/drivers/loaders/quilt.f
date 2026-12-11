@@ -72,6 +72,7 @@ end
 
 function mav_path(coord)
   parts = str.split(coord, ":")
+  if len(parts) < 3 then return nil end
   group = str.replace(parts[0], ".", "/")
   artifact = parts[1]
   version = parts[2]
@@ -85,19 +86,29 @@ function convert_libs(list, ctx)
   if list == nil then return out end
   for _, lib in list do
     if rules_allow(lib.rules, ctx) then
-      item = { name = lib.name }
-      if lib.downloads != nil and lib.downloads.artifact != nil then
-        artifact = lib.downloads.artifact
-        item.url = artifact.url
-        item.sha1 = artifact.sha1
-        item.path = artifact.path
-      elseif lib.url != nil then
-        path = mav_path(lib.name)
-        item.url = lib.url .. path
-        item.sha1 = lib.sha1
-        item.path = path
+      try
+        item = { name = lib.name }
+        artifact = nil
+        if lib.downloads != nil then artifact = lib.downloads.artifact end
+        if artifact != nil and artifact.url != nil and artifact.url != "" then
+          item.url = artifact.url
+          item.sha1 = artifact.sha1
+          item.path = artifact.path
+        elseif lib.url != nil and lib.url != "" then
+          path = mav_path(lib.name)
+          if path != nil then
+            base = lib.url
+            tail = str.split(base, "")
+            if tail[len(tail) - 1] != "/" then base = base .. "/" end
+            item.url = base .. path
+            item.sha1 = lib.sha1
+            item.path = path
+          end
+        end
+        if item.url != nil then push(out, item) end
+      except err
+        log.info("lib ignorada: " .. tostring(lib.name) .. " (" .. err .. ")")
       end
-      push(out, item)
     end
   end
   return out
@@ -107,7 +118,10 @@ function loader_versions(ctx)
   data = fetch_json("https://meta.quiltmc.org/v3/versions/loader")
   out = []
   for _, entry in data do
-    push(out, { version_id = entry.version, stable = entry.stable })
+    // O v3 não tem campo `stable`: versão sem sufixo -beta/-alpha é estável.
+    push(out, { version_id = entry.version,
+                stable = entry.version != nil
+                         and not str.contains(entry.version, "-") })
   end
   return out
 end

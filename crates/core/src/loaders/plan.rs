@@ -156,8 +156,16 @@ fn substitute_processor_arg(
         if result.contains(&token) {
             let resolved = if value.contains('/') {
                 let candidate = libraries_dir.join(value);
+                // Arquivos de `data` baixados como `files` ficam na raiz
+                // de dados (<root>/<path>), não em libraries/.
+                let root_candidate = libraries_dir
+                    .parent()
+                    .map(|root| root.join(value))
+                    .unwrap_or_else(|| candidate.clone());
                 if candidate.exists() {
                     candidate.to_string_lossy().into_owned()
+                } else if root_candidate.exists() {
+                    root_candidate.to_string_lossy().into_owned()
                 } else {
                     value.clone()
                 }

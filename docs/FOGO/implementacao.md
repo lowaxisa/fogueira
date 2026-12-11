@@ -38,12 +38,12 @@ java/            # FogoRuntime -> candidatos + flags; manager executa download/e
 minecraft/game.rs# FogoGame -> GamePlan
 ```
 
-- Defaults shipped em `crates/core/assets/drivers/{sources,loaders,runtimes,games}/*.f`,
+- Defaults shipped em `crates/core/assets/drivers/{sources,loaders,runtimes,games,routines}/*.f`,
   incorporados com `include_str!` **só na tabela de seed** do boot
   (`drivers.rs::ensure_default_drivers`); o runtime nunca os lê embutidos.
   A recriação forçada de Configurações usa a mesma tabela sobrescrevendo
   (`drivers.rs::force_default_drivers`).
-- Usuário: `<root>/drivers/{sources,loaders,runtimes,games}/*.f` (semeados no
+- Usuário: `<root>/drivers/{sources,loaders,runtimes,games,routines}/*.f` (semeados no
   boot); mesmo `id` sobrescreve o default anterior — dá para
   corrigir/adicionar sem recompilar.
 - Adaptadores convertem `Value` ↔ tipos normalizados, chamam a função e

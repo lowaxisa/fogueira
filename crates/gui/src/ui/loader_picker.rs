@@ -45,7 +45,7 @@ pub(crate) fn loader_picker_page(state: &App) -> Element<'_, Message> {
             ""
         };
         kind_row = kind_row.push(
-            button(text(format!("{marker}{}", info.name)).size(16))
+            button(text(format!("{marker}{}", crate::ui::safe_text(&info.name))).size(16))
                 .on_press(Message::LoaderKindSelected(info.id.clone())),
         );
     }

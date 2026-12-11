@@ -71,6 +71,16 @@ impl Parser {
                 self.advance();
                 Ok(name)
             }
+            // `try`/`except` como nome (campo, chave de mapa, parâmetro)
+            // não quebram drivers antigos que os usavam como identificador.
+            Tok::Try => {
+                self.advance();
+                Ok("try".to_string())
+            }
+            Tok::Except => {
+                self.advance();
+                Ok("except".to_string())
+            }
             other => Err(FogoError::parse(
                 format!("esperado {what}, encontrado {other:?}"),
                 t.line,
@@ -88,11 +98,22 @@ impl Parser {
     }
 
     fn parse_block(&mut self) -> Result<Vec<Stmt>, FogoError> {
+        self.parse_block_until(false)
+    }
+
+    /// Como [`Self::parse_block`], mas para também em `except` — só o
+    /// corpo de um `try`; nos demais blocos `except` é erro no lugar certo.
+    fn parse_block_until_except(&mut self) -> Result<Vec<Stmt>, FogoError> {
+        self.parse_block_until(true)
+    }
+
+    fn parse_block_until(&mut self, stop_except: bool) -> Result<Vec<Stmt>, FogoError> {
         let mut stmts = Vec::new();
         while !matches!(
             self.peek().tok,
             Tok::End | Tok::Else | Tok::Elseif | Tok::Eof
-        ) {
+        ) && !(stop_except && self.at(&Tok::Except))
+        {
             stmts.push(self.parse_statement()?);
         }
         Ok(stmts)
@@ -105,12 +126,13 @@ impl Parser {
         match self.peek().tok.clone() {
             Tok::If => self.parse_if(),
             Tok::While => self.parse_while(),
+            Tok::Try => self.parse_try(),
             Tok::For => self.parse_for(),
             Tok::Return => {
                 self.advance();
                 if matches!(
                     self.peek().tok,
-                    Tok::End | Tok::Else | Tok::Elseif | Tok::Eof
+                    Tok::End | Tok::Else | Tok::Elseif | Tok::Except | Tok::Eof
                 ) {
                     Ok(Stmt::Return(None))
                 } else {
@@ -203,6 +225,30 @@ impl Parser {
         let body = self.parse_block()?;
         self.expect(Tok::End, "'end'")?;
         Ok(Stmt::While { cond, body })
+    }
+
+    fn parse_try(&mut self) -> Result<Stmt, FogoError> {
+        self.advance();
+        let body = self.parse_block_until_except()?;
+        let except_line = self.peek().line;
+        self.expect(Tok::Except, "'except'")?;
+        // Nome do erro só na mesma linha do `except` — senão o primeiro
+        // Ident do tratador (ex.: `log.info(...)`) seria consumido.
+        let error_name = match &self.peek().tok {
+            Tok::Ident(name) if self.peek().line == except_line => {
+                let name = name.clone();
+                self.advance();
+                Some(name)
+            }
+            _ => None,
+        };
+        let handler = self.parse_block()?;
+        self.expect(Tok::End, "'end'")?;
+        Ok(Stmt::Try {
+            body,
+            error_name,
+            handler,
+        })
     }
 
     fn parse_for(&mut self) -> Result<Stmt, FogoError> {
@@ -531,6 +577,8 @@ impl Parser {
                 let t = self.peek().clone();
                 let key = match t.tok {
                     Tok::Ident(name) => name,
+                    Tok::Try => "try".to_string(),
+                    Tok::Except => "except".to_string(),
                     Tok::Str(s) => s,
                     other => {
                         return Err(FogoError::parse(

@@ -16,9 +16,32 @@ Funções globais disponíveis aos drivers:
 
 ### JSON / ambiente / URL
 - `json.parse(s) -> value` (erro se inválido)
-- `json.encode(v) -> string`
+- `json.encode(v) -> string`, `json.encode_pretty(v) -> string`
 - `env.get(name) -> string|nil` (só variáveis com prefixo `FOGUEIRA_`)
 - `url.encode(s) -> string` (percent-encoding)
+
+### Registro (`core`) — chamadas entre drivers
+- `core.register_call(registro, função, args) -> valor` — chama uma função
+  **exposta** por um driver `routines` (identificado pelo `meta.id` =
+  registro), com retorno. `args` é um array (ou `nil`). A função chamada
+  recebe sempre, antes dos seus argumentos,
+  `call_filepath` (caminho do `.f` chamador) e `call_fileregister`
+  (`meta.id` do chamador). Qualquer categoria pode chamar — rotinas
+  inclusive a si mesmas; função fora da allowlist do alvo é erro.
+- `core.allow_register_call_functions(["nome", ...])` — no topo do `.f`,
+  declara quais funções **deste** arquivo o registro pode chamar. Só é
+  honrado em arquivos da categoria `routines` (proteção: o resto nem é
+  exposto).
+
+### Arquivos (`fs`) — **só categoria `routines` aceita**
+Aceita = arquivo em `drivers/routines/` **e** `capabilities` com
+`"routines"` no `meta`. Caminhos relativos à **raiz de dados**
+(absoluto/`..` é erro; nada fora dela). Drivers não aceitos nem
+recebem o namespace.
+- `fs.read(path) -> string`, `fs.write(path, conteúdo)` (cria os pais),
+  `fs.list(path) -> [nomes]` (ordenado), `fs.exists(path) -> boolean`,
+  `fs.mkdir(path)`, `fs.remove(path)` (arquivo ou árvore),
+  `fs.rename(de, para)`.
 
 ### Strings / utilidades
 - `len(x)` — tamanho de string/lista ou nº de chaves do mapa.
@@ -36,9 +59,10 @@ Funções globais disponíveis aos drivers:
 - `assert(cond, msg?)`
 - `error(msg)` — aborta o driver com erro.
 
-> **Sandbox:** sem acesso a arquivos/processos; `env.get` restrito a
-> `FOGUEIRA_*`; limites do interpretador de passos (5_000_000 nós avaliados)
-> e profundidade de chamada (200) para evitar loops/abuso. Tempo e tamanho
-> de rede ficam no transporte do host (`HttpClient`: timeouts do curl/
-> reqwest), não no interpretador.
+> **Sandbox:** sem acesso a arquivos/processos — **exceto** o namespace
+> `fs` dos drivers `routines` (escopado à raiz de dados, sem `..`); `env.get`
+> restrito a `FOGUEIRA_*`; limites do interpretador de passos (5_000_000 nós
+> avaliados) e profundidade de chamada (200) para evitar loops/abuso. Tempo
+> e tamanho de rede ficam no transporte do host (`HttpClient`: timeouts do
+> curl/reqwest), não no interpretador.
 

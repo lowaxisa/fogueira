@@ -617,7 +617,13 @@ impl App {
         fogueira_core::languages::tr(text, &self.texts).to_string()
     }
     pub(crate) fn tr_repl(&self, text: Text, pairs: &[(&str, String)]) -> String {
-        fogueira_core::languages::tr_repl(text, &self.texts, pairs)
+        // Valores dinâmicos (nomes, paths, resultados) sanitizados p/
+        // cobertura das fontes embutidas (ver ui::safe_text).
+        let cleaned: Vec<(&str, String)> = pairs
+            .iter()
+            .map(|(key, value)| (*key, crate::ui::safe_text(value)))
+            .collect();
+        fogueira_core::languages::tr_repl(text, &self.texts, &cleaned)
     }
 }
 

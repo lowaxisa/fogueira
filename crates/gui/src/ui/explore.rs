@@ -181,7 +181,11 @@ pub(crate) fn explore_page(state: &App) -> Element<'_, Message> {
             .unwrap_or_default();
         versions = versions.push(
             row![
-                text(format!("{} ({file_label})", version.name)).width(Length::Fill),
+                text(crate::ui::safe_text(&format!(
+                    "{} ({file_label})",
+                    version.name
+                )))
+                .width(Length::Fill),
                 button(text(state.tr(Text::ExploreInstall)))
                     .on_press(Message::InstallContentVersion(version.id.clone())),
             ]

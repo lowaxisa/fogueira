@@ -57,7 +57,10 @@ cargo fmt --all
   arquivo antigo com campo novo). Migração é rotina em **driver `.f`**
   da categoria `routines` (`drivers/routines/`, serviço de background:
   `boot.f` roda em todo boot), usando a API `fs` do Fogo escopada à
-  raiz de dados. O núcleo expõe só o mecanismo genérico (registro da
+  raiz de dados. Só é aceito como rotina quem está na pasta
+  `drivers/routines/` **e** declara `routines` nas `capabilities` do
+  `meta` (só ele usa `fs` e expõe funções ao registro). O núcleo expõe
+  só o mecanismo genérico (registro da
   categoria + chamadas `boot`/`routine` + stdlib `fs`/`core`); a regra
   da migração vive no `.f`.
 - **Nada vem embutido no runtime — tudo padrão é semeado no boot:** drivers
@@ -92,6 +95,10 @@ cargo fmt --all
 
 - **Ícone procedural:** `fire_icon(size)` em `crates/gui/src/main.rs` gera os
   pixels RGBA da chama (ícone da janela + logo). Sem arquivo externo.
+- **Fontes embutidas:** Noto subsetadas (OFL-1.1) em `crates/gui/assets/fonts/`
+  + `OFL.txt`, registradas com `.font()`/`.default_font("Noto Sans")` — nunca
+  depender da fonte de sistema p/ árabe/CJK/cirílico (o fallback estourava a
+  cache de glifos do cosmic-text). Glyphs de UI são ASCII (`>`, `[]`/`[[]]`).
 - **Tema:** `iced::Theme::Dark`; estado implementa `Default`; atualizações
   periódicas via `subscription` + `iced::time::every` (`Message::Tick`, 250 ms).
 - **Exe único/portátil:** fora de uma pasta `fogueira/`, o app cria
