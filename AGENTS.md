@@ -2,7 +2,8 @@
 
 Guia rápido para agentes/sessões que trabalham neste repositório.
 **Regras de estado (quem pode saber o quê): [`RULES.md`](RULES.md) — ler antes de tudo.**
-**Fonte única de status, arquitetura e roadmap: [`docs/PLAN.md`](docs/PLAN.md).**
+**Status:** [`docs/STATUS.md`](docs/STATUS.md) (fonte única).
+**Arquitetura:** [`docs/ARCH.md`](docs/ARCH.md). [`docs/PLAN.md`](docs/PLAN.md) é só índice.
 Este arquivo não duplica status — só convenções e armadilhas.
 
 ## O que é
@@ -20,9 +21,11 @@ shaders/modpacks, JVM gerenciada por desempenho. Inspirado no SKLauncher.
 ## Layout
 
 ```
-crates/core/    núcleo de domínio (testável headless) — ver PLAN §3.2
-crates/gui/     casca iced (app/ + ui/) — ver PLAN §3.3
-docs/PLAN.md    arquitetura, subsistemas, roadmap e status (FONTE ÚNICA)
+crates/core/    núcleo de domínio (testável headless) — ver ARCH §3.2
+crates/gui/     casca iced (app/ + ui/) — ver ARCH §3.3
+docs/PLAN.md    índice curto de documentos (sem conteúdo substantivo)
+docs/STATUS.md  estado atual, próximos passos, limitações, marcos (FONTE ÚNICA de status)
+docs/ARCH.md    arquitetura: visão, decisões, JVM, módulos, layout, subsistemas, GUI/UX, dependências
 docs/FOGO.md    índice da linguagem Fogo → detalhes em docs/FOGO/*.md
 docs/SESSIONS/   histórico por sessão de trabalho (não é fonte de status)
 ```
@@ -66,14 +69,15 @@ cargo fmt --all
   `capabilities` do `meta` (só ele usa a super API). O núcleo expõe só o mecanismo genérico (registro da
   categoria + chamadas `start_on_boot`/`routine` + stdlib); a regra
   da migração vive no `.f`, e arquivo problemático é pulado com log.
-  Exportar/chamar função no registro é a capacidade **`register`**
-  (qualquer pasta, inclusive `misc/`): o namespace `register` só é
-  instalado p/ quem a declara (capacidades sondadas do `meta()`
-  antes do topo — chamar `function_export` sem ela derruba o load). Namespaces são por
-  capacidade, presence-gated: `network` → `http`/`archive`,
+  Exportar/chamar função no registro é **builtin direto**
+  (`function_export`/`function_call`, de todos, sem capacidade —
+  qualquer pasta, inclusive `misc/`). Namespaces são por
+  capacidade, presence-gated e resolvidos do `meta()` por tabela
+  única capacidade→namespace (várias capacidades somam por
+  união): `network` → `http`/`archive`,
   `root` → `fs`/`process`/`http.download`/`path` (só em `root/`),
   `runtime` → `fs` read-only de `java/` + `path`; builtins puros
-  são de todos. Não existe namespace `core`. A capacidade
+  são de todos. Não existem namespaces `register` nem `core`. A capacidade
   **`module`** não libera namespace: marca lib/módulo fora do
   domínio — `misc/` ganha `module` automaticamente no loader
   (única exceção por pasta) e a seleção de domínio filtra
@@ -84,10 +88,10 @@ cargo fmt --all
   `assets/languages/` → `languages/`), **só onde
   faltarem** (Configurações pode forçar a recriação dos drivers padrão);
   depois disso tudo é lido do disco. Exceção consciente: o idioma padrão
-  **embutido** (selecionado pelo `meta.default`, nunca por nome) só entra
-  como fallback quando a resolução em disco via `tr_default` falha porque
-  os caminhos não são resolvíveis; o caminho normal são os JSONs semeados
-  em `languages/`. Configurações são **por usuário**
+  **embutido** (sempre selecionado pelo `meta.default`, nunca por nome) é
+  fallback quando a resolução em disco via `tr_default` falha por caminhos
+  irresolvíveis **ou** quando nenhum `meta.default` é descoberto em disco;
+  o caminho normal são os JSONs semeados em `languages/`. Configurações são **por usuário**
   (`users/<owner>/settings.json`) e não são semeadas. A tabela de seed em
   `drivers.rs` é só empacotamento — nenhuma lógica depende dos nomes dela.
 - **Core sem GUI**, sem `panic!` em caminho de dados; erros tipados com
@@ -101,8 +105,9 @@ cargo fmt --all
   **não conhece nenhum idioma pelo nome** (igual aos drivers — soltar um
   JSON novo em `languages/` basta, sem recompilar). Idioma padrão (sem
   settings do usuário): o descoberto com `meta.default`.
-- **Sem godfiles:** módulo novo ou responsabilidade nova = arquivo novo
-  (ver árvores em PLAN §3.2/§3.3).
+- **Sem godfiles:** responsabilidade única por arquivo e teto de
+  600 linhas de produção (regra completa no `RULES.md` → "Código
+  limpo e modular no Rust"; árvores em ARCH §3.2/§3.3).
 
 ## Documentação
 
@@ -110,17 +115,32 @@ cargo fmt --all
   coisa → doc competente atualizada **na mesma tarefa**. Doc
   desatualizada = tarefa incompleta. O `RULES.md` só tem regras —
   documentação de projeto nunca mora lá.
-- Mapa de onde cada doc mora (não duplicar status fora do dono):
-  regra de estado → `RULES.md`; convenção/armadilha → este arquivo;
-  status/arquitetura/roadmap → `docs/PLAN.md` (fonte única);
-  linguagem Fogo/contratos → `docs/FOGO*`; `.f` shipped →
-  comentário no topo + `docs/FOGO/contratos.md`; texto novo →
-  `languages::Text` + os 9 JSONs; histórico → `docs/SESSIONS/`
-  (+ índice no README da pasta).
+- Mapa de donos — **um fato, um arquivo dono; outros só linkam, nunca
+  repetem**:
+  regra de estado → `RULES.md` (só regras de estado, sem doc de projeto);
+  convenção/armadilha → este arquivo (`AGENTS.md`, só convenções +
+  armadilhas p/ agentes);
+  estado atual e próximos passos **somente** (o que já funciona,
+  próximos passos, limitações conhecidas, marcos de release: 0.1.0,
+  `v1` retroativa, preparação 2.0.0) → `docs/STATUS.md` (fonte única de
+  status);
+  arquitetura **somente** (visão/objetivos, decisões técnicas, JVM,
+  árvore de módulos, layout em disco, subsistemas de mecânica estável,
+  GUI/UX, dependências — sem status/histórico) → `docs/ARCH.md`;
+  `docs/PLAN.md` = índice curto (título, propósito, tabela de donos,
+  marcas v1/v2, ponteiro p/ retomar aqui — sem conteúdo substantivo);
+  linguagem Fogo/contratos → `docs/FOGO*` (dono **único** dos
+  contratos/capacidades; subsistema que migrar p/ ARCH resume em
+  tabela curta + link, contrato duplicado é proibido);
+  `.f` shipped → comentário no topo + `docs/FOGO/contratos.md`;
+  texto novo → `languages::Text` + os 9 JSONs;
+  histórico → `docs/SESSIONS/` (+ índice no README da pasta, nunca
+  fonte de status).
 - Mudou comportamento/estrutura/contrato → na **mesma tarefa**: atualizar
-  `docs/PLAN.md` (status/roadmap/arquitetura), `docs/FOGO/*` (se envolver
+  o dono competente (`docs/STATUS.md` se for status, `docs/ARCH.md` se
+  for arquitetura/mecânica), `docs/FOGO/*` (se envolver
   drivers/linguagem) e registrar a sessão em `docs/SESSIONS/`.
-- Não duplicar status entre arquivos: PLAN manda; sessões são histórico.
+- Não duplicar status entre arquivos: STATUS manda; sessões são histórico.
 
 ## ⚠️ GUI: ícone, tema e exe único
 
@@ -153,14 +173,15 @@ Conventional Commits em **inglês**, imperativo, uma mudança lógica por commit
 
 ## Status e próximos passos
 
-Ver **§8 Estado atual e próximos passos** no [`docs/PLAN.md`](docs/PLAN.md)
-— fonte única de status, roadmap e limitações conhecidas.
+Ver [`docs/STATUS.md`](docs/STATUS.md) — fonte única de status, roadmap
+e limitações conhecidas. Para retomar: comandos acima (§Comandos),
+árvores em ARCH §3.2/§3.3, contratos em `docs/FOGO/contratos.md`.
 
 ## Pendências conhecidas
 
 - Tudo que varia é driver Fogo (`.f`) — ver [`docs/FOGO.md`](docs/FOGO.md).
   Usuário adiciona/sobrescreve em `<root>/drivers/find/*.f` (e irmãos).
-- **JVM:** ver PLAN §2.2/§11 — desempenho via driver de runtime
+- **JVM:** ver ARCH §2.2 — desempenho via driver de runtime
   (Temurin/HotSpot + flags estilo Aikar's literais em `runtime_flags`, heap
   incluso) e `java_args` por instância aplicados depois; **nenhum**
   argumento Java mora no Rust.

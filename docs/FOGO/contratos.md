@@ -16,7 +16,7 @@ nem roda processos. **Exceção:** a categoria `root` (§6.6) recebe o
 | `game`     | `game_versions`, `game_plan` |
 | `root`     | `start_on_boot(ctx)` (todo boot); `routine(ctx)` (periódico, `routine_sleep_time` do meta) |
 | `network`  | (stdlib) namespaces `http`/`archive` — sem ela, rede nem é instalada |
-| `register` | (transversal) namespace `register`: `function_export`/`function_call` — usar o registro exige a capacidade |
+| — (builtins) | registro entre módulos: `function_export`/`function_call` diretos, de todos e sem capacidade | `utils.f`, `routine.f`, `boot.f` |
 | `module`   | (marcador) nenhum namespace/função: lib fora do domínio — a seleção filtra `c != "module"`; `misc/` ganha no loader |
 
 ### 6.1 `meta()` (obrigatória)
@@ -25,7 +25,7 @@ nem roda processos. **Exceção:** a categoria `root` (§6.6) recebe o
 return {
   id = "modrinth",                -- único, minúsculo
   name = "Modrinth",              -- exibição
-  capabilities = ["source"],      -- domínio: source|loader|runtime|game|root; stdlib: network|register; marcador: module
+  capabilities = ["source"],      -- domínio: source|loader|runtime|game|root; stdlib: network; marcador: module
   kinds = ["mod", "resourcepack", "shader", "modpack", "datapack"], -- só source
   mods = true,                     -- só loader/game: suporta mods (vanilla: false)
   default = true,                  -- loader/runtime-load padrão quando o host não escolhe
@@ -40,12 +40,15 @@ return {
   `modpack`, `datapack`.
 - Um driver pode ter mais de uma capacidade (ex.: uma fonte que também instala
   um loader).
-- Capacidades de stdlib são ortogonais às de domínio: `network`
-  libera os namespaces `http`/`archive`, `register` libera o
-  registro, `root` (só em `root/`) libera `fs`/`process`/
-  `http.download`/`path`, `runtime` libera a visão read-only de
-  `java/` + `path`. Sem a capacidade, o namespace nem é instalado
-  (builtins puros são de todos). Ver `stdlib.md`.
+- Capacidades de stdlib são ortogonais às de domínio e compõem por
+  união (resolvidas do `meta()` sondado): `network` libera os
+  namespaces `http`/`archive`, `root` (só em `root/`) libera
+  `fs`/`process`/`http.download`/`path`, `runtime` libera a visão
+  read-only de `java/` + `path` — no combo `root`+`runtime` vale
+  o `fs` gravável da raiz de dados. Sem a capacidade, o namespace
+  nem é instalado (builtins puros são de todos). O registro entre
+  módulos não é capacidade: `function_export`/`function_call`
+  são builtins diretos (§6.7). Ver `stdlib.md`.
 - Pastas são organização: `find/` (baixa), `load/` (planeja),
   `root/` (serviços), `misc/` (código qualquer/lib). A seleção de
   domínio não olha a pasta: filtra pela capacidade **`module`**
@@ -112,12 +115,11 @@ Retorno: lista de **version**:
 Retorno: um **version** (como acima) ou `nil` se não encontrado. Usado para
 identificar mods adicionados manualmente.
 
-#### 6.2.5 `download(ctx)` (reservado — não chamado pelo host na 0.1.0)
+#### 6.2.5 `download(ctx)` (reservado — não chamado pelo host)
 
 O host instala direto a partir de `files[].url` das versões retornadas por
 `versions(ctx)`/`hash_lookup(ctx)`. Uma função `download(ctx)` declarada pelo
-driver é **ignorada**; resolução de URL/CDN via driver não é suportada nesta
-versão.
+driver é **ignorada**; resolução de URL/CDN via driver não é suportada.
 
 - **Shipped:** `modrinth.f` (`find/`) — implementa
   `search`/`project`/`versions`/`hash_lookup` (capacidade `source` via nomes
@@ -296,10 +298,10 @@ Arquivos shipped:
 - **`routine.f`** — meta `is_routine = true` + `routine_sleep_time`;
   `routine(ctx)` roda **a cada `routine_sleep_time`** (do
   `meta()` do arquivo; padrão 5000ms sem declaração) no tick da GUI.
-- **`utils.f`** — libzinha de helpers exportados (capacidade só `register`;
-  não é serviço `root`: sem super API/`start_on_boot`/`routine` — mora em
-  `root/` mas só exporta helpers via `register.function_call`), pra não
-  repetir código.
+- **`utils.f`** — libzinha de helpers exportados (sem capacidade
+  nenhuma; não é serviço `root`: sem super API/`start_on_boot`/
+  `routine` — mora em `root/` mas só exporta helpers via builtin
+  `function_call`), pra não repetir código.
 
 Qualquer outro `.f` em `root/` também pode declarar
 `start_on_boot`/`is_routine` no meta e é chamado do mesmo jeito.
@@ -320,16 +322,18 @@ capacidade `root` (escreve arquivo) e independe de `network`;
 `http.request`/`get` e `archive.json_at` são da capacidade
 `network`, declarada à parte.
 
-### 6.7 Capacidade `register` (usar o registro)
+### 6.7 Registro entre módulos (builtins diretos)
 
-Usar o registro não é poder de `root`: é a capacidade
-**`register`**, ortogonal a categoria/pasta (vale em `find/`,
-`load/`, `root/` e `misc/`). Sem ela, o namespace `register` nem é
-instalado (as capacidades são sondadas do `meta()` antes do topo rodar):
+Usar o registro não é poder de `root` nem capacidade nenhuma:
+`function_export` e `function_call` são **builtins diretos**,
+de todos (como `len`/`push`), em qualquer pasta (`find/`,
+`load/`, `root/` e `misc/` inclusa) — nenhuma sondagem de
+`meta()` liga/desliga o registro, e chamar no topo nunca derruba
+o load por causa disso:
 
 ```lua
--- no topo do .f de quem declara `register` no meta: exporta só estas
-register.function_export(["ping"])
+-- no topo do .f: exporta só estas (chamáveis pelo meta.id deste arquivo)
+function_export(["ping"])
 
 function ping(call_filepath, call_fileregister)
   return "pong"
@@ -337,33 +341,30 @@ end
 ```
 
 ```lua
--- em qualquer módulo com a capacidade `register`:
-r = register.function_call("example-routine", "ping", [])
+-- em qualquer módulo:
+r = function_call("example-routine", "ping", [])
 ```
 
-- `register.function_export(["nome", ...])`: só existe se o
-  `meta()` declarar `register` nas capabilities — o host sonda o
-  `meta()` **antes** de executar o topo; sem a capacidade, chamar
-  `function_export` no topo derruba o load do driver (ser `root`
-  sozinho não dá registro). A publicação no registro acontece no
-  load, com as funções confirmadas no módulo.
-- `register.function_call(registro, função, args)`: só existe para
-  quem declara `register`. `registro` é o `meta.id` do alvo;
-  `args` é um array (ou `nil`); **devolve** o retorno da função.
-  Função não exportada (fora da lista ou alvo inexistente) é erro.
+- `function_export(["nome", ...])`: declara quais funções **deste**
+  arquivo vão ao registro. A publicação acontece no load, com as
+  funções confirmadas no módulo.
+- `function_call(registro, função, args)`: `registro` é o
+  `meta.id` do alvo; `args` é um array (ou `nil`); **devolve** o
+  retorno da função. Função não exportada (fora da lista ou alvo
+  inexistente) é erro.
 - A função exportada recebe **sempre** `call_filepath` e
   `call_fileregister` (caminho do `.f` e `meta.id` de **quem chamou**)
   antes dos seus argumentos declarados.
 - Um módulo pode chamar outro, a si mesmo e rotinas (recursão
   limitada por `max_depth` do interpretador).
-- Não existe namespace `core`.
+- Não existem namespaces `register` nem `core`.
 
 ### 6.8 Capacidade `module` (lib fora do domínio)
 
 `module` **não libera namespace nenhum** — é um marcador:
 quem tem `module` é lib/módulo avulso, fora da seleção de
 domínio do Rust (fontes, loaders, runtimes, infos da UI),
-embora siga acessível pelo registro declarando `register`.
+embora siga acessível pelo registro via builtin `function_call`.
 Tudo que mora em `misc/` ganha `module` **automaticamente no
 loader** (sem declarar, sem duplicar se já declarado) — é a
 única exceção por pasta do carregamento, feita pra o resto do

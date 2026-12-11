@@ -2,8 +2,10 @@
 
 - **Drivers descrevem, não executam:** nada de FS/processos/rede no `.f`
   fora dos namespaces da capacidade declarada (`root` em `root/` →
-  super API; `network` → `http`/`archive`; `register` →
-  `register.function_export`/`function_call` entre módulos).
+  super API; `network` → `http`/`archive`), resolvidos do `meta()`
+  por união quando um `.f` tem várias capacidades. O registro entre
+  módulos é builtin direto de todos (`function_export`/`function_call`),
+  sem capacidade.
 - Manter **pequena**: qualquer coisa que possa ser feita com mapas/listas/funções
   não entra na linguagem.
 - Compatibilidade: o contrato por capacidade (este documento) é a versão;

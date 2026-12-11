@@ -53,7 +53,7 @@ de domínio:
   (`c != "module"`) — declarar `module` em qualquer pasta tira
   o driver do domínio do mesmo jeito, sem ninguém checar pasta.
   Só é acessível por busca específica no registro (`meta.id`),
-  declarando `register`.
+  via builtin `function_call` (de todos, sem capacidade).
 
 ### A categoria `root` (poder total, declarado no meta)
 
@@ -80,27 +80,32 @@ Os `root` são a **válvula de escape**: o que a API genérica do
 Rust não cobre se supre com driver `root` — nunca remendo de
 conhecimento específico no núcleo.
 
-### Namespaces por capacidade (`register`, `network`, `root`, `runtime`, `module`)
+### Namespaces por capacidade (`network`, `root`, `runtime`, `module`)
 
 Toda capacidade que libera algo libera um **namespace** — sem a
-capacidade, o namespace nem é instalado (presença, como o `fs`):
+capacidade, o namespace nem é instalado (presença, como o `fs`).
+A liberação é resolvida do `meta()` sondado (dados do registro)
+por uma tabela única capacidade→namespaces; várias capacidades
+no mesmo `.f` **somam por união**, sem precedência especial —
+a única é a do `fs`: no combo `root`+`runtime` vale o escopo
+gravável da raiz de dados (o read-only de `java/` subsumido),
+nunca o último namespace a ser instalado.
 
-- `register` → namespace `register` (`function_call`/
-  `function_export`): permite usar o registro. Sem ela, o
-  namespace nem é instalado (as capacidades são sondadas do
-  `meta()` antes do topo rodar: chamar `function_export` no topo
-  sem a capacidade derruba o load do driver); ser `root` sozinho
-  não dá registro. O namespace **`core`** não existe mais.
+- `network` → namespaces `http` e `archive`. (`http.download`
+  escreve arquivo: continua sendo da capacidade `root`.)
+- `root` (só em `root/`) → `fs` gravável na raiz de dados,
+  `process`, `path`, `http.download`.
+- `runtime` (sem `module`) → `fs` somente-leitura de `java/`
+  e `path`.
 - `module` → **nenhum namespace**: é o marcador genérico de
   lib/módulo fora do domínio. A seleção de domínio filtra
   `c != "module"`; `misc/` ganha a capacidade automaticamente
   no loader, e declará-la em qualquer pasta tem o mesmo efeito.
-- `network` → namespaces `http` e `archive`. (`http.download`
-  escreve arquivo: continua sendo da capacidade `root`.)
-- `root` (só em `root/`) → `fs` gravável, `process`, `path`,
-  `http.download`.
-- `runtime` (sem `module`) → `fs` somente-leitura de `java/`
-  e `path`.
+- Registro entre módulos **não é capacidade**: `function_export`
+  e `function_call` são builtins diretos, de todos, como `len`
+  e `push` — exportar/chamar não exige capacidade nenhuma (a
+  sondagem do `meta()` não derruba o load por registro).
+  O namespace **`core`** não existe mais.
 - Builtins puros, sem namespace ou com namespace comum
   (`len`, `push`, `json.*`, `str.*`, …), são de todos, sem gate.
 
@@ -127,10 +132,11 @@ O contrato detalhado de cada namespace vive em `docs/FOGO/`
 Textos de UI vivem em `languages/*.json`, descobertos pelo `meta`
 de cada arquivo (`id`/`name`/`default`/`aliases`). O Rust não
 conhece nenhum idioma pelo nome nem conteúdo. Exceção consciente:
-o idioma padrão embutido (selecionado pelo `meta.default`, nunca por
-nome) só é fallback quando a resolução em disco via `tr_default`
-falha por caminhos irresolvíveis; o caminho normal é o JSON semeado
-em disco.
+o idioma padrão **embutido** (sempre selecionado pelo `meta.default`,
+nunca por nome) é fallback quando a resolução em disco via
+`tr_default` falha por caminhos irresolvíveis **ou** quando nenhum
+`meta.default` é descoberto em disco; o caminho normal é o JSON
+semeado em disco.
 
 ## Proibido no Rust
 
@@ -170,20 +176,28 @@ código Rust — se um dia precisar, é rotina `root` (regra acima).
   tarefa** — mudar comportamento, contrato, estrutura, função da
   stdlib, capacidade ou regra sem atualizar a doc competente é
   tarefa **incompleta**, no mesmo nível de não ter teste.
-- A doc de cada tema mora **fora daqui** (mapa em `AGENTS.md` →
-  "Documentação"): status/arquitetura no `PLAN.md`, linguagem e
-  contratos em `docs/FOGO*`, convenções no `AGENTS.md`, histórico
-  em `docs/SESSIONS/`. **Nunca** documentação de projeto neste
+- A doc de cada tema mora **fora daqui**: um fato tem **um** arquivo
+  dono (mapa completo em `AGENTS.md` → "Documentação") e os outros
+  só linkam, nunca repetem. **Nunca** documentação de projeto neste
   arquivo — só a regra.
 - Achou doc desatualizada ao mexer? Corrija na mesma tarefa —
   drift de doc é bug.
 
 ## Código limpo e modular no Rust
 
-- Responsabilidade nova = **arquivo/módulo novo**; nunca despejar
-  lógica nova num arquivo já grande/godfile.
-- Arquivo passando de ~800 linhas deve ser dividido por
-  responsabilidade (checagem de olho na revisão/auditoria por agentes).
+- **Responsabilidade única por arquivo:** cada arquivo `.rs` faz
+  **uma** responsabilidade nomeável em uma frase — se a descrição
+  precisar de "e" ("registro **e** rotinas", "seed **e** carga"),
+  a segunda responsabilidade vai para **arquivo/módulo novo**.
+  Responsabilidade nova nunca despejada num arquivo já grande.
+- **Teto de 600 linhas por arquivo de produção:** passou de 600,
+  dividir por responsabilidade **na mesma tarefa** (checagem de
+  olho na revisão/auditoria por agentes). Testes moram em módulo
+  `tests` separado (`#[cfg(test)] mod tests;`) e não contam para
+  o teto do arquivo de produção — mas teste inline que empurra o
+  arquivo para cima do teto é sinal de extrair o módulo de testes.
+  Arquivo entre 500–600 linhas só recebe mais código da **mesma**
+  responsabilidade.
 - Identificadores em inglês; comentários/docs em português.
 - Core sem GUI; erros tipados com `Display`/`Error` manuais localizados
   via `languages::Text` (sem dependência `thiserror`), sem `panic!`

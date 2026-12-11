@@ -2,7 +2,7 @@
 
 A documentação do projeto vive em `docs/`:
 
-- `PLAN.md` — plano, arquitetura e roadmap (fonte única de status);
+- `PLAN.md` — índice curto de documentos (donos em `STATUS.md`/`ARCH.md`);
 - `FOGO.md` — índice da linguagem Fogo → `FOGO/*.md`;
 - `SESSIONS/` — **este diretório**: um arquivo por sessão de trabalho
   (histórico narrado, não é fonte de status).
@@ -15,7 +15,7 @@ A documentação do projeto vive em `docs/`:
   próximos passos.
 - Ao concluir uma sessão/fase, criar ou atualizar o arquivo da sessão **na
   mesma tarefa** do código (ver regra no `AGENTS.md`).
-- Roadmap e checkboxes continuam no `PLAN.md`; aqui é o histórico narrado.
+- Roadmap e checkboxes continuam no `STATUS.md`; aqui é o histórico narrado.
 
 ## Índice
 
@@ -49,3 +49,6 @@ A documentação do projeto vive em `docs/`:
 - [2026-12-10 — Polimento pré-push da v2: diagnósticos via Text, gating estrito do register, -cp/major nos drivers, content_paths obrigatório](2026-12-10-v2-polish-details.md)
 - [2026-12-11 — Auditoria do RULES.md, correções por cluster e diagnóstico de performance (sem correções de perf)](2026-12-11-rules-audit-fixes-perf-diagnosis.md)
 - [2026-12-11 — Correções de performance: parser lazy/parse único, cache de dicionário, I/O em lote e ticks da GUI](2026-12-11-performance-fixes.md)
+- [2026-12-11 — Auditoria v2: filtro module na GUI, guardas Fogo, i18n 417, split PLAN→ARCH/STATUS/índice, Card 6 backlog, Card 9 publicar depois](2026-12-11-v2-audit-fixes.md)
+- [2026-12-11 — Teto de 600 + responsabilidade única (RULES.md), modularização dos godfiles, variáveis FOGUEIRA_HOME/NO_PORTABLE/meta.default e docs críticos](2026-12-11-godfile-600-modularization.md)
+- [2026-12-11 — Registro vira builtin direto (`function_export`/`function_call` sem capacidade), namespaces por união de capacidades do meta](2026-12-11-register-builtin-namespaces.md)

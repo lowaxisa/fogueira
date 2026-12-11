@@ -6,10 +6,10 @@ Módulo `crates/core/src/fogo/` (**implementado**):
 mod.rs        # FogoModule: carrega código, expõe call("search", ctx)
 lexer.rs      # tokens + posição (linha/coluna)
 ast.rs        # nós (Expr, Stmt)
-parser.rs     # recursive descent por precedência (cadeia or/and/comparação/...)
+parser/       # recursive descent por precedência: mod (cursor), guards (tetos), stmt, expr
 value.rs      # Value, truthiness, igualdade, conversões, Rc<RefCell> p/ list/map
-interp.rs     # avaliador tree-walking + escopos + limites
-stdlib.rs     # builtins puros + namespaces por capacidade (register/http/archive) (liga ao host Rust)
+interp/       # avaliador tree-walking: mod (exec/eval + escopos), call, index
+stdlib/       # builtins puros + registro (builtins diretos) + namespaces por capacidade: mod (helpers/path), pure, register, network, json (liga ao host Rust)
 fs_api.rs     # namespace fs escopado (root gravável / runtime read-only)
 super_api.rs  # process.spawn/kill/wait + http.download (só root aceito)
 error.rs      # FogoError com linha/coluna
@@ -20,6 +20,12 @@ error.rs      # FogoError com linha/coluna
 - Limites do interpretador: passos máximos (5_000_000) e profundidade de
   chamada (200). Tempo/tamanho de rede pertencem ao transporte do host
   (timeouts do `CurlClient`/`ReqwestClient`), não ao sandbox da linguagem.
+- Guardas de profundidade (erro tipado localizado, arquivo pulado com
+  log — nunca panic nem crescimento ilimitado): profundidade de parse
+  `MAX_PARSE_DEPTH = 640` (`parser/guards.rs`), altura da AST produzida
+  `MAX_AST_HEIGHT = 100` (`parser/guards.rs`) e profundidade de serialização
+  JSON `MAX_JSON_DEPTH = 256` (`stdlib/json.rs`, cobre dado construído em
+  runtime com ciclo, ex.: `a = []; push(a, a)`).
 - Integração de rede: o builtin `http` usa um `HttpClient` injetado
   (`crates/core/src/http/`: `mod.rs` com o contrato + helpers,
   `curl.rs`, `reqwest.rs`). Transporte padrão = `curl` do sistema
@@ -33,6 +39,8 @@ Todas as capacidades são implementadas sobre o registro genérico
 
 ```
 drivers.rs       # DriverRegistry: lê .f do disco, indexa por id/capacidade
+drivers/seed.rs  # tabela de seed do boot + ensure/force_default_drivers
+drivers/routines.rs # rotinas root (start_on_boot/routine) pelo mecanismo genérico
 sources/         # FogoSource -> trait ModSource (tipos normalizados)
 loaders/mod.rs   # FogoLoader -> LoaderPlan (+ content_paths)
 loaders/plan.rs  # executor de planos (libraries/files/processors)
@@ -43,9 +51,9 @@ minecraft/game.rs# FogoGame -> GamePlan
 - Defaults shipped em `crates/core/assets/drivers/{find,load,root}/*.f`
   (`misc/` nasce vazia no boot, sem arquivo shipped),
   incorporados com `include_str!` **só na tabela de seed** do boot
-  (`drivers.rs::ensure_default_drivers`); o runtime nunca os lê embutidos.
+  (`drivers/seed.rs::ensure_default_drivers`, reexportado em `drivers.rs`); o runtime nunca os lê embutidos.
   A recriação forçada de Configurações usa a mesma tabela sobrescrevendo
-  (`drivers.rs::force_default_drivers`).
+  (`drivers/seed.rs::force_default_drivers`).
 - Usuário: `<root>/drivers/{find,load,root,misc}/*.f` (semeados no
   boot); mesmo `id` sobrescreve o default anterior — dá para
   corrigir/adicionar sem recompilar.

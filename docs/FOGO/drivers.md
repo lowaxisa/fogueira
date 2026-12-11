@@ -88,13 +88,13 @@ sempre vira arquivo em disco. As configurações são **por usuário**
   `drivers/load/generic_runner.f` (meta `default = true`)
 - Jogo: `drivers/find/mojang.f`
 - Root/serviços: `drivers/root/{boot,routine}.f`; helpers exportados:
-  `drivers/root/utils.f` (capacidade `register`)
+  `drivers/root/utils.f` (sem capacidade nenhuma)
 
 Para usar rede no seu driver, declare a capacidade `network` no
 `meta()` (libera `http`/`archive`). Para exportar uma função sua
-para outros módulos chamarem (e vice-versa), declare a capacidade
-`register` e use `register.function_export([...])` /
-`register.function_call` — ver `contratos.md` §6.7. Código avulso/
+para outros módulos chamarem (e vice-versa), use os builtins
+diretos `function_export([...])` / `function_call` — nenhuma
+capacidade libera o registro — ver `contratos.md` §6.7. Código avulso/
 lib sua pode morar em `drivers/misc/` (o loader carimba a
 capacidade `module` nela automaticamente: ignorada como driver
 de domínio, acessível só pelo registro; declarar `module` em
