@@ -5,7 +5,7 @@
 //! transporte falso.
 
 use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::FogoModule;
@@ -14,7 +14,7 @@ use super::interp::{Env, env_define};
 use super::value::Value;
 use crate::http::{HttpClient, HttpRequest, HttpResponse};
 
-fn native<F>(f: F) -> Value
+pub(crate) fn native<F>(f: F) -> Value
 where
     F: Fn(Vec<Value>) -> Result<Value, FogoError> + 'static,
 {
@@ -122,16 +122,16 @@ fn core_register_call(
         .map_err(|e| err(format!("core.register_call: {register}.{function}: {e}")))
 }
 
-fn err(message: impl Into<String>) -> FogoError {
+pub(crate) fn err(message: impl Into<String>) -> FogoError {
     FogoError::runtime(message, 0, 0)
 }
 
-fn arg<'a>(args: &'a [Value], i: usize, ctx: &str) -> Result<&'a Value, FogoError> {
+pub(crate) fn arg<'a>(args: &'a [Value], i: usize, ctx: &str) -> Result<&'a Value, FogoError> {
     args.get(i)
         .ok_or_else(|| err(format!("{ctx}: argumento {} ausente", i + 1)))
 }
 
-fn as_string(value: &Value, ctx: &str) -> Result<String, FogoError> {
+pub(crate) fn as_string(value: &Value, ctx: &str) -> Result<String, FogoError> {
     match value {
         Value::Str(s) => Ok(s.to_string()),
         other => Err(err(format!(
@@ -377,96 +377,6 @@ fn tostring(value: &Value) -> String {
 fn log_line(level: &str, args: &[Value]) -> Result<Value, FogoError> {
     let parts = args.iter().map(tostring).collect::<Vec<_>>();
     eprintln!("[fogo] {level}: {}", parts.join(" "));
-    Ok(Value::Nil)
-}
-
-/// Resolve caminho relativo do `fs` dentro da raiz: componente absoluto
-/// ou `..` é erro (nada fora da raiz de dados).
-fn fs_resolve(root: &Path, rel: &str) -> Result<PathBuf, FogoError> {
-    let mut out = root.to_path_buf();
-    for component in Path::new(rel).components() {
-        match component {
-            Component::Normal(part) => out.push(part),
-            Component::CurDir => {}
-            _ => return Err(err(format!("fs: caminho fora da raiz: {rel}"))),
-        }
-    }
-    Ok(out)
-}
-
-fn fs_path_arg(root: &Path, args: &[Value], index: usize, ctx: &str) -> Result<PathBuf, FogoError> {
-    let rel = as_string(arg(args, index, ctx)?, ctx)?;
-    fs_resolve(root, &rel)
-}
-
-fn fs_read(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.read: caminho")?;
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| err(format!("fs.read: {}: {e}", path.display())))?;
-    Ok(Value::str(text))
-}
-
-fn fs_write(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.write: caminho")?;
-    let contents = as_string(arg(&args, 1, "fs.write:")?, "fs.write: conteúdo")?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| err(format!("fs.write: {}: {e}", parent.display())))?;
-    }
-    std::fs::write(&path, contents)
-        .map_err(|e| err(format!("fs.write: {}: {e}", path.display())))?;
-    Ok(Value::Nil)
-}
-
-fn fs_list(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.list: caminho")?;
-    let entries =
-        std::fs::read_dir(&path).map_err(|e| err(format!("fs.list: {}: {e}", path.display())))?;
-    let mut names: Vec<String> = entries
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    Ok(Value::list(names.into_iter().map(Value::str).collect()))
-}
-
-fn fs_exists(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.exists: caminho")?;
-    Ok(Value::Bool(path.exists()))
-}
-
-fn fs_mkdir(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.mkdir: caminho")?;
-    std::fs::create_dir_all(&path)
-        .map_err(|e| err(format!("fs.mkdir: {}: {e}", path.display())))?;
-    Ok(Value::Nil)
-}
-
-fn fs_remove(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let path = fs_path_arg(root, &args, 0, "fs.remove: caminho")?;
-    let removed = if path.is_dir() {
-        std::fs::remove_dir_all(&path)
-    } else {
-        std::fs::remove_file(&path)
-    };
-    removed.map_err(|e| err(format!("fs.remove: {}: {e}", path.display())))?;
-    Ok(Value::Nil)
-}
-
-fn fs_rename(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
-    let from = fs_path_arg(root, &args, 0, "fs.rename: origem")?;
-    let to = fs_path_arg(root, &args, 1, "fs.rename: destino")?;
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| err(format!("fs.rename: {}: {e}", parent.display())))?;
-    }
-    std::fs::rename(&from, &to).map_err(|e| {
-        err(format!(
-            "fs.rename: {} -> {}: {e}",
-            from.display(),
-            to.display()
-        ))
-    })?;
     Ok(Value::Nil)
 }
 
@@ -779,164 +689,6 @@ pub fn install(
     // Namespace `fs` só para drivers `root` aceitos (pasta +
     // capabilities declarada): caminhos relativos à raiz de dados.
     if let Some(root) = fs_root {
-        install_fs(globals, root);
+        super::fs_api::install_fs(globals, root);
     }
-}
-
-/// Instala o namespace `fs` (arquivos relativos a `root`) no escopo.
-/// Chamado na carga só p/ rotinas aceitas — ver `drivers::Driver::load`.
-pub fn install_fs(globals: &Env, root: PathBuf) {
-    let mut map = HashMap::new();
-    let root_read = root.clone();
-    map.insert(
-        "read".to_string(),
-        native(move |args| fs_read(&root_read, args)),
-    );
-    let root_write = root.clone();
-    map.insert(
-        "write".to_string(),
-        native(move |args| fs_write(&root_write, args)),
-    );
-    let root_list = root.clone();
-    map.insert(
-        "list".to_string(),
-        native(move |args| fs_list(&root_list, args)),
-    );
-    let root_exists = root.clone();
-    map.insert(
-        "exists".to_string(),
-        native(move |args| fs_exists(&root_exists, args)),
-    );
-    let root_mkdir = root.clone();
-    map.insert(
-        "mkdir".to_string(),
-        native(move |args| fs_mkdir(&root_mkdir, args)),
-    );
-    let root_remove = root.clone();
-    map.insert(
-        "remove".to_string(),
-        native(move |args| fs_remove(&root_remove, args)),
-    );
-    map.insert(
-        "rename".to_string(),
-        native(move |args| fs_rename(&root, args)),
-    );
-    env_define(globals, "fs", Value::map(map));
-}
-
-/// Registro de processos spawnados via super API (categoria `root`):
-/// handle opaco (`proc-N`) -> processo filho vivo.
-#[derive(Debug, Default)]
-pub struct ProcessRegistry {
-    pub children: std::cell::RefCell<std::collections::HashMap<String, std::process::Child>>,
-    pub next: std::cell::Cell<u64>,
-}
-
-/// Instala o namespace `process` (spawn/kill/wait) — super API, só
-/// para drivers `root` aceitos. `cwd` relativo à raiz de dados.
-pub fn install_process(globals: &Env, registry: Rc<ProcessRegistry>, root: PathBuf) {
-    let spawn_registry = registry.clone();
-    let spawn_root = root.clone();
-    let spawn = native(move |args| {
-        let argv_value = arg(&args, 0, "process.spawn: argv")?;
-        let Value::List(items) = argv_value else {
-            return Err(err("process.spawn: primeiro argumento deve ser list"));
-        };
-        let argv: Vec<String> = items
-            .borrow()
-            .iter()
-            .map(|item| as_string(item, "process.spawn: argv"))
-            .collect::<Result<_, _>>()?;
-        let Some(program) = argv.first() else {
-            return Err(err("process.spawn: argv vazio"));
-        };
-        let cwd = match args.get(1) {
-            Some(Value::Str(rel)) => fs_resolve(&spawn_root, rel)?,
-            _ => spawn_root.clone(),
-        };
-        let program_path = if Path::new(program).is_absolute() {
-            PathBuf::from(program)
-        } else {
-            cwd.join(program)
-        };
-        let mut cmd = std::process::Command::new(&program_path);
-        cmd.args(&argv[1..])
-            .current_dir(&cwd)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
-        crate::util::hide_console_window(&mut cmd);
-        let child = cmd
-            .spawn()
-            .map_err(|e| err(format!("process.spawn: {e}")))?;
-        let id = spawn_registry.next.get() + 1;
-        spawn_registry.next.set(id);
-        let handle = format!("proc-{id}");
-        spawn_registry
-            .children
-            .borrow_mut()
-            .insert(handle.clone(), child);
-        Ok(Value::str(handle))
-    });
-    let kill_registry = registry.clone();
-    let kill = native(move |args| {
-        let handle = as_string(
-            arg(&args, 0, "process.kill: handle")?,
-            "process.kill: handle",
-        )?;
-        let mut children = kill_registry.children.borrow_mut();
-        match children.get_mut(&handle) {
-            Some(child) => {
-                child
-                    .kill()
-                    .map_err(|e| err(format!("process.kill: {e}")))?;
-                let _ = child.wait();
-                children.remove(&handle);
-                Ok(Value::Bool(true))
-            }
-            None => Err(err(format!("process.kill: handle desconhecido '{handle}'"))),
-        }
-    });
-    let wait_registry = registry;
-    let wait = native(move |args| {
-        let handle = as_string(
-            arg(&args, 0, "process.wait: handle")?,
-            "process.wait: handle",
-        )?;
-        let mut child = wait_registry
-            .children
-            .borrow_mut()
-            .remove(&handle)
-            .ok_or_else(|| err(format!("process.wait: handle desconhecido '{handle}'")))?;
-        let status = child
-            .wait()
-            .map_err(|e| err(format!("process.wait: {e}")))?;
-        Ok(Value::Number(status.code().unwrap_or(-1) as f64))
-    });
-    let mut map = HashMap::new();
-    map.insert("spawn".to_string(), spawn);
-    map.insert("kill".to_string(), kill);
-    map.insert("wait".to_string(), wait);
-    env_define(globals, "process", Value::map(map));
-}
-
-/// Adiciona `http.download(url, destino, sha1?)` ao namespace `http`
-/// existente — super API, só para drivers `root` aceitos. Destino
-/// relativo à raiz de dados (cria pastas), hash conferido se dado.
-pub fn install_http_download(globals: &Env, http: Rc<dyn HttpClient>, root: PathBuf) {
-    let Some(Value::Map(map)) = super::interp::env_get(globals, "http") else {
-        return;
-    };
-    let download = native(move |args| {
-        let url = as_string(arg(&args, 0, "http.download: url")?, "http.download: url")?;
-        let dest = fs_path_arg(&root, &args, 1, "http.download: destino")?;
-        let sha1 = match args.get(2) {
-            Some(Value::Str(text)) if !text.is_empty() => Some(text.clone()),
-            _ => None,
-        };
-        crate::http::download_file(http.as_ref(), &url, &dest, sha1.as_deref())
-            .map_err(|e| err(format!("http.download: {e}")))?;
-        Ok(Value::Bool(true))
-    });
-    map.borrow_mut().insert("download".to_string(), download);
 }

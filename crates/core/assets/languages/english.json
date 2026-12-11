@@ -172,6 +172,7 @@
   "core.error.manifest_missing": "No manifest in {jar}: {error}",
   "core.error.manifest_read": "Failed to read manifest: {error}",
   "core.error.manifest_no_main_class": "No Main-Class in manifest of {jar}",
+  "core.error.java_major_missing": "Driver did not declare java_major",
   "core.error.processor_jar": "Processor jar missing: {jar}",
   "core.error.processor_run": "Failed to run processor {main}: {error}",
   "core.error.processor_exit": "Processor {main} exited with code {code}",

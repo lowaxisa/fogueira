@@ -171,6 +171,7 @@
   "core.error.manifest_missing": "Sin manifiesto en {jar}: {error}",
   "core.error.manifest_read": "No se pudo leer el manifiesto: {error}",
   "core.error.manifest_no_main_class": "Sin Main-Class en el manifiesto de {jar}",
+  "core.error.java_major_missing": "El driver no declaró java_major",
   "core.error.processor_jar": "Falta el jar del procesador: {jar}",
   "core.error.processor_run": "No se pudo ejecutar el procesador {main}: {error}",
   "core.error.processor_exit": "El procesador {main} salió con código {code}",

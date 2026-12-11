@@ -156,7 +156,7 @@ impl Driver {
         http: Rc<dyn HttpClient>,
         fs_root: Option<PathBuf>,
         calls: Rc<CallRegistry>,
-        processes: Rc<crate::fogo::stdlib::ProcessRegistry>,
+        processes: Rc<crate::fogo::super_api::ProcessRegistry>,
         subdir: &str,
         filepath: PathBuf,
     ) -> Result<Self> {
@@ -289,7 +289,7 @@ impl DriverRegistry {
     pub fn load(paths: &Paths, http: Rc<dyn HttpClient>) -> Result<Self> {
         let mut drivers: Vec<Driver> = Vec::new();
         let calls = Rc::new(CallRegistry::default());
-        let processes = Rc::new(crate::fogo::stdlib::ProcessRegistry::default());
+        let processes = Rc::new(crate::fogo::super_api::ProcessRegistry::default());
 
         for sub in USER_DIRS {
             let dir = paths.drivers_dir().join(sub);

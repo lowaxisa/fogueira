@@ -171,6 +171,7 @@
   "core.error.manifest_missing": "Aucun manifeste dans {jar} : {error}",
   "core.error.manifest_read": "Échec de la lecture du manifeste : {error}",
   "core.error.manifest_no_main_class": "Aucun Main-Class dans le manifeste de {jar}",
+  "core.error.java_major_missing": "Le driver n'a pas déclaré java_major",
   "core.error.processor_jar": "Jar du processeur manquant : {jar}",
   "core.error.processor_run": "Échec de l'exécution du processeur {main} : {error}",
   "core.error.processor_exit": "Le processeur {main} s'est terminé avec le code {code}",

@@ -328,11 +328,6 @@ impl Default for App {
         let default_loader_kind = driver_infos
             .iter()
             .find(|info| info.is_default && info.capabilities.iter().any(|cap| cap == "loader"))
-            .or_else(|| {
-                driver_infos
-                    .iter()
-                    .find(|info| info.capabilities.iter().any(|cap| cap == "loader"))
-            })
             .map(|info| info.id.clone())
             .unwrap_or_default();
         let mut app = Self {
@@ -541,11 +536,6 @@ impl App {
                 .driver_infos
                 .iter()
                 .find(|info| info.is_default && info.capabilities.iter().any(|cap| cap == "loader"))
-                .or_else(|| {
-                    self.driver_infos
-                        .iter()
-                        .find(|info| info.capabilities.iter().any(|cap| cap == "loader"))
-                })
                 .map(|info| info.id.clone())
                 .unwrap_or_default();
         }

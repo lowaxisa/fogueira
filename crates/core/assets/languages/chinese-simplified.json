@@ -171,6 +171,7 @@
   "core.error.manifest_missing": "{jar} 中没有清单文件: {error}",
   "core.error.manifest_read": "读取清单失败: {error}",
   "core.error.manifest_no_main_class": "{jar} 的清单中没有 Main-Class",
+  "core.error.java_major_missing": "驱动未声明 java_major",
   "core.error.processor_jar": "缺少处理器 jar: {jar}",
   "core.error.processor_run": "运行处理器 {main} 失败: {error}",
   "core.error.processor_exit": "处理器 {main} 以代码 {code} 退出",

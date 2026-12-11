@@ -7,10 +7,12 @@
 
 pub mod ast;
 pub mod error;
+pub mod fs_api;
 pub mod interp;
 mod lexer;
 mod parser;
 pub mod stdlib;
+pub mod super_api;
 pub mod value;
 
 use std::path::PathBuf;
@@ -89,11 +91,11 @@ impl FogoModule {
         &self,
         http: Rc<dyn HttpClient>,
         root: PathBuf,
-        processes: Rc<stdlib::ProcessRegistry>,
+        processes: Rc<super_api::ProcessRegistry>,
     ) {
-        stdlib::install_fs(&self.globals, root.clone());
-        stdlib::install_process(&self.globals, processes, root.clone());
-        stdlib::install_http_download(&self.globals, http, root);
+        fs_api::install_fs(&self.globals, root.clone());
+        super_api::install_process(&self.globals, processes, root.clone());
+        super_api::install_http_download(&self.globals, http, root);
     }
 
     /// Escopo global do módulo.

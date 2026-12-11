@@ -21,7 +21,7 @@ executa a mecânica estável (download, hash, extração, classpath, launch, UI)
 | `loader`   | `loader_versions`, `loader_plan`, `content_paths`? | `fabric.f`, `quilt.f`, `forge.f`, `neoforge.f` |
 | `runtime`  | `runtime_versions`, `runtime_flags`? | `temurin.f` |
 | `game`     | `game_versions`, `game_plan` | `mojang.f` |
-| `routines` | `start_on_start_on_boot(ctx)` (`boot.f`, todo boot), `routine(ctx)` (`routine.f`, a cada `routine_sleep_time` do meta) | `boot.f`, `routine.f` |
+| `routines` | `start_on_start_on_start_on_boot(ctx)` (`boot.f`, todo boot), `routine(ctx)` (`routine.f`, a cada `routine_sleep_time` do meta) | `boot.f`, `routine.f` |
 
 `meta()` é obrigatória em todo driver e declara `capabilities` (nomes
 granulares como `search` implicam `source`, por compatibilidade).

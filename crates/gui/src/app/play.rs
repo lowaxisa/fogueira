@@ -89,26 +89,42 @@ impl App {
                 None => match &java_override {
                     Some(path) => PathBuf::from(path),
                     None => {
-                        let major = instance
-                            .java_major_override
-                            .unwrap_or_else(|| installed.plan.java_major.unwrap_or(17));
-                        progress(tr_repl(
-                            Text::MsgJavaSearching,
-                            &texts,
-                            &[("major", major.to_string())],
-                        ));
-                        match fogueira_core::java::ensure_java(
-                            &paths,
-                            &http,
-                            major,
-                            java_provider.as_deref(),
-                        ) {
-                            Ok(path) => path,
-                            Err(err) => {
+                        // Major vem dos drivers (override da instância ou
+                        // plano de download); sem declaração, usa a JVM do
+                        // sistema — o Rust não fixa major nenhum.
+                        let major = instance.java_major_override.or(installed.plan.java_major);
+                        match major {
+                            Some(major) => {
+                                progress(tr_repl(
+                                    Text::MsgJavaSearching,
+                                    &texts,
+                                    &[("major", major.to_string())],
+                                ));
+                                match fogueira_core::java::ensure_java(
+                                    &paths,
+                                    &http,
+                                    major,
+                                    java_provider.as_deref(),
+                                ) {
+                                    Ok(path) => path,
+                                    Err(err) => {
+                                        progress(tr_repl(
+                                            Text::MsgJavaFallback,
+                                            &texts,
+                                            &[("error", err.to_string())],
+                                        ));
+                                        default_java()
+                                    }
+                                }
+                            }
+                            None => {
                                 progress(tr_repl(
                                     Text::MsgJavaFallback,
                                     &texts,
-                                    &[("error", err.to_string())],
+                                    &[(
+                                        "error",
+                                        tr(Text::CoreErrorJavaMajorMissing, &texts).to_string(),
+                                    )],
                                 ));
                                 default_java()
                             }
@@ -154,11 +170,9 @@ impl App {
                     return;
                 };
                 let loader = fogueira_core::loaders::FogoLoader::new(driver);
-                let loader_version = instance
-                    .loader
-                    .version
-                    .as_deref()
-                    .unwrap_or(instance.game_version.as_str());
+                // Sem versão escolhida, o driver decide (ctx vazio é
+                // válido: loader usa o que precisar do game_version).
+                let loader_version = instance.loader.version.as_deref().unwrap_or_default();
                 progress(tr_repl(
                     Text::MsgLoaderPlanLoading,
                     &texts,
@@ -198,18 +212,22 @@ impl App {
                     }
                 }
             };
-            let major = instance.java_major_override.unwrap_or_else(|| {
+            let major = instance.java_major_override.or_else(|| {
                 loader_plan
                     .as_ref()
                     .and_then(|plan| plan.java_major)
                     .or(installed.plan.java_major)
-                    .unwrap_or(17)
             });
             // Nenhum argumento Java mora no Rust: as flags (heap incluso)
             // são literais do driver de runtime (`runtime_flags`); os
-            // argumentos editados da instância vão depois deles.
-            let mut jvm_args =
-                fogueira_core::java::java_flags(&paths, &http, java_provider.as_deref(), major);
+            // argumentos editados da instância vão depois deles. Sem
+            // major declarado por driver nenhum, nenhuma flag extra.
+            let mut jvm_args = match major {
+                Some(major) => {
+                    fogueira_core::java::java_flags(&paths, &http, java_provider.as_deref(), major)
+                }
+                None => Vec::new(),
+            };
             jvm_args.extend(instance.java_args.iter().cloned());
             let spec = build_launch(
                 &paths,

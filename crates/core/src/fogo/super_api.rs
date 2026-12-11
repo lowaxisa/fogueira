@@ -1,0 +1,130 @@
+//! Super API dos drivers `root` (só instalada em root aceito):
+//! `process.spawn/kill/wait` e `http.download`. Extraído da stdlib
+//! pra manter cada arquivo com uma responsabilidade (RULES.md).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use super::fs_api::{fs_path_arg, fs_resolve};
+use super::interp::{Env, env_define, env_get};
+use super::stdlib::{arg, as_string, err, native};
+use super::value::Value;
+use crate::http::HttpClient;
+
+/// Registro de processos spawnados via super API (categoria `root`):
+/// handle opaco (`proc-N`) -> processo filho vivo.
+#[derive(Debug, Default)]
+pub struct ProcessRegistry {
+    pub children: std::cell::RefCell<std::collections::HashMap<String, std::process::Child>>,
+    pub next: std::cell::Cell<u64>,
+}
+
+/// Instala o namespace `process` (spawn/kill/wait) — super API, só
+/// para drivers `root` aceitos. `cwd` relativo à raiz de dados.
+pub fn install_process(globals: &Env, registry: Rc<ProcessRegistry>, root: PathBuf) {
+    let spawn_registry = registry.clone();
+    let spawn_root = root.clone();
+    let spawn = native(move |args| {
+        let argv_value = arg(&args, 0, "process.spawn: argv")?;
+        let Value::List(items) = argv_value else {
+            return Err(err("process.spawn: primeiro argumento deve ser list"));
+        };
+        let argv: Vec<String> = items
+            .borrow()
+            .iter()
+            .map(|item| as_string(item, "process.spawn: argv"))
+            .collect::<Result<_, _>>()?;
+        let Some(program) = argv.first() else {
+            return Err(err("process.spawn: argv vazio"));
+        };
+        let cwd = match args.get(1) {
+            Some(Value::Str(rel)) => fs_resolve(&spawn_root, rel)?,
+            _ => spawn_root.clone(),
+        };
+        let program_path = if Path::new(program).is_absolute() {
+            PathBuf::from(program)
+        } else {
+            cwd.join(program)
+        };
+        let mut cmd = std::process::Command::new(&program_path);
+        cmd.args(&argv[1..])
+            .current_dir(&cwd)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        crate::util::hide_console_window(&mut cmd);
+        let child = cmd
+            .spawn()
+            .map_err(|e| err(format!("process.spawn: {e}")))?;
+        let id = spawn_registry.next.get() + 1;
+        spawn_registry.next.set(id);
+        let handle = format!("proc-{id}");
+        spawn_registry
+            .children
+            .borrow_mut()
+            .insert(handle.clone(), child);
+        Ok(Value::str(handle))
+    });
+    let kill_registry = registry.clone();
+    let kill = native(move |args| {
+        let handle = as_string(
+            arg(&args, 0, "process.kill: handle")?,
+            "process.kill: handle",
+        )?;
+        let mut children = kill_registry.children.borrow_mut();
+        match children.get_mut(&handle) {
+            Some(child) => {
+                child
+                    .kill()
+                    .map_err(|e| err(format!("process.kill: {e}")))?;
+                let _ = child.wait();
+                children.remove(&handle);
+                Ok(Value::Bool(true))
+            }
+            None => Err(err(format!("process.kill: handle desconhecido '{handle}'"))),
+        }
+    });
+    let wait_registry = registry;
+    let wait = native(move |args| {
+        let handle = as_string(
+            arg(&args, 0, "process.wait: handle")?,
+            "process.wait: handle",
+        )?;
+        let mut child = wait_registry
+            .children
+            .borrow_mut()
+            .remove(&handle)
+            .ok_or_else(|| err(format!("process.wait: handle desconhecido '{handle}'")))?;
+        let status = child
+            .wait()
+            .map_err(|e| err(format!("process.wait: {e}")))?;
+        Ok(Value::Number(status.code().unwrap_or(-1) as f64))
+    });
+    let mut map = HashMap::new();
+    map.insert("spawn".to_string(), spawn);
+    map.insert("kill".to_string(), kill);
+    map.insert("wait".to_string(), wait);
+    env_define(globals, "process", Value::map(map));
+}
+
+/// Adiciona `http.download(url, destino, sha1?)` ao namespace `http`
+/// existente — super API, só para drivers `root` aceitos. Destino
+/// relativo à raiz de dados (cria pastas), hash conferido se dado.
+pub fn install_http_download(globals: &Env, http: Rc<dyn HttpClient>, root: PathBuf) {
+    let Some(Value::Map(map)) = env_get(globals, "http") else {
+        return;
+    };
+    let download = native(move |args| {
+        let url = as_string(arg(&args, 0, "http.download: url")?, "http.download: url")?;
+        let dest = fs_path_arg(&root, &args, 1, "http.download: destino")?;
+        let sha1 = match args.get(2) {
+            Some(Value::Str(text)) if !text.is_empty() => Some(text.clone()),
+            _ => None,
+        };
+        crate::http::download_file(http.as_ref(), &url, &dest, sha1.as_deref())
+            .map_err(|e| err(format!("http.download: {e}")))?;
+        Ok(Value::Bool(true))
+    });
+    map.borrow_mut().insert("download".to_string(), download);
+}

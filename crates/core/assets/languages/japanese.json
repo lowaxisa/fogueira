@@ -171,6 +171,7 @@
   "core.error.manifest_missing": "{jar} にマニフェストがありません: {error}",
   "core.error.manifest_read": "マニフェストを読み取れませんでした: {error}",
   "core.error.manifest_no_main_class": "{jar} のマニフェストに Main-Class がありません",
+  "core.error.java_major_missing": "ドライバーが java_major を宣言していません",
   "core.error.processor_jar": "プロセッサ jar が見つかりません: {jar}",
   "core.error.processor_run": "プロセッサ {main} の実行に失敗しました: {error}",
   "core.error.processor_exit": "プロセッサ {main} がコード {code} で終了しました",

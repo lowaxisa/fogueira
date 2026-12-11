@@ -171,6 +171,7 @@
   "core.error.manifest_missing": "Sem manifesto em {jar}: {error}",
   "core.error.manifest_read": "Falha ao ler manifesto: {error}",
   "core.error.manifest_no_main_class": "Sem Main-Class no manifesto de {jar}",
+  "core.error.java_major_missing": "Driver não declarou java_major",
   "core.error.processor_jar": "Jar do processor ausente: {jar}",
   "core.error.processor_run": "Falha ao rodar processor {main}: {error}",
   "core.error.processor_exit": "Processor {main} saiu com código {code}",

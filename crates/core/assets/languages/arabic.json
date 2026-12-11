@@ -171,6 +171,7 @@
   "core.error.manifest_missing": "لا يوجد بيان في {jar}: {error}",
   "core.error.manifest_read": "فشل قراءة البيان: {error}",
   "core.error.manifest_no_main_class": "لا يوجد Main-Class في بيان {jar}",
+  "core.error.java_major_missing": "لم يعلن المشغل عن java_major",
   "core.error.processor_jar": "jar المعالج مفقود: {jar}",
   "core.error.processor_run": "فشل تشغيل المعالج {main}: {error}",
   "core.error.processor_exit": "خرج المعالج {main} برمز {code}",

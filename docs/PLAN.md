@@ -499,7 +499,7 @@ function game_versions(ctx) -> [ { id, type, url, sha1? } ] end
 function game_plan(ctx) -> plan end              -- client/libraries/assets/args
 
 -- capacidade root (implementada, serviço de background + super API)
-function start_on_boot(ctx) -> nil end          -- todo boot, meta start_on_boot=true (boot.f)
+function start_on_start_on_boot(ctx) -> nil end          -- todo boot, meta start_on_boot=true (boot.f)
 function routine(ctx) -> nil end       -- meta is_routine=true + routine_sleep_time (routine.f)
 ```
 

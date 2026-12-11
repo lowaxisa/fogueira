@@ -171,6 +171,7 @@
   "core.error.manifest_missing": "Нет манифеста в {jar}: {error}",
   "core.error.manifest_read": "Не удалось прочитать манифест: {error}",
   "core.error.manifest_no_main_class": "Нет Main-Class в манифесте {jar}",
+  "core.error.java_major_missing": "Драйвер не объявил java_major",
   "core.error.processor_jar": "Отсутствует jar процессора: {jar}",
   "core.error.processor_run": "Не удалось запустить процессор {main}: {error}",
   "core.error.processor_exit": "Процессор {main} завершился с кодом {code}",

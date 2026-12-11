@@ -171,6 +171,7 @@
   "core.error.manifest_missing": "Kein Manifest in {jar}: {error}",
   "core.error.manifest_read": "Manifest konnte nicht gelesen werden: {error}",
   "core.error.manifest_no_main_class": "Kein Main-Class im Manifest von {jar}",
+  "core.error.java_major_missing": "Treiber hat java_major nicht deklariert",
   "core.error.processor_jar": "Prozessor-Jar fehlt: {jar}",
   "core.error.processor_run": "Prozessor {main} konnte nicht ausgeführt werden: {error}",
   "core.error.processor_exit": "Prozessor {main} endete mit Code {code}",

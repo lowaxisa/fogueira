@@ -14,7 +14,7 @@ nem roda processos. **Exceção:** a categoria `root` (§6.6) recebe o
 | `loader`   | `loader_versions`, `loader_plan`; `content_paths` (opc.) |
 | `runtime`  | `runtime_versions`; `runtime_flags` (opc.) |
 | `game`     | `game_versions`, `game_plan` |
-| `routines` | `start_on_start_on_boot(ctx)` (todo boot); `routine(ctx)` (periódico, `routine_sleep_time` do meta) |
+| `routines` | `start_on_start_on_start_on_boot(ctx)` (todo boot); `routine(ctx)` (periódico, `routine_sleep_time` do meta) |
 
 ### 6.1 `meta()` (obrigatória)
 
@@ -238,7 +238,7 @@ Drivers em `drivers/root/*.f` são **roots**: serviços com a super API
 super API, roda `start_on_boot`/`routine` (se declarar no meta) e pode
 expor funções ao registro. Arquivos shipped:
 
-- **`boot.f`** — meta `start_on_boot = true`; `start_on_boot(ctx)` roda **em todo boot**, depois da semeadura
+- **`boot.f`** — meta `start_on_boot = true`; `start_on_start_on_boot(ctx)` roda **em todo boot**, depois da semeadura
   de defaults e antes de a GUI carregar idiomas/configurações.
 - **`routine.f`** — meta `is_routine = true` + `routine_sleep_time`;
   `routine(ctx)` roda **a cada `routine_sleep_time`** (do
