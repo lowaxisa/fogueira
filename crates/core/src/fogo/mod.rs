@@ -93,9 +93,15 @@ impl FogoModule {
         root: PathBuf,
         processes: Rc<super_api::ProcessRegistry>,
     ) {
-        fs_api::install_fs(&self.globals, root.clone());
+        fs_api::install_fs(&self.globals, root.clone(), false);
         super_api::install_process(&self.globals, processes, root.clone());
         super_api::install_http_download(&self.globals, http, root);
+    }
+
+    /// Visão read-only da pasta das JVMs (`fs` sem escrita) — drivers
+    /// com capacidade `runtime`: veem a fundo, não mexem, não executam.
+    pub fn install_java_view(&self, java_root: PathBuf) {
+        fs_api::install_fs(&self.globals, java_root, true);
     }
 
     /// Escopo global do módulo.

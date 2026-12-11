@@ -22,7 +22,7 @@ nem roda processos. **Exceção:** a categoria `root` (§6.6) recebe o
 return {
   id = "modrinth",                -- único, minúsculo
   name = "Modrinth",              -- exibição
-  capabilities = ["source"],      -- source | loader | runtime | runtime-load | game | root
+  capabilities = ["source"],      -- source | loader | runtime | runtime | game | root
   kinds = ["mod", "resourcepack", "shader", "modpack", "datapack"], -- só source
   routine_sleep_time = 30000,            -- só routines: período de routine(ctx)
 }

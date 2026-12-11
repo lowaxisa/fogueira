@@ -686,9 +686,24 @@ pub fn install(
     };
     env_define(globals, "archive", archive_ns);
 
+    // `path.exists`: sonda read-only de existência (qualquer driver).
+    // Não lê conteúdo nem lista: leitura/escrita é do `fs` (root).
+    let mut path_map = HashMap::new();
+    path_map.insert(
+        "exists".to_string(),
+        native(|args| {
+            let p = as_string(
+                arg(&args, 0, "path.exists: caminho")?,
+                "path.exists: caminho",
+            )?;
+            Ok(Value::Bool(std::path::Path::new(&p).exists()))
+        }),
+    );
+    env_define(globals, "path", Value::map(path_map));
+
     // Namespace `fs` só para drivers `root` aceitos (pasta +
     // capabilities declarada): caminhos relativos à raiz de dados.
     if let Some(root) = fs_root {
-        super::fs_api::install_fs(globals, root);
+        super::fs_api::install_fs(globals, root, false);
     }
 }

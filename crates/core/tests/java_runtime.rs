@@ -84,8 +84,8 @@ fn flags_vem_do_driver_de_runtime() {
     // emparelhado pelo id — o núcleo não fixa nenhum argumento Java.
     let runtime = FogoRuntime::new(
         registry
-            .by_id_and_capability("temurin", "runtime-load")
-            .expect("driver temurin load"),
+            .java_load_driver("temurin")
+            .expect("driver load do runtime"),
     );
     let flags = runtime.flags(17).expect("flags do driver");
     assert!(flagscontains(&flags, "-Xms2G"));

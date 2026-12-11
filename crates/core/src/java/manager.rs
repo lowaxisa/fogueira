@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crate::error::{FogueiraError, Result};
+use crate::fogo::value::Value;
 use crate::http::{HttpClient, HttpRequest, sha256_hex};
 use crate::languages::Text;
 use crate::paths::Paths;
@@ -210,6 +211,136 @@ pub fn ensure_runtime(
         .ok_or_else(|| crate::languages::err(paths, Text::CoreErrorRuntimeNoExe, &[]))
 }
 
+fn java_exe_name() -> &'static str {
+    if cfg!(windows) { "java.exe" } else { "java" }
+}
+
+/// Caminhos prováveis de executável Java do sistema (mecânica genérica,
+/// sem nome de fornecedor): `$JAVA_HOME/bin`, cada entrada do `PATH` e,
+/// por SO, as raízes padrão de JVM enumeradas um nível (filho/bin +
+/// filho/Contents/Home/bin pelo layout macOS). Quem escolhe entre eles
+/// é o driver detector (`load/runtime.f`), não este código.
+fn java_candidate_paths() -> Vec<PathBuf> {
+    let exe = java_exe_name();
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut push = |path: PathBuf| {
+        if !out.contains(&path) {
+            out.push(path);
+        }
+    };
+    if let Ok(home) = std::env::var("JAVA_HOME")
+        && !home.trim().is_empty()
+    {
+        push(PathBuf::from(home).join("bin").join(exe));
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            push(dir.join(exe));
+        }
+    }
+    let roots: Vec<PathBuf> = if cfg!(windows) {
+        ["ProgramFiles", "ProgramFiles(x86)"]
+            .iter()
+            .filter_map(|var| std::env::var_os(var).map(PathBuf::from))
+            .collect()
+    } else if cfg!(target_os = "macos") {
+        vec![
+            PathBuf::from("/Library/Java/JavaVirtualMachines"),
+            PathBuf::from("/opt/homebrew/opt"),
+            PathBuf::from("/usr/local/opt"),
+        ]
+    } else {
+        vec![PathBuf::from("/usr/lib/jvm"), PathBuf::from("/opt")]
+    };
+    for root in roots {
+        push(root.join("bin").join(exe));
+        if let Ok(entries) = std::fs::read_dir(&root) {
+            for entry in entries.flatten() {
+                let dir = entry.path();
+                if dir.is_dir() {
+                    push(dir.join("bin").join(exe));
+                    push(dir.join("Contents").join("Home").join("bin").join(exe));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Major a partir da saída de `java -version` (formatos HotSpot comuns:
+/// `"1.8.0_392"` → 8, `"17.0.9"` → 17). Mecanismo de leitura, sem
+/// conhecimento de fornecedor.
+fn parse_java_major(output: &str) -> Option<u32> {
+    let after = output.split("version ").nth(1)?;
+    let after = after.trim_start_matches(['"', ' ']);
+    let token: String = after
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '_')
+        .collect();
+    let mut parts = token
+        .split(['.', '_'])
+        .filter_map(|p| p.parse::<u32>().ok());
+    let first = parts.next()?;
+    if first == 1 {
+        parts.next()
+    } else {
+        Some(first)
+    }
+}
+
+fn exe_java_major(exe: &Path) -> Option<u32> {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("-version");
+    crate::util::hide_console_window(&mut cmd);
+    let output = cmd.output().ok()?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    parse_java_major(&text)
+}
+
+/// Detector genérico (`load`, capacidade `runtime`, meta `default`):
+/// o driver escolhe o executável (pasta das JVMs fundo via `fs`
+/// read-only + candidatos de sistema); o núcleo só confere o major
+/// com `-version` antes de aceitar. Só devolve caminho — nunca roda
+/// JVM por conta própria.
+fn detect_system_java(
+    registry: &crate::drivers::DriverRegistry,
+    paths: &Paths,
+    major: u32,
+) -> Option<PathBuf> {
+    let driver = registry.default_java_detector()?;
+    let mut ctx = std::collections::HashMap::new();
+    ctx.insert("major".to_string(), Value::Number(major as f64));
+    ctx.insert("os".to_string(), Value::str(runtime_os().to_string()));
+    ctx.insert("arch".to_string(), Value::str(runtime_arch().to_string()));
+    ctx.insert(
+        "java_dir".to_string(),
+        Value::str(paths.java().to_string_lossy().into_owned()),
+    );
+    ctx.insert(
+        "candidates".to_string(),
+        Value::list(
+            java_candidate_paths()
+                .iter()
+                .map(|path| Value::str(path.to_string_lossy().into_owned()))
+                .collect(),
+        ),
+    );
+    let value = driver.call("java_exe", Value::map(ctx)).ok()?;
+    let Value::Str(path) = value else {
+        return None;
+    };
+    let exe = PathBuf::from(&*path);
+    if exe_java_major(&exe) == Some(major) {
+        Some(exe)
+    } else {
+        None
+    }
+}
+
 pub fn ensure_java(
     paths: &Paths,
     http: &Rc<dyn HttpClient>,
@@ -220,6 +351,13 @@ pub fn ensure_java(
         return Ok(exe);
     }
     let registry = crate::drivers::DriverRegistry::load(paths, http.clone())?;
+    // Sem provedor pinado, uma JVM de sistema detectada pelo driver
+    // genérico (`load/runtime.f`) vale antes de baixar outra.
+    if provider.is_none()
+        && let Some(exe) = detect_system_java(&registry, paths, major)
+    {
+        return Ok(exe);
+    }
     let driver = match provider {
         Some(id) => registry
             .by_id(id)
@@ -260,18 +398,39 @@ pub fn java_flags(
         .and_then(|id| registry.by_id(id))
         .filter(|driver| driver.has_capability("runtime"))
         .or_else(|| registry.first_with_capability("runtime"));
-    // Flags vêm do par `load` (capacidade `runtime-load`) do mesmo
-    // provedor, emparelhado pelo id do meta; sem par, o próprio driver
-    // de download responde (driver único download+load continua válido).
-    let driver = download_driver.and_then(|driver| {
-        registry
-            .by_id_and_capability(&driver.id, "runtime-load")
-            .or(Some(driver))
-    });
+    // Flags vêm do par `load` do mesmo provedor (mesmo id na pasta
+    // `load`) ou do runner genérico marcado `default`; sem par, o
+    // próprio driver de download responde (driver único continua válido).
+    let driver =
+        download_driver.and_then(|driver| registry.java_load_driver(&driver.id).or(Some(driver)));
     match driver {
         Some(driver) => super::runtime::FogoRuntime::new(driver)
             .flags(major)
             .unwrap_or_default(),
         None => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parseia_major_do_version() {
+        assert_eq!(parse_java_major("java version \"1.8.0_392\""), Some(8));
+        assert_eq!(
+            parse_java_major("openjdk version \"17.0.9\" 2023-10-17"),
+            Some(17)
+        );
+        assert_eq!(
+            parse_java_major("openjdk version \"21\" 2023-09-19"),
+            Some(21)
+        );
+        assert_eq!(
+            parse_java_major("Picked up JAVA_TOOL_OPTIONS: -Xmx1G\nopenjdk version \"11.0.2\""),
+            Some(11)
+        );
+        assert_eq!(parse_java_major("sem versão nenhuma aqui"), None);
+        assert_eq!(parse_java_major(""), None);
     }
 }

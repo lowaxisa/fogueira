@@ -80,8 +80,8 @@ const DEFAULT_FILES: &[(&str, &str, &str)] = &[
     ),
     (
         "load",
-        "temurin.f",
-        include_str!("../assets/drivers/load/temurin.f"),
+        "generic_runner.f",
+        include_str!("../assets/drivers/load/generic_runner.f"),
     ),
     (
         "root",
@@ -202,8 +202,16 @@ impl Driver {
         // e as declarações de serviço (start_on_boot/is_routine).
         let is_root =
             subdir == "root" && capabilities.iter().any(|capability| capability == "root");
-        if is_root && let Some(root) = fs_root {
+        if is_root && let Some(root) = fs_root.clone() {
             module.install_super_api(http.clone(), root, processes);
+        } else if capabilities
+            .iter()
+            .any(|capability| capability == "runtime")
+            && let Some(root) = fs_root.clone()
+        {
+            // Drivers `runtime` veem fundo a pasta das JVMs (read-only,
+            // escopada a <raiz>/java): olham, devolvem caminho, não mexem.
+            module.install_java_view(root.join("java"));
         }
         let start_on_boot = is_root && meta_bool("start_on_boot");
         let is_routine = is_root && meta_bool("is_routine");
@@ -306,11 +314,7 @@ impl DriverRegistry {
                 let Ok(source) = std::fs::read_to_string(&file) else {
                     continue;
                 };
-                let fs_root = if sub == "root" {
-                    Some(paths.root().to_path_buf())
-                } else {
-                    None
-                };
+                let fs_root = Some(paths.root().to_path_buf());
                 match Driver::load(
                     &source,
                     http.clone(),
@@ -410,6 +414,35 @@ impl DriverRegistry {
         self.drivers
             .iter()
             .find(|driver| driver.id == id && driver.has_capability(capability))
+    }
+
+    /// Par de load de um runtime: driver da pasta `load` com capacidade
+    /// `runtime` do mesmo id do download; sem par por id, o marcado
+    /// `default = true` no meta (o runner genérico).
+    pub fn java_load_driver(&self, download_id: &str) -> Option<&Driver> {
+        self.drivers
+            .iter()
+            .find(|driver| {
+                driver.subdir == "load"
+                    && driver.has_capability("runtime")
+                    && driver.id == download_id
+            })
+            .or_else(|| {
+                self.drivers.iter().find(|driver| {
+                    driver.subdir == "load" && driver.has_capability("runtime") && driver.is_default
+                })
+            })
+    }
+
+    /// Detector genérico de JVM: driver `load` com capacidade
+    /// `runtime`, `default = true` no meta e função `java_exe`.
+    pub fn default_java_detector(&self) -> Option<&Driver> {
+        self.drivers.iter().find(|driver| {
+            driver.subdir == "load"
+                && driver.has_capability("runtime")
+                && driver.is_default
+                && driver.has_function("java_exe")
+        })
     }
 
     pub fn with_capability(&self, capability: &str) -> Vec<&Driver> {

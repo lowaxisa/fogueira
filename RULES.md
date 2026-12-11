@@ -34,8 +34,12 @@ Só três categorias, todas em `drivers/<categoria>/`:
     não escolheu um (o init vanilla). O Rust resolve pelo meta,
     nunca por nome.
   - Pares download/load do mesmo provedor (ex.: JVM) vivem um em
-    `find/` e outro em `load/` com o **mesmo `id`** no meta; o núcleo
-    emparelha pelo id, sem conhecer nome nenhum.
+    `find/` e outro em `load/`; o núcleo emparelha pelo `id` do meta
+    ou pelo runner genérico marcado `default = true`
+    (`generic_runner.f`), sem conhecer nome nenhum. Drivers com a
+    capacidade `runtime` enxergam a pasta das JVMs a fundo em
+    somente-leitura (`fs` escopado a `java/`, com `list_recursive`):
+    olham e devolvem caminho — não executam nada nem mexem em nada.
 - **`root/`** — a super API (detalhe abaixo). Inclui a libzinha
   `utils.f` com helpers exportados pra qualquer driver poder chamar
   via `core.register_call` e não repetir código.

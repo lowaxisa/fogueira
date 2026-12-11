@@ -65,6 +65,42 @@ fn fs_list(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
     Ok(Value::list(names.into_iter().map(Value::str).collect()))
 }
 
+/// Lista recursiva (relativo a `root`, separador `/`) — "ver a fundo":
+/// p/ drivers `runtime` olharem a pasta das JVMs sem poder mexer nela.
+fn fs_list_recursive(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
+    let base = fs_path_arg(root, &args, 0, "fs.list_recursive: caminho")?;
+    let mut out: Vec<String> = Vec::new();
+    let mut stack: Vec<(PathBuf, String)> = vec![(base.clone(), String::new())];
+    while let Some((dir, prefix)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut children: Vec<(PathBuf, String)> = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let rel = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            children.push((entry.path(), rel.clone()));
+            out.push(rel);
+        }
+        children.sort();
+        // Pilha LIFO: empilha reverso p/ sair em ordem.
+        for item in children.into_iter().rev() {
+            if item.0.is_dir() {
+                stack.push(item);
+            }
+        }
+        if out.len() > 4096 {
+            break;
+        }
+    }
+    out.sort();
+    Ok(Value::list(out.into_iter().map(Value::str).collect()))
+}
+
 fn fs_exists(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
     let path = fs_path_arg(root, &args, 0, "fs.exists: caminho")?;
     Ok(Value::Bool(path.exists()))
@@ -106,42 +142,50 @@ fn fs_rename(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
 }
 
 /// Instala o namespace `fs` (arquivos relativos a `root`) no escopo.
-/// Chamado na carga só p/ rotinas aceitas — ver `drivers::Driver::load`.
-pub fn install_fs(globals: &Env, root: PathBuf) {
+/// `read_only` omite write/mkdir/remove/rename (visão das JVMs p/
+/// drivers `runtime`: olha fundo, não mexe).
+pub fn install_fs(globals: &Env, root: PathBuf, read_only: bool) {
     let mut map = HashMap::new();
     let root_read = root.clone();
     map.insert(
         "read".to_string(),
         native(move |args| fs_read(&root_read, args)),
     );
-    let root_write = root.clone();
-    map.insert(
-        "write".to_string(),
-        native(move |args| fs_write(&root_write, args)),
-    );
     let root_list = root.clone();
     map.insert(
         "list".to_string(),
         native(move |args| fs_list(&root_list, args)),
+    );
+    let root_recursive = root.clone();
+    map.insert(
+        "list_recursive".to_string(),
+        native(move |args| fs_list_recursive(&root_recursive, args)),
     );
     let root_exists = root.clone();
     map.insert(
         "exists".to_string(),
         native(move |args| fs_exists(&root_exists, args)),
     );
-    let root_mkdir = root.clone();
-    map.insert(
-        "mkdir".to_string(),
-        native(move |args| fs_mkdir(&root_mkdir, args)),
-    );
-    let root_remove = root.clone();
-    map.insert(
-        "remove".to_string(),
-        native(move |args| fs_remove(&root_remove, args)),
-    );
-    map.insert(
-        "rename".to_string(),
-        native(move |args| fs_rename(&root, args)),
-    );
+    if !read_only {
+        let root_write = root.clone();
+        map.insert(
+            "write".to_string(),
+            native(move |args| fs_write(&root_write, args)),
+        );
+        let root_mkdir = root.clone();
+        map.insert(
+            "mkdir".to_string(),
+            native(move |args| fs_mkdir(&root_mkdir, args)),
+        );
+        let root_remove = root.clone();
+        map.insert(
+            "remove".to_string(),
+            native(move |args| fs_remove(&root_remove, args)),
+        );
+        map.insert(
+            "rename".to_string(),
+            native(move |args| fs_rename(&root, args)),
+        );
+    }
     env_define(globals, "fs", Value::map(map));
 }
