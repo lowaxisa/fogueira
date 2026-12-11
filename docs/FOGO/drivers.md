@@ -69,27 +69,11 @@ tem padrão hardcoded de reserva.
 - **Loops grandes:** o interpretador tem limites de passos/recursão; faça o
   trabalho pesado (download/hash/extração) no host, via plano.
 
-## Drivers default e o boot
+## Pastas, seed e boot
 
-Os `.f` do projeto ficam em `crates/core/assets/drivers/` no repositório
-(os JSONs de idioma, em `crates/base/assets/languages/`), mas
-**nada vem embutido no runtime**: na primeira execução, o boot escreve os
-arquivos default daquela versão do build em `<raiz>/drivers/`
-(`find/`, `load/`, `root/`) — qualquer arquivo que faltar
-é recriado no próximo boot (nunca sobrescreve os do usuário já existentes;
-a tela Configurações tem "Forçar recriação dos drivers padrão" para quem
-quer sobrescrever). A partir daí o registro só lê do disco. A mesma regra
-vale para os JSONs de idioma semeados em `languages/` — padrão/embutido
-sempre vira arquivo em disco. As configurações são **por usuário**
-(`users/<owner>/settings.json`) e não são semeadas.
-
-- Fontes: `drivers/find/modrinth.f`
-- Loaders: `drivers/load/{vanilla,fabric,quilt,forge,neoforge}.f`
-- Runtime: download em `drivers/find/temurin.f`; flags/detecção em
-  `drivers/load/generic_runner.f` (meta `default = true`)
-- Jogo: `drivers/find/mojang.f`
-- Root/serviços: `drivers/root/{boot,routine}.f`; helpers exportados:
-  `drivers/root/utils.f` (sem capacidade nenhuma)
+A semeadura, as categorias e os drivers shipped são mecânica do núcleo:
+ver [`docs/ARCH.md`](../ARCH.md) §5.7 e
+[`integracao-no-nucleo.md`](integracao-no-nucleo.md).
 
 Para usar rede no seu driver, declare a capacidade `network` no
 `meta()` (libera `http`/`archive`). Para exportar uma função sua

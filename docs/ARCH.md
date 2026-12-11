@@ -9,8 +9,8 @@
 > Regras de estado (quem pode saber o quê): [`RULES.md`](../RULES.md).
 > Convenções, comandos e como retomar: [`AGENTS.md`](../AGENTS.md).
 > Contratos/capacidades/linguagem Fogo (dono único):
-> [`docs/FOGO/contratos.md`](FOGO/contratos.md) e o índice
-> [`docs/FOGO.md`](FOGO.md).
+> [`docs/FOGO/contratos.md`](FOGO/contratos.md) e
+> [`docs/FOGO/visao-geral.md`](FOGO/visao-geral.md).
 
 ## 1. Visão
 
@@ -47,7 +47,7 @@ foco em:
 | Async       | `std::thread` + `mpsc`           | Jobs/downloads na GUI e no núcleo; o Fogo é `Rc` (não-`Send`). |
 | HTTP        | `curl` do sistema; `reqwest` opcional | Sem build scripts por padrão; TLS do SO. |
 | JSON        | `serde`/`serde_json`             | Manifestos e configs. |
-| Drivers     | **Fogo** (`.f`, ver `docs/FOGO.md`) | Todo o que varia (fontes, loaders, runtimes) é descrito em linguagem própria; o Rust executa o que não muda. |
+| Drivers     | **Fogo** (`.f`, ver `docs/FOGO/visao-geral.md`) | Todo o que varia (fontes, loaders, runtimes) é descrito em linguagem própria; o Rust executa o que não muda. |
 | Arquivos    | `zip`, `tar`, `flate2`           | Jars, modpacks `.mrpack`, JVM `.zip`. |
 | Hash        | `sha1`, `sha2`                   | Verificação de downloads (Mojang usa SHA-1). |
 | Erros       | tipados manuais no core (`Display`/`Error` via `languages::Text`, sem `thiserror`) | Erros localizados do domínio. |
@@ -75,11 +75,10 @@ com padrão voltado a performance:
 
 - **Eclipse Temurin (HotSpot/OpenJDK):** padrão recomendado — JIT maduro,
   melhor *throughput* e compatibilidade ampla.
-- **GraalVM CE (HotSpot):** opcional para quem quer JIT otimizado;
-  validar compatibilidade por versão de MC (proposta, **não shipped** —
-  só viraria via driver `.f` novo).
-- **OpenJ9 (Semeru):** possível para quem prioriza RAM, mas **não** é o
-  padrão (throughput menor) nem shipped hoje (idem: driver `.f` novo).
+- **GraalVM CE (HotSpot):** opcional para JIT otimizado; exigiria um
+  driver de runtime novo, validado por versão de MC.
+- **OpenJ9 (Semeru):** possível para quem prioriza RAM, mas o throughput
+  menor o deixa fora do padrão; também exigiria driver novo.
 - **jlink:** é sobre **tamanho**, não desempenho; fora do escopo por ora.
 
 Além da distribuição, o desempenho depende das flags da JVM. Quem declara
@@ -117,7 +116,7 @@ Provedores/endpoints sugeridos:
 fogueira/
 ├── Cargo.toml                workspace
 ├── AGENTS.md                 guia rápido (auto-carregado pelo opencode)
-├── docs/PLAN.md              índice de documentos (este conjunto)
+├── docs/                     ARCH.md, STATUS.md, FOGO/ e SESSIONS/
 ├── crates/
 │   ├── base/                 fogueira-base (lib: paths, erros, i18n, HTTP, logging)
 │   ├── fogo/                 fogueira-fogo (lib: linguagem dos drivers)
@@ -155,7 +154,7 @@ http/
 ../assets/languages/     # 9 JSONs shipped (english é o meta.default)
 ```
 
-`crates/fogo/src` (pacote `fogueira-fogo`, ver `docs/FOGO.md`):
+`crates/fogo/src` (pacote `fogueira-fogo`, ver `docs/FOGO/visao-geral.md`):
 
 ```
 lib.rs                   # FogoModule: carregar .f e chamar funções do contrato
@@ -210,7 +209,7 @@ content/
   find/                  # mojang.f, temurin.f, modrinth.f
   load/                  # vanilla.f, fabric.f, quilt.f, forge.f, neoforge.f, generic_runner.f
   root/                  # boot.f, routine.f, utils.f
-# runtime (não shipped): <raiz>/drivers/misc/ criada vazia no boot — libs do usuário, ganham `module` no loader
+# <raiz>/drivers/misc/: criada vazia no boot — libs do usuário, ganham `module` no loader
 ```
 
 ### 3.3 Árvore da GUI (`crates/gui/src`)
@@ -271,11 +270,11 @@ dono único delas — aqui só o ponteiro).
 
 ## 4. Layout de dados em disco
 
-Raiz (portátil padrão): pasta `fogueira/` ao lado do exe — tudo fica nela,
-inclusive o temp HTTP (`cache/http-tmp`); nenhum caminho absoluto é
-persistido por padrão. Fora do modo portátil (`FOGUEIRA_NO_PORTABLE=1`,
-modo dev): `FOGUEIRA_HOME` ou `ProjectDirs`
-(Windows: `%APPDATA%\Fogueira\...`).
+Raiz de dados, por precedência: `FOGUEIRA_HOME` quando definida; senão a
+pasta `fogueira/` ao lado do exe (modo portátil, desligável com
+`FOGUEIRA_NO_PORTABLE=1`); senão `ProjectDirs`
+(Windows: `%APPDATA%\Fogueira\...`). Tudo fica na raiz, inclusive o temp
+HTTP (`cache/http-tmp`); nenhum caminho absoluto é persistido por padrão.
 
 ```
 <root>/
@@ -354,9 +353,8 @@ núcleo executa as etapas abaixo (download, hash, extração, launch).
 6. Verificação por SHA-1 e tamanho; pular o que já existe e está válido.
 7. Progresso agregado (bytes baixados / total, itens concluídos).
 
-Observação: downloads idempotentes (pula o que já existe e está
-válido). Retomada parcial (`.part`/Range) **não implementada** —
-hoje o host baixa o corpo inteiro e escreve o destino.
+O download é idempotente (pula o que já existe e está válido): o host
+baixa o corpo inteiro e escreve no destino.
 
 ### 5.3 Launch vanilla
 
@@ -371,12 +369,10 @@ hoje o host baixa o corpo inteiro e escreve o destino.
    editáveis da instância +
    `-Djava.library.path`/`-cp`/`-Dminecraft.launcher.*` conforme venham nos
    version JSONs via drivers (`version`, `brand`).
-5. **Game args:** `arguments.game` substituindo:
-   `${auth_player_name}`, `${version_name}`, `${game_directory}`,
-   `${assets_root}`, `${assets_index_name}`, `${auth_uuid}`,
-   `${auth_access_token}`, `${user_type}`, `${version_type}`,
-   `${clientid}`, `${auth_xuid}`. Resolução customizada fica desligada:
-   as rules que pedem `--width`/`--height` não casam (sem feature).
+5. **Game args:** `arguments.game` com o vocabulário de placeholders do
+   contrato ([`docs/FOGO/contratos.md`](FOGO/contratos.md) §6.5). Resolução
+   customizada fica desligada: as rules que pedem `--width`/`--height` não
+   casam (sem feature).
 6. **Spawn:** `std::process::Command` (+ threads para stdio), capturar
    stdout/stderr e emendar no console da UI (streaming). Registrar código
    de saída.
@@ -469,13 +465,13 @@ formatos específicos: carrega o driver, chama a função da capacidade e execut
 mecânica estável. **Contrato completo (assinaturas, `ctx`, tipos por
 capacidade): [`docs/FOGO/contratos.md`](FOGO/contratos.md) §6 — dono
 único; nada de contrato duplicado aqui.** Linguagem, stdlib e
-implementação: [`docs/FOGO.md`](FOGO.md).
+implementação: [`docs/FOGO/visao-geral.md`](FOGO/visao-geral.md).
 
 | Capacidade | Driver | O que o `.f` descreve | O Rust executa |
 |------------|--------|-----------------------|----------------|
 | `source`   | Modrinth (shipped `find/modrinth.f`) | busca/projeto/versões/arquivos | baixar/instalar conteúdo |
 | `loader`   | vanilla (init, shipped `load/vanilla.f`), Fabric, Quilt, Forge, NeoForge (`load/`) | versões + plano (libs/files/processors/args) | merge de version JSON, download, processors, launch |
-| `runtime`  | Temurin shipped (`find/temurin.f` download + `load/generic_runner.f` lado load); GraalVM/OpenJ9 só possíveis/propostos (não shipped) | versões de JVM + URLs + flags padrão (`runtime_flags`) | baixar/extrair/selecionar `java`, aplicar flags |
+| `runtime`  | Temurin (`find/temurin.f` download + `load/generic_runner.f` lado load); GraalVM/OpenJ9 exigiriam driver novo | versões de JVM + URLs + flags padrão (`runtime_flags`) | baixar/extrair/selecionar `java`, aplicar flags |
 | `game`     | manifesto Mojang (shipped `find/mojang.f`) | lista/JSON de versões | instalar/lançar |
 | `root`     | serviços shipped `root/boot.f`, `root/routine.f` | `start_on_boot`/`routine` + super API | chamar no boot/timer, com `fs`/`process`/`http.download` gated |
 
@@ -514,16 +510,14 @@ só conhece os tipos normalizados
 - **Segredos:** nunca no `.f`; usar `env.get("FOGUEIRA_...")` (só envs com esse
   prefixo são expostas).
 - **Root (`root/`):** serviço de background **sempre chamado** —
-  `boot.f` roda via `start_on_boot` em todo boot (depois da semeadura, antes da GUI carregar
-  idioma/configurações); `routine.f` roda a cada `routine_sleep_time` do
-  `meta()` no tick da GUI — o shipped declara **30000 ms**; **5000 ms**
-  é só o fallback do host (`DEFAULT_ROUTINE_INTERVAL_MS`) quando o
-  `meta()` não declara `routine_sleep_time`. Só é aceito como root quem
-  está em `root/` **e** declara `root` nas `capabilities` — só
-  ele recebe a super API (`fs`, `process`, `http.download`). Regras do
-  registro (builtins)/`module` e da migração em `.f`:
-  [`RULES.md`](../RULES.md) e
-  [`docs/FOGO/contratos.md`](FOGO/contratos.md) §6.6–§6.7.
+  `boot.f` roda via `start_on_boot` em todo boot (depois da semeadura,
+  antes da GUI carregar idioma/configurações); `routine.f` roda a cada
+  `routine_sleep_time` do `meta()` no tick da GUI. Só é aceito como root
+  quem está em `root/` **e** declara `root` nas `capabilities` — só ele
+  recebe a super API (`fs`, `process`, `http.download`). Intervalo shipped/
+  fallback, registro (builtins), `module` e migração em `.f`:
+  [`docs/FOGO/contratos.md`](FOGO/contratos.md) §6.6–§6.7 e
+  [`RULES.md`](../RULES.md).
 
 #### Costura e linguagem (ponteiros — sem duplicar contrato)
 
@@ -543,7 +537,7 @@ só conhece os tipos normalizados
   (só lê do disco se `None`; a recriação forçada invalida antes).
 - **Limites do Fogo** (guarda de profundidade/altura/JSON, erro tipado
   localizado): tetos e mecânica em
-  [`docs/FOGO/implementacao.md`](FOGO/implementacao.md) §8 — dono único;
+  [`docs/FOGO/implementacao.md`](FOGO/implementacao.md) — dono único;
   aqui só o ponteiro.
 - **Proibido** ramificar no núcleo por nome de driver/fonte/loader: ids
   vêm dos dados (`meta()`/registro). Exceção consciente: nomes de
@@ -555,10 +549,10 @@ só conhece os tipos normalizados
 
 - Formato **`.mrpack`**: zip com `modrinth.index.json`
   (`files[]` com `path`, `downloads[]`, `hashes`, `env`) + `overrides/`.
-- **Implementado** (`content/mod.rs::install_modpack` + página Explorar):
-  cria instância, deriva MC/loader das `dependencies` (genérico: tira o
-  sufixo `-loader` e confirma o driver `loader` no registro), baixa `files`
-  com SHA-1 e extrai `overrides`/`client-overrides`.
+- O host (`content/mod.rs::install_modpack` + página Explorar) cria a
+  instância, deriva MC/loader das `dependencies` (genérico: tira o sufixo
+  `-loader` e confirma o driver `loader` no registro), baixa `files` com
+  SHA-1 e extrai `overrides`/`client-overrides`.
 
 ## 6. GUI / UX (inspirada no SKLauncher)
 
@@ -626,5 +620,7 @@ versão são próprias (`content/version_range.rs`, estilo Maven + `~`/`^`).
 Dependências comentadas no `Cargo.toml` da raiz (`tracing`, `tokio`,
 `anyhow`, `semver`) seguem **não ativadas** — só entram quando um uso real
 pedir. Build multiplataforma via `build.ps1` (ícone `fire_icon` embutido,
-`LICENSES.md` regenerado, saídas em `dist/`); comandos em
+`LICENSES.md` regenerado, saídas em `dist/`; `-Release` detecta a versão do
+`Cargo.toml`, compila Windows+Linux e monta `dist/release-v<versão>/` com
+binários, hashes, licenças e notas da tag); comandos em
 [`AGENTS.md`](../AGENTS.md) §Comandos — dono único dos comandos.

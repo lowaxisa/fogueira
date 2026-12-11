@@ -1,4 +1,4 @@
-## 6. Contratos de API dos drivers (por capacidade)
+# 6. Contratos de API dos drivers (por capacidade)
 
 `meta()` é obrigatória. Ela declara **quais capacidades** o driver implementa; o
 host instala um adaptador Rust para cada uma e valida os retornos.
@@ -258,10 +258,14 @@ function game_plan(ctx) -> plan end                              -- obrigatória
 ```
 
 - O driver já filtra `rules` (libraries/args inaplicáveis não entram no plano)
-  e achata args (strings e `{rules, value}`). O host substitui placeholders
-  (`${classpath}`, `${auth_player_name}` etc.), baixa/verifica tudo, extrai
-  natives do classifier do SO e lança. A URL de cada objeto de asset é
-  montada do modelo `objects_url` do plano (`{prefix}`/`{hash}`).
+  e achata args (strings e `{rules, value}`). O host substitui os
+  placeholders `${auth_player_name}`, `${version_name}`, `${game_directory}`,
+  `${assets_root}`, `${assets_index_name}`, `${auth_uuid}`,
+  `${auth_access_token}`, `${user_type}`, `${version_type}`, `${clientid}`,
+  `${auth_xuid}`, `${classpath}`, `${natives_directory}`, `${launcher_name}` e
+  `${launcher_version}`; depois baixa/verifica tudo, extrai natives do
+  classifier do SO e lança. A URL de cada objeto de asset é montada do modelo
+  `objects_url` do plano (`{prefix}`/`{hash}`).
 - Versões legadas (pré-1.13) não têm `arguments`: nelas o driver do jogo
   divide a string `minecraftArguments` em `game_args` (`jvm_args` fica
   vazio; o trio `-cp`/`${classpath}`/main class é declarado pelo loader
@@ -315,12 +319,11 @@ não suporta nativamente, sem recompilar — a válvula de escape se a
 API genérica do Rust ficar velha demais.
 
 **Super API:** só esta categoria recebe `fs`, `process`,
-`http.download` e `path.exists` (sonda absoluta read-only) da stdlib,
-com caminhos relativos à raiz de dados (`..`/absoluto = erro no `fs`;
-symlink que escapa da raiz também é erro). `http.download` é da
+`http.download` e `path.exists` da stdlib. Escopos e operações são os de
+[`stdlib.md`](stdlib.md) (dono do namespace). `http.download` é da
 capacidade `root` (escreve arquivo) e independe de `network`;
-`http.request`/`get` e `archive.json_at` são da capacidade
-`network`, declarada à parte.
+`http.request`/`get` e `archive.json_at` são da capacidade `network`,
+declarada à parte.
 
 ### 6.7 Registro entre módulos (builtins diretos)
 

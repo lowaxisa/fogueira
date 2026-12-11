@@ -5,7 +5,7 @@
 > [`docs/ARCH.md`](ARCH.md); regras de estado em
 > [`RULES.md`](../RULES.md); convenções/comandos/retomada em
 > [`AGENTS.md`](../AGENTS.md); histórico narrado em
-> [`docs/SESSIONS/`](SESSIONS/README.md) (nunca fonte de status).
+> [`docs/SESSIONS/`](SESSIONS/convencoes.md) (nunca fonte de status).
 
 > Princípio: tudo que **varia** (fontes, loaders, runtimes, jogo) é driver
 > `.f`; o núcleo Rust executa o que **não muda**. A stdlib do Fogo cresce
@@ -109,7 +109,7 @@ usuário em 9 idiomas (**417 chaves por idioma** em paridade); exe único
 portátil (respeitando `FOGUEIRA_HOME`/`FOGUEIRA_NO_PORTABLE` no bootstrap
 e na resolução de raiz); guardas de profundidade do Fogo (parser/AST/JSON com tetos e
 erro tipado localizado — tetos em
-[`docs/FOGO/implementacao.md`](FOGO/implementacao.md) §8); código modularizado
+[`docs/FOGO/implementacao.md`](FOGO/implementacao.md)); código modularizado
 por responsabilidade única, teto de 600 linhas por arquivo de produção
 (`RULES.md`) — nenhum `.rs` de produção acima do teto. Namespaces
 resolvidos por união de capacidades do `meta()` (`network`/`root`/
@@ -163,6 +163,8 @@ resolvidos por união de capacidades do `meta()` (`network`/`root`/
   plano (args normalizados, Java 8), mas o cliente antigo espera os
   assets em layout de recursos (`--assetsDir`), não na loja hasheada —
   falta ao host instalar a cópia virtual/de recursos dessas eras.
+- Downloads não têm retomada parcial (`.part`/Range): o corpo inteiro é
+  baixado e escrito no destino.
 - Portabilidade pressupõe: escrita na pasta do exe, `curl` no PATH,
   internet nos primeiros downloads. Caches de driver de GPU/SO e
   preferências do processo do jogo (JVM) ficam fora do controle do app.

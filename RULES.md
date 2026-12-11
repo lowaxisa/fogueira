@@ -7,8 +7,8 @@
 > **Este arquivo só tem regras de estado** (quem pode saber o quê,
 > o que é proibido, o que é obrigatório). Documentação do projeto
 > (arquitetura, status, exemplos, contratos detalhados) **nunca**
-> mora aqui — vive em `docs/PLAN.md`, `docs/STATUS.md`,
-`docs/ARCH.md`, `docs/FOGO*` e `AGENTS.md`.
+> mora aqui — vive em `docs/STATUS.md`, `docs/ARCH.md`, `docs/FOGO/`,
+`docs/SESSIONS/` e `AGENTS.md`.
 
 ## Seguir as regras é obrigatório (e fiscalizado por leitura)
 
@@ -186,6 +186,15 @@ código Rust — se um dia precisar, é rotina `root` (regra acima).
   dono (mapa completo em `AGENTS.md` → "Documentação") e os outros
   só linkam, nunca repetem. **Nunca** documentação de projeto neste
   arquivo — só a regra.
+- **Um documento, um tema:** cada arquivo de doc trata de **um** assunto
+  nomeável. Se a descrição precisar de "e" ("release **e** arquitetura",
+  "drivers **e** GUI"), divida em arquivos por tema e linke entre eles;
+  nunca fale de dois assuntos diferentes no mesmo documento.
+- **Docs fatiadas e sem índice:** a documentação é dividida por tema em
+  arquivos `.md` com nome **descritivo** do assunto, dentro da pasta geral
+  do assunto quando ela existir (ex.: `docs/FOGO/`, `docs/SESSIONS/`).
+  Não criar arquivo-índice (`PLAN`, `README` de listagem, sumário): cada
+  arquivo cobre seu tema e linka diretamente os documentos relacionados.
 - Achou doc desatualizada ao mexer? Corrija na mesma tarefa —
   drift de doc é bug.
 

@@ -1,4 +1,4 @@
-## 5. Biblioteca padrão (fornecida pelo host)
+# 5. Biblioteca padrão (fornecida pelo host)
 
 Builtins puros (`len`, `type`, `tostring`, `tonumber`, `push`, `keys`,
 `range`, `error`, `assert` e os namespaces `json`/`str`/`url`/`env`/
@@ -90,8 +90,8 @@ não aceitos nem recebem o namespace.
 > visão read-only `fs`/`path` dos drivers `runtime` e a rede
 > (`http`/`archive`) de quem declara `network`; namespaces de
 > capacidade só existem pós-meta p/ quem os declara. `env.get`
-> restrito a `FOGUEIRA_*`; limites do interpretador de passos (5_000_000 nós
-> avaliados) e profundidade de chamada (200) para evitar loops/abuso. Tempo
-> e tamanho de rede ficam no transporte do host (`HttpClient`: timeouts do
-> curl/reqwest), não no interpretador.
+> restrito a `FOGUEIRA_*`; limites do interpretador em
+> [`implementacao.md`](implementacao.md). Tempo e tamanho de rede ficam no
+> transporte do host (`HttpClient`: timeouts do curl/reqwest), não no
+> interpretador.
 
