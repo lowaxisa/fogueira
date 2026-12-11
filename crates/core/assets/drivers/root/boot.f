@@ -9,7 +9,7 @@
 
 function meta()
   return { id = "migrations", name = "Migrations (root)",
-           capabilities = ["root", "register"], start_on_boot = true }
+           capabilities = ["root"], start_on_boot = true }
 end
 
 function metas()
@@ -46,7 +46,7 @@ function start_on_boot(ctx)
         // Stem via lib do root (utils.f); fallback inline se sumir.
         stem = ""
         try
-          stem = register.function_call("utils", "stem_of", [name])
+          stem = function_call("utils", "stem_of", [name])
         except err2
           for i, part in parts do
             if i < len(parts) - 1 then
@@ -144,7 +144,7 @@ function migrate_instances()
             if type(data) == "map" then
               folder = nil
               try
-                folder = register.function_call("utils", "slug", [tostring(data.name)])
+                folder = function_call("utils", "slug", [tostring(data.name)])
               except err3
                 folder = str.replace(str.lower(tostring(data.name)), " ", "-")
               end

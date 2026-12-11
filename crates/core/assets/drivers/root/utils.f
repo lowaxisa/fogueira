@@ -1,16 +1,16 @@
-// Libzinha de helpers (sem poder de `root`: só `register` no meta):
-// funções exportadas pro registro pra qualquer módulo com
-// `register` poder reaproveitar via
-// register.function_call("utils", "<função>", [args]) sem repetir
+// Libzinha de helpers (sem poder de `root` e sem capacidade
+// nenhuma): funções exportadas pro registro pra qualquer módulo
+// poder reaproveitar via
+// function_call("utils", "<função>", [args]) sem repetir
 // código. Não roda no boot nem é serviço — só biblioteca. Função
 // exportada recebe call_filepath/call_fileregister do chamador antes
 // dos argumentos.
 
-register.function_export(["probe", "stem_of", "slug"])
+function_export(["probe", "stem_of", "slug"])
 
 function meta()
   return { id = "utils", name = "Utils (root)",
-           capabilities = ["register"] }
+           capabilities = [] }
 end
 
 // Diagnóstico: quem chamou, de onde.

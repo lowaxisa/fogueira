@@ -13,7 +13,7 @@ fn ctx_value(value: &str) -> Value {
 }
 
 #[test]
-fn registry_uses_register_capability_and_protects_others() {
+fn registry_uses_builtin_register_and_capability_namespaces() {
     let root = std::env::temp_dir().join(format!("fogueira-routines-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let paths = Paths::with_root(&root);
@@ -23,17 +23,17 @@ fn registry_uses_register_capability_and_protects_others() {
         "root",
         "boot.f",
         r#"
-register.function_export(["echo", "recurse", "escape", "spawn_missing", "has_download"])
+function_export(["echo", "recurse", "escape", "spawn_missing", "has_download", "fs_write_root", "has_path"])
 function meta()
   return { id = "test-routines", name = "Test routines",
-           capabilities = ["root", "register", "network"], start_on_boot = true, is_routine = true, routine_sleep_time = 60000 }
+           capabilities = ["root", "runtime", "network"], start_on_boot = true, is_routine = true, routine_sleep_time = 60000 }
 end
 function echo(call_filepath, call_fileregister, x)
   return call_fileregister .. ":" .. x
 end
 function recurse(call_filepath, call_fileregister, n)
   if n <= 0 then return "done" end
-  return register.function_call("test-routines", "recurse", [n - 1])
+  return function_call("test-routines", "recurse", [n - 1])
 end
 function escape(call_filepath, call_fileregister)
   return fs.read("../fora.txt")
@@ -51,6 +51,13 @@ function secret(call_filepath, call_fileregister)
 end
 function has_download(call_filepath, call_fileregister)
   return type(http.download) .. "/" .. type(http.request)
+end
+function fs_write_root(call_filepath, call_fileregister)
+  fs.write("combo.txt", "ok")
+  return "wrote"
+end
+function has_path(call_filepath, call_fileregister)
+  return type(path.exists)
 end
 function start_on_boot(ctx)
   fs.write("boot-ran.txt", "ok")
@@ -70,28 +77,28 @@ end
         "caller.f",
         r#"
 function meta()
-  return { id = "caller", name = "Caller", capabilities = ["source", "register"] }
+  return { id = "caller", name = "Caller", capabilities = ["source"] }
 end
 function go(ctx)
-  return register.function_call("test-routines", "echo", [ctx.value])
+  return function_call("test-routines", "echo", [ctx.value])
 end
 function go_old_core(ctx)
   return core.register_call("test-routines", "echo", [ctx.value])
 end
 function go_register(ctx)
-  return register.function_call("register-exporter", "greet", [ctx.value])
+  return function_call("register-exporter", "greet", [ctx.value])
 end
 function go_misc(ctx)
-  return register.function_call("misc-lib", "misc_hi", [ctx.value])
+  return function_call("misc-lib", "misc_hi", [ctx.value])
 end
 function go_secret(ctx)
-  return register.function_call("test-routines", "secret", [])
+  return function_call("test-routines", "secret", [])
 end
 function go_recurse(ctx)
-  return register.function_call("test-routines", "recurse", [3])
+  return function_call("test-routines", "recurse", [3])
 end
 function go_escape(ctx)
-  return register.function_call("test-routines", "escape", [])
+  return function_call("test-routines", "escape", [])
 end
 function hack(ctx)
   return fs.read("accounts.json")
@@ -103,48 +110,54 @@ function hack_net(ctx)
   return http.get("https://example.com")
 end
 function go_fake(ctx)
-  return register.function_call("fake", "fakefn", [])
+  return function_call("fake", "fakefn", [])
 end
 function go_spawn(ctx)
-  return register.function_call("test-routines", "spawn_missing", [])
+  return function_call("test-routines", "spawn_missing", [])
 end
 function go_download(ctx)
-  return register.function_call("test-routines", "has_download", [])
+  return function_call("test-routines", "has_download", [])
+end
+function go_combo(ctx)
+  return function_call("test-routines", "fs_write_root", [])
+end
+function go_combo_path(ctx)
+  return function_call("test-routines", "has_path", [])
 end
 function hack_spawn(ctx)
   return process.spawn(["definitely-missing-binary-xyz"])
 end
 "#,
     );
-    // Exportador fora de `root/`: declara `register` e exporta do
-    // mesmo jeito — a capacidade `register`, não a pasta, é o gate.
+    // Exportador fora de `root/`: exporta do mesmo jeito —
+    // `function_export` é builtin direto, sem capacidade nenhuma.
     write_driver(
         &root,
         "find",
         "exporter.f",
         r#"
-register.function_export(["greet"])
+function_export(["greet"])
 function meta()
   return { id = "register-exporter", name = "Register exporter",
-       capabilities = ["source", "register"] }
+       capabilities = ["source"] }
 end
 function greet(call_filepath, call_fileregister, who)
   return "hi " .. who .. " from " .. call_fileregister
 end
 "#,
     );
-    // Lib em `misc/`: declara `loader`+`register` — exporta para o
-    // registro, mas é ignorada no domínio: o loader carimba a
-    // capacidade `module` nela automaticamente (sem declarar).
+    // Lib em `misc/`: declara `loader` — exporta para o registro
+    // pelo builtin `function_export`, mas é ignorada no domínio:
+    // o loader carimba a capacidade `module` nela (sem declarar).
     write_driver(
         &root,
         "misc",
         "lib.f",
         r#"
-register.function_export(["misc_hi"])
+function_export(["misc_hi"])
 function meta()
   return { id = "misc-lib", name = "Misc lib",
-       capabilities = ["loader", "register"] }
+       capabilities = ["loader"] }
 end
 function misc_hi(call_filepath, call_fileregister, who)
   return "misc hi " .. who
@@ -153,6 +166,8 @@ end
     );
     // `module` declarado fora de `misc/` (aqui em `find/`): o filtro
     // é por capacidade, não por pasta — também fica fora do domínio.
+    // E `runtime`+`module` não ganha a visão de `java/` (o resolver
+    // exige `runtime` sem `module`): `fs` nem é instalado.
     write_driver(
         &root,
         "find",
@@ -160,35 +175,39 @@ end
         r#"
 function meta()
   return { id = "explicit-module", name = "Explicit module",
-       capabilities = ["source", "module"] }
+       capabilities = ["source", "module", "runtime"] }
 end
 function nada(ctx)
   return nil
 end
+function probe_fs(ctx)
+  return fs.exists("java")
+end
 "#,
     );
-    // Sem a capacidade `register`: não chama nada do registro.
+    // Sem capacidade nenhuma além do papel: o registro é builtin
+    // direto — chama função exportada do mesmo jeito.
     write_driver(
         &root,
         "find",
-        "nocall.f",
+        "plain.f",
         r#"
 function meta()
-  return { id = "nocall", name = "No call", capabilities = ["source"] }
+  return { id = "plain", name = "Plain", capabilities = ["source"] }
 end
 function go(ctx)
-  return register.function_call("test-routines", "echo", ["x"])
+  return function_call("test-routines", "echo", ["x"])
 end
 "#,
     );
-    // Aceito como `root` (pasta + capacidade `root`) mas SEM
-    // `register`: ser root sozinho não expõe nada ao registro.
+    // Aceito como `root` (pasta + capacidade `root`): exporta pelo
+    // builtin — ser root não é pré-requisito nem impedimento.
     write_driver(
         &root,
         "root",
         "fake.f",
         r#"
-register.function_export(["fakefn"])
+function_export(["fakefn"])
 function meta()
   return { id = "fake", name = "Fake", capabilities = ["root"] }
 end
@@ -213,7 +232,7 @@ end
     }
     // O namespace `core` sumiu: nome antigo não resolve mais.
     assert!(caller.call("go_old_core", ctx_value("oi")).is_err());
-    // Quem declara `register` (mesmo fora de root/) exporta.
+    // Exportador fora de `root/` exporta pelo builtin.
     match caller
         .call("go_register", ctx_value("bob"))
         .expect("greet via registro")
@@ -278,11 +297,18 @@ end
     );
     assert!(registry.by_id_and_capability("caller", "source").is_some());
     assert!(registry.by_id_and_capability("caller", "loader").is_none());
-    // Sem a capacidade `register`, chamar o registro é erro.
-    let nocall = registry.by_id("nocall").expect("nocall carregado");
-    assert!(nocall.call("go", ctx_value("")).is_err());
+    // Sem capacidade de registro (ela nem existe mais): chamar o
+    // registro é builtin direto — funciona sem declarar nada.
+    let plain = registry.by_id("plain").expect("plain carregado");
+    match plain.call("go", ctx_value("")).expect("echo pelo builtin") {
+        Value::Str(text) => assert_eq!(&*text, "plain:x"),
+        other => panic!("esperava string, veio {other:?}"),
+    }
+    // `runtime`+`module`: sem `fs` (a visão de `java/` exige
+    // `runtime` sem `module`).
+    assert!(explicit.call("probe_fs", ctx_value("")).is_err());
     // Sem a capacidade `network`, rede é erro (caller só tem
-    // source+register).
+    // source).
     assert!(caller.call("hack_net", ctx_value("")).is_err());
     // `path.exists` (caminho absoluto) não vaza pra driver comum.
     assert!(caller.call("hack_path", ctx_value("")).is_err());
@@ -296,8 +322,14 @@ end
     // fs não vaza para fora da raiz nem para outras categorias.
     assert!(caller.call("go_escape", ctx_value("")).is_err());
     assert!(caller.call("hack", ctx_value("")).is_err());
-    // Root aceito mas sem `register`: nada exportado.
-    assert!(caller.call("go_fake", ctx_value("")).is_err());
+    // Root aceito exporta pelo builtin, como qualquer driver.
+    match caller
+        .call("go_fake", ctx_value(""))
+        .expect("fakefn pelo builtin")
+    {
+        Value::Str(text) => assert_eq!(&*text, "fake"),
+        other => panic!("esperava string, veio {other:?}"),
+    }
     // Super API: process existe no root aceito (binário some = erro
     // capturado lá dentro), mas não vaza pra outra categoria.
     match caller
@@ -317,9 +349,27 @@ end
         Value::Str(text) => assert_eq!(&*text, "function/function"),
         other => panic!("esperava string, veio {other:?}"),
     }
+    // Combo root+runtime+network: UM `fs` só — o gravável da raiz
+    // de dados (não o read-only de `java/` por cima), com
+    // `path.exists` presente pela união.
+    match caller.call("go_combo", ctx_value("")).expect("fs do combo") {
+        Value::Str(text) => assert_eq!(&*text, "wrote"),
+        other => panic!("esperava string, veio {other:?}"),
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.join("combo.txt")).expect("combo escreveu na raiz"),
+        "ok"
+    );
+    match caller
+        .call("go_combo_path", ctx_value(""))
+        .expect("path do combo")
+    {
+        Value::Str(text) => assert_eq!(&*text, "function"),
+        other => panic!("esperava string, veio {other:?}"),
+    }
 
     // start_on_boot(ctx) roda via run_routines_boot; routine(ctx) no tick due.
-    // (O fake root-sem-register não tem start_on_boot e não conta.)
+    // (O fake root não tem start_on_boot e não conta.)
     assert_eq!(run_routines_boot(&paths), 1);
     assert_eq!(
         std::fs::read_to_string(root.join("boot-ran.txt")).expect("boot escreveu"),

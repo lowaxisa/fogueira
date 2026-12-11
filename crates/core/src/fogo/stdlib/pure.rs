@@ -9,11 +9,13 @@ use super::{arg, as_string, err, log_line, map_of, native, tostring};
 use crate::languages::{Text, tr_default};
 
 /// Instala os builtins puros no escopo global (`len`, `push`,
-/// `json.*`, `str.*`, …) — de todos, sem gate. Namespaces por
-/// capacidade (`register`, `http`/`archive`, `fs`, `process`, `path`)
-/// são **presence-gated** e instalados pelo host antes do topo do
-/// módulo, a partir das capacidades sondadas do `meta()` (ver
-/// `ModuleGates` em `fogo/mod.rs` e `drivers.rs`).
+/// `json.*`, `str.*`, …) — de todos, sem gate (os builtins diretos
+/// do registro, `function_export`/`function_call`, vêm de
+/// `register.rs`, também sempre). Namespaces por capacidade
+/// (`http`/`archive`, `fs`, `process`, `path`) são **presence-gated**
+/// e instalados pelo host antes do topo do módulo, a partir das
+/// capacidades sondadas do `meta()` (ver `ModuleGates` em
+/// `fogo/mod.rs` e `drivers.rs`).
 pub fn install_pure(globals: &Env) {
     env_define(
         globals,

@@ -28,7 +28,7 @@ use value::Value;
 /// Módulo Fogo já inicializado: globais + interpretador reutilizável.
 /// Tudo compartilhável via `&self` (interpretador com `Cell`, escopos
 /// com `Rc<RefCell>`): chamadas aninhadas entre módulos — inclusive do
-/// módulo para si mesmo, via `register.function_call` — não borram nada.
+/// módulo para si mesmo, via `function_call` — não borram nada.
 pub struct FogoModule {
     globals: Env,
     interp: Interpreter,
@@ -36,32 +36,68 @@ pub struct FogoModule {
     calls: Rc<stdlib::CallRegistry>,
 }
 
-/// Portões de namespace de um módulo, decididos **antes** do topo
-/// rodar a partir das capacidades sondadas do `meta()` (ver
-/// [`FogoModule::probe_meta`]): sem a capacidade, o namespace nem é
-/// instalado. `root`/`java_root` carregam a raiz escopada do `fs`.
+/// Namespaces de um módulo, resolvidos **antes** do topo rodar a
+/// partir das capacidades sondadas do `meta()` — tabela única em
+/// [`ModuleGates::from_capabilities`]: cada capacidade libera seus
+/// namespaces e várias capacidades somam (união). Sem a capacidade,
+/// o namespace nem é instalado. Os builtins diretos do registro
+/// (`function_export`/`function_call`) são de todos, sem gate.
 #[derive(Debug, Clone, Default)]
 pub struct ModuleGates {
-    /// Capacidade `register`: instala `register.function_export` +
-    /// `register.function_call`.
-    pub register: bool,
-    /// Capacidade `network`: instala `http` + `archive`.
+    /// Capacidade `network`: instala `http` + `archive` (sem
+    /// `http.download`, que escreve arquivo e continua do root).
     pub network: bool,
-    /// Super API do root aceito (`fs` gravável + `process` + `path` +
-    /// `http.download`), escopada a esta raiz de dados.
-    pub root: Option<PathBuf>,
-    /// Visão read-only das JVMs (`fs` de `java/` + `path`), p/ drivers
-    /// com capacidade `runtime` (sem `module`).
-    pub java_root: Option<PathBuf>,
+    /// Raiz do escopo do `fs` (e de `path.exists`): a raiz de dados
+    /// p/ root aceito (gravável) ou `java/` p/ `runtime` (read-only).
+    /// Um escopo só — em combo, o do root vence (ver o resolver).
+    pub fs_root: Option<PathBuf>,
+    /// `fs` read-only (visão das JVMs do `runtime`); `false` é a
+    /// super API gravável do root aceito.
+    pub fs_read_only: bool,
+    /// Super API do root aceito: `process` + `http.download`
+    /// escopados à raiz de dados (`fs_root` gravável).
+    pub super_api: bool,
+}
+
+impl ModuleGates {
+    /// Tabela capacidade → namespaces, a partir do `meta()` sondado
+    /// (dados do registro): `network` libera `http`/`archive`;
+    /// `root` aceito (pasta `root/` + capacidade `root`) libera a
+    /// super API inteira; `runtime` sem `module` libera a visão
+    /// read-only de `java/` + `path`. Capacidades somam por união —
+    /// a única precedência é a do `fs`: no combo `root`+`runtime`
+    /// vale o escopo gravável da raiz de dados (o read-only de
+    /// `java/` fica subsumido), nunca o último a instalar.
+    pub fn from_capabilities(
+        capabilities: &[String],
+        in_root_dir: bool,
+        data_root: Option<PathBuf>,
+    ) -> Self {
+        let has = |capability: &str| capabilities.iter().any(|cap| cap == capability);
+        let root_accepted = in_root_dir && has("root");
+        let (fs_root, fs_read_only) = if root_accepted {
+            (data_root.clone(), false)
+        } else if has("runtime") && !has("module") {
+            (data_root.map(|root| root.join("java")), true)
+        } else {
+            (None, false)
+        };
+        Self {
+            network: has("network"),
+            fs_root,
+            fs_read_only,
+            super_api: root_accepted,
+        }
+    }
 }
 
 impl FogoModule {
-    /// Estado da API `register` deste módulo (exports + chamador).
+    /// Estado da API do registro deste módulo (exports + chamador).
     pub fn api_state(&self) -> &Rc<stdlib::ModuleApiState> {
         &self.api_state
     }
 
-    /// Registro compartilhado de chamadas (`register.function_call`).
+    /// Registro compartilhado de chamadas (`function_call`).
     pub fn call_registry(&self) -> &Rc<stdlib::CallRegistry> {
         &self.calls
     }
@@ -120,21 +156,17 @@ impl FogoModule {
         let globals = new_env(None);
         let api_state = Rc::new(stdlib::ModuleApiState::new(caller_path));
         stdlib::install_pure(&globals);
-        if gates.register {
-            stdlib::install_register(&globals, calls.clone(), api_state.clone());
-        }
+        stdlib::install_register_builtins(&globals, calls.clone(), api_state.clone());
         if gates.network {
             stdlib::install_network(&globals, http.clone());
         }
-        if let Some(root) = &gates.root {
-            fs_api::install_fs(&globals, root.clone(), false);
+        if let Some(root) = &gates.fs_root {
+            fs_api::install_fs(&globals, root.clone(), gates.fs_read_only);
             stdlib::install_path_exists(&globals);
-            super_api::install_process(&globals, processes.clone(), root.clone());
-            super_api::install_http_download(&globals, http.clone(), root.clone());
-        }
-        if let Some(java_root) = &gates.java_root {
-            fs_api::install_fs(&globals, java_root.clone(), true);
-            stdlib::install_path_exists(&globals);
+            if gates.super_api {
+                super_api::install_process(&globals, processes.clone(), root.clone());
+                super_api::install_http_download(&globals, http.clone(), root.clone());
+            }
         }
         let interp = Interpreter::new();
         interp.run_module(&stmts, &globals)?;
@@ -149,7 +181,7 @@ impl FogoModule {
     /// Sonda o `meta()` **sem executar o resto do módulo**: compila,
     /// declara só a função `meta` num ambiente com os builtins puros
     /// e a chama. É daqui que saem as capacidades que ligam cada
-    /// namespace — inclusive `register`, antes do topo rodar.
+    /// namespace, antes do topo rodar.
     pub fn probe_meta(source: &str) -> Result<Value, FogoError> {
         let stmts = Self::parse_source(source)?;
         Self::probe_meta_from_program(&stmts)
@@ -166,6 +198,11 @@ impl FogoModule {
             .collect();
         let globals = new_env(None);
         stdlib::install_pure(&globals);
+        stdlib::install_register_builtins(
+            &globals,
+            Rc::new(stdlib::CallRegistry::default()),
+            Rc::new(stdlib::ModuleApiState::new("")),
+        );
         let interp = Interpreter::new();
         interp.run_module(&meta_stmts, &globals)?;
         let function = interp::env_get(&globals, "meta").ok_or_else(|| {
@@ -212,7 +249,7 @@ impl FogoModule {
     }
 
     /// Como [`Self::call`] **sem** reiniciar os limites — para chamadas
-    /// aninhadas via `register.function_call` (outro módulo ou este mesmo),
+    /// aninhadas via `function_call` (outro módulo ou este mesmo),
     /// mantendo passos/profundidade acumulados da chamada externa.
     pub fn call_nested(&self, name: &str, args: Vec<Value>) -> Result<Value, FogoError> {
         let function = interp::env_get(&self.globals, name).ok_or_else(|| {

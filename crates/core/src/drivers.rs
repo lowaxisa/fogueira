@@ -21,19 +21,21 @@
 //! concentrada no carregamento pra resto nenhum checar pasta de
 //! novo; acessível só pelo registro (busca específica por id).
 //!
-//! Namespaces são **por capacidade**, até para `root`:
+//! Namespaces são **por capacidade** (tabela única em
+//! `ModuleGates::from_capabilities`, resolvida do `meta()` sondado —
+//! dados do registro): cada capacidade libera seus namespaces e
+//! várias capacidades somam por união.
 //! - `root` (só honrado em `root/`): super API — `fs` (raiz de dados),
 //!   `process`, `http.download`, `path.exists`, serviços
 //!   `start_on_boot`/`is_routine`.
-//! - `runtime`: visão read-only de `java/` + `path.exists`.
+//! - `runtime` (sem `module`): visão read-only de `java/` +
+//!   `path.exists`; no combo com `root` vale o escopo gravável da
+//!   raiz de dados.
 //! - `network`: rede — `http.request`/`http.get`/`archive.json_at`
 //!   (`http.download`, que escreve arquivo, continua sendo `root`).
-//! - `register`: usar o registro — `register.function_export([...])`
-//!   no topo exporta as funções do arquivo (chamáveis pelo `meta.id`)
-//!   e `register.function_call(registro, função, args)` chama função
-//!   exportada, com retorno. Sem a capacidade, o namespace nem é
-//!   instalado (chamar no topo derruba o load) — ser `root` sozinho
-//!   não dá registro.
+//! - Registro entre módulos **não é capacidade**: `function_export([...])`
+//!   no topo e `function_call(registro, função, args)` são builtins
+//!   diretos, de todos, sem gate nenhum.
 //!
 //! A capacidade **`module`** não libera namespace nenhum: é o
 //! marcador genérico de "lib/módulo fora do domínio". A seleção
@@ -103,14 +105,10 @@ pub struct Driver {
     supports_mods: bool,
     /// `default` do meta: loader padrão sem escolha na instância.
     is_default: bool,
-    /// Capacidade `register` do meta: pode usar o registro
-    /// (exportar e chamar funções registradas).
-    can_use_register: bool,
     /// Caminho do arquivo `.f` (arg `call_filepath` p/ quem este chama).
     path: PathBuf,
-    /// Funções que este módulo exporta ao registro via
-    /// `register.function_export` (só honrado com a capacidade
-    /// `register` no meta).
+    /// Funções que este módulo exporta ao registro via builtin
+    /// `function_export` no topo (sem capacidade nenhuma).
     allowed_calls: Vec<String>,
     module: Rc<FogoModule>,
 }
@@ -126,9 +124,9 @@ impl Driver {
         filepath: PathBuf,
     ) -> Result<Self> {
         // Gating estrito: as capacidades vêm da sonda do `meta()`,
-        // ANTES de executar o topo — sem `register` no meta, o
-        // namespace nem existe (um `function_export` no topo derruba
-        // o load); idem `network`, super API e a visão das JVMs.
+        // ANTES de executar o topo — sem a capacidade no meta, o
+        // namespace nem existe (idem `network`, super API e a visão
+        // das JVMs). Os builtins do registro são de todos, sem gate.
         // Parse único: a sonda do `meta()` e a carga gated consomem a
         // mesma AST (sonda ainda **antes** de instalar namespaces e de
         // rodar o topo — ordem de gating idêntica à de antes).
@@ -162,7 +160,6 @@ impl Driver {
         if subdir == "misc" && !capabilities.iter().any(|capability| capability == "module") {
             capabilities.push("module".to_string());
         }
-        let is_module = capabilities.iter().any(|capability| capability == "module");
         let meta_bool = |key: &str| matches!(get(&meta, key), Some(Value::Bool(true)));
         let routine_sleep_time = match get(&meta, "routine_sleep_time") {
             Some(Value::Number(n)) if n > 0.0 => Some(n as u64),
@@ -173,25 +170,11 @@ impl Driver {
         // e as declarações de serviço (start_on_boot/is_routine).
         let is_root =
             subdir == "root" && capabilities.iter().any(|capability| capability == "root");
-        let can_use_register = capabilities
-            .iter()
-            .any(|capability| capability == "register");
-        let gates = crate::fogo::ModuleGates {
-            register: can_use_register,
-            network: capabilities
-                .iter()
-                .any(|capability| capability == "network"),
-            root: if is_root { fs_root.clone() } else { None },
-            java_root: if capabilities
-                .iter()
-                .any(|capability| capability == "runtime")
-                && !is_module
-            {
-                fs_root.clone().map(|root| root.join("java"))
-            } else {
-                None
-            },
-        };
+        let gates = crate::fogo::ModuleGates::from_capabilities(
+            &capabilities,
+            subdir == "root",
+            fs_root.clone(),
+        );
         let module = Rc::new(
             FogoModule::from_program_gated(
                 stmts,
@@ -223,7 +206,6 @@ impl Driver {
             routine_sleep_time,
             supports_mods: meta_bool("mods"),
             is_default: meta_bool("default"),
-            can_use_register,
             allowed_calls,
             path: filepath,
             module,
@@ -295,8 +277,8 @@ impl DriverRegistry {
     /// (`<raiz>/drivers/{find,load,root,misc}/*.f`).
     /// Assume que o boot já semeou os defaults (ver [`ensure_default_drivers`]).
     /// Drivers de `root/` aceitos recebem a super API (fs/process/download);
-    /// quem declara a capacidade `register` expõe ao registro as funções
-    /// da sua lista (`register.function_export`) — inclusive em `misc/`.
+    /// quem chama o builtin `function_export` expõe ao registro as
+    /// funções da sua lista — inclusive em `misc/`.
     pub fn load(paths: &Paths, http: Rc<dyn HttpClient>) -> Result<Self> {
         let mut drivers: Vec<Driver> = Vec::new();
         let calls = Rc::new(CallRegistry::default());
@@ -353,12 +335,9 @@ impl DriverRegistry {
             }
         }
 
-        // Expõe ao registro só as funções exportadas de quem declara
-        // a capacidade `register` no meta (qualquer pasta, `misc/` inclusa).
+        // Expõe ao registro as funções que cada driver declarou via
+        // builtin `function_export` (qualquer pasta, `misc/` inclusa).
         for driver in &drivers {
-            if !driver.can_use_register {
-                continue;
-            }
             for function in &driver.allowed_calls {
                 if driver.has_function(function) {
                     calls.register(&driver.id, function, &driver.module);
