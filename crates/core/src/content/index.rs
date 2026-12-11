@@ -55,9 +55,21 @@ pub fn find_entry<'a>(entries: &'a [ContentEntry], filename: &str) -> Option<&'a
 }
 
 pub fn record_install(instance_dir: &Path, entry: ContentEntry) -> Result<()> {
+    record_install_many(instance_dir, std::slice::from_ref(&entry))
+}
+
+/// Grava várias entradas com uma única leitura+escrita do índice: cada
+/// entrada substitui a anterior de mesmo `filename` (ordem preservada
+/// entre as novas, como repetidos `record_install` sequenciais).
+pub fn record_install_many(instance_dir: &Path, new_entries: &[ContentEntry]) -> Result<()> {
+    if new_entries.is_empty() {
+        return Ok(());
+    }
     let mut entries = load_index(instance_dir);
-    entries.retain(|existing| existing.filename != entry.filename);
-    entries.push(entry);
+    for entry in new_entries {
+        entries.retain(|existing| existing.filename != entry.filename);
+        entries.push(entry.clone());
+    }
     save_index(instance_dir, &entries)
 }
 

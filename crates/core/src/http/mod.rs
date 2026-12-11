@@ -168,7 +168,7 @@ pub fn sha1_file(path: &Path) -> std::result::Result<String, String> {
         )
     })?;
     let mut hasher = Sha1::new();
-    let mut buf = [0u8; 8192];
+    let mut buf = [0u8; 64 * 1024];
     loop {
         let n = file.read(&mut buf).map_err(|e| {
             tr_default(

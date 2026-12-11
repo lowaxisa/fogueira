@@ -278,37 +278,41 @@ pub fn install_modpack(
     let game_dir = instance.game_dir(paths);
 
     let total = index.files.len();
+    // Entradas coletadas e gravadas em lote (um load+save só, em vez de um
+    // por arquivo baixado). Se um arquivo falha no meio, o lote parcial é
+    // gravado antes de propagar o erro — mesmo comportamento de quando cada
+    // arquivo era registrado assim que baixava.
+    let mut pending: Vec<index::ContentEntry> = Vec::new();
     for (done, file) in index.files.iter().enumerate() {
         if file.env.as_ref().and_then(|env| env.client.as_deref()) == Some("unsupported") {
             continue;
         }
-        let Some(url) = file.downloads.first() else {
-            return Err(FogueiraError::msg(crate::languages::tr_repl(
-                Text::CoreErrorModpackNoDownload,
+        let step = (|| {
+            let Some(url) = file.downloads.first() else {
+                return Err(FogueiraError::msg(crate::languages::tr_repl(
+                    Text::CoreErrorModpackNoDownload,
+                    &texts,
+                    &[("path", file.path.clone())],
+                )));
+            };
+            progress(crate::languages::tr_repl(
+                Text::CoreModpackFile,
                 &texts,
-                &[("path", file.path.clone())],
-            )));
-        };
-        progress(crate::languages::tr_repl(
-            Text::CoreModpackFile,
-            &texts,
-            &[
-                ("done", (done + 1).to_string()),
-                ("total", total.to_string()),
-                ("path", file.path.clone()),
-            ],
-        ));
-        let dest = safe_join(&game_dir, Path::new(&file.path), &texts)?;
-        download_file(http.as_ref(), url, &dest, file.hashes.sha1.as_deref())
-            .map_err(FogueiraError::msg)?;
-        if let Some(source) = provenance_source
-            && let Some(basename) = Path::new(&file.path)
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-        {
-            index::record_install(
-                &instance.dir(paths),
-                index::ContentEntry {
+                &[
+                    ("done", (done + 1).to_string()),
+                    ("total", total.to_string()),
+                    ("path", file.path.clone()),
+                ],
+            ));
+            let dest = safe_join(&game_dir, Path::new(&file.path), &texts)?;
+            download_file(http.as_ref(), url, &dest, file.hashes.sha1.as_deref())
+                .map_err(FogueiraError::msg)?;
+            if let Some(source) = provenance_source
+                && let Some(basename) = Path::new(&file.path)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            {
+                pending.push(index::ContentEntry {
                     source: Some(source.to_string()),
                     project_id: None,
                     version_id: None,
@@ -317,10 +321,16 @@ pub fn install_modpack(
                     enabled: true,
                     kind: kind_from_path(&file.path),
                     name: basename,
-                },
-            )?;
+                });
+            }
+            Ok(())
+        })();
+        if let Err(err) = step {
+            let _ = index::record_install_many(&instance.dir(paths), &pending);
+            return Err(err);
         }
     }
+    index::record_install_many(&instance.dir(paths), &pending)?;
 
     let cursor = std::io::Cursor::new(bytes);
     let mut archive = zip::ZipArchive::new(cursor).map_err(|e| {

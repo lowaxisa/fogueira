@@ -14,13 +14,19 @@ pub struct ModMetadata {
     pub depends: Vec<(String, String)>,
 }
 
-fn read_zip_entry(path: &Path, entry: &str) -> Option<String> {
-    let file = std::fs::File::open(path).ok()?;
-    let mut archive = zip::ZipArchive::new(file).ok()?;
-    let mut entry = archive.by_name(entry).ok()?;
+fn open_archive(path: &Path) -> Option<zip::ZipArchive<std::fs::File>> {
+    zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()
+}
+
+fn read_entry(archive: &mut zip::ZipArchive<std::fs::File>, entry: &str) -> Option<String> {
+    let mut entry_file = archive.by_name(entry).ok()?;
     let mut text = String::new();
-    entry.read_to_string(&mut text).ok()?;
+    entry_file.read_to_string(&mut text).ok()?;
     Some(text)
+}
+
+fn read_zip_entry(path: &Path, entry: &str) -> Option<String> {
+    read_entry(&mut open_archive(path)?, entry)
 }
 
 fn depends_from_value(value: &serde_json::Value) -> Vec<(String, String)> {
@@ -173,18 +179,19 @@ fn parse_mods_toml(text: &str) -> ModMetadata {
 }
 
 pub fn read_mod_metadata(path: &Path) -> Option<ModMetadata> {
-    if let Some(text) = read_zip_entry(path, "fabric.mod.json")
+    let mut archive = open_archive(path)?;
+    if let Some(text) = read_entry(&mut archive, "fabric.mod.json")
         && let Some(metadata) = parse_fabric_mod_json(&text)
     {
         return Some(metadata);
     }
-    if let Some(text) = read_zip_entry(path, "quilt.mod.json")
+    if let Some(text) = read_entry(&mut archive, "quilt.mod.json")
         && let Some(metadata) = parse_quilt_mod_json(&text)
     {
         return Some(metadata);
     }
     for entry in ["META-INF/mods.toml", "META-INF/neoforge.mods.toml"] {
-        if let Some(text) = read_zip_entry(path, entry) {
+        if let Some(text) = read_entry(&mut archive, entry) {
             return Some(parse_mods_toml(&text));
         }
     }

@@ -7,7 +7,7 @@
 //! a UI. Se não inicializado, as chamadas são no-op (nunca quebram o app).
 
 use std::fs::File;
-use std::io::Write as _;
+use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,8 +15,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::error::{FogueiraError, Result};
 use crate::paths::Paths;
 
+/// Capacidade do buffer de cada arquivo de log (sessão + espelho).
+const BUFFER_CAPACITY: usize = 64 * 1024;
+/// Flush a cada N linhas (ou imediatamente em `ERROR`): a cauda não
+/// descarregada pode ficar no buffer (até 63 linhas) e se perde num crash —
+/// troca aceitável para um log de depuração, que troca dezenas de syscalls
+/// por linha por uma escrita só. A abertura/rotação de sessão e o flush
+/// explícito esvaziam o buffer.
+const FLUSH_EVERY_LINES: usize = 64;
+
 struct LogState {
-    files: Vec<File>,
+    files: Vec<BufWriter<File>>,
+    lines_since_flush: usize,
     path: Option<PathBuf>,
 }
 
@@ -26,9 +36,26 @@ fn state() -> &'static Mutex<LogState> {
     STATE.get_or_init(|| {
         Mutex::new(LogState {
             files: Vec::new(),
+            lines_since_flush: 0,
             path: None,
         })
     })
+}
+
+fn flush_guard(guard: &mut LogState) {
+    for writer in guard.files.iter_mut() {
+        let _ = writer.flush();
+    }
+    guard.lines_since_flush = 0;
+}
+
+/// Esvazia os buffers dos arquivos de log (troca de sessão e testes que leem
+/// o arquivo logo após escrever). Só os testes precisam disto hoje.
+#[cfg(test)]
+pub(crate) fn flush() {
+    if let Ok(mut guard) = state().lock() {
+        flush_guard(&mut guard);
+    }
 }
 
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
@@ -157,10 +184,15 @@ pub fn init(paths: &Paths) -> Result<PathBuf> {
 
     {
         let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
-        guard.files = vec![file];
+        // Troca de sessão: descarrega o buffer anterior antes de fechar.
+        flush_guard(&mut guard);
+        guard.files = vec![BufWriter::with_capacity(BUFFER_CAPACITY, file)];
         if let Some(stable) = stable {
-            guard.files.push(stable);
+            guard
+                .files
+                .push(BufWriter::with_capacity(BUFFER_CAPACITY, stable));
         }
+        guard.lines_since_flush = 0;
         guard.path = Some(path.clone());
     }
     info(format!("log iniciado: {}", path.display()));
@@ -176,9 +208,12 @@ pub fn current_path() -> Option<PathBuf> {
 fn write(level: &str, message: &str) {
     let (date, time) = now_parts();
     if let Ok(mut guard) = state().lock() {
-        for file in guard.files.iter_mut() {
-            let _ = writeln!(file, "[{date} {time}] [{level}] {message}");
-            let _ = file.flush();
+        for writer in guard.files.iter_mut() {
+            let _ = writeln!(writer, "[{date} {time}] [{level}] {message}");
+        }
+        guard.lines_since_flush += 1;
+        if level == "ERROR" || guard.lines_since_flush >= FLUSH_EVERY_LINES {
+            flush_guard(&mut guard);
         }
     }
 }
@@ -213,6 +248,7 @@ mod tests {
         );
         info("hello log");
         error("algo falhou");
+        flush();
         let content = std::fs::read_to_string(&file).expect("lê log");
         assert!(content.contains("hello log"), "INFO gravado: {content}");
         assert!(content.contains("ERROR"), "ERROR gravado: {content}");
