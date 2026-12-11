@@ -13,6 +13,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::{FogueiraError, Result};
+use crate::languages::{Text, tr_default_at};
 use crate::paths::Paths;
 
 /// Capacidade do buffer de cada arquivo de log (sessão + espelho).
@@ -195,7 +196,11 @@ pub fn init(paths: &Paths) -> Result<PathBuf> {
         guard.lines_since_flush = 0;
         guard.path = Some(path.clone());
     }
-    info(format!("log iniciado: {}", path.display()));
+    info(tr_default_at(
+        paths,
+        Text::LogStarted,
+        &[("path", path.display().to_string())],
+    ));
     Ok(path)
 }
 

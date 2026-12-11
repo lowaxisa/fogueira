@@ -161,7 +161,7 @@ impl App {
                 } else {
                     instance.loader.kind.clone()
                 };
-                let Some(driver) = registry.by_id(&effective_kind) else {
+                let Some(driver) = registry.by_id_and_capability(&effective_kind, "loader") else {
                     fail(tr_repl(
                         Text::MsgLoaderDriverMissing,
                         &texts,

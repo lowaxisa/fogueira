@@ -32,7 +32,7 @@ fn main() -> iced::Result {
     // o diretório de dados do sistema. 100% portátil: zero escrita fora
     // dessa pasta (salvo `FOGUEIRA_NO_PORTABLE=1` explícito, modo dev).
     if portable_intended()
-        && std::env::var_os("FOGUEIRA_HOME").is_none()
+        && !home_set()
         && let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
@@ -110,10 +110,17 @@ fn schedule_original_delete() {
     });
 }
 
+/// Raiz explícita via `FOGUEIRA_HOME` (vazia conta como ausente):
+/// com ela, os dados já têm destino e o bootstrap portátil não
+/// copia nem apaga exe nenhum (precedência de `Paths::resolve`).
+fn home_set() -> bool {
+    std::env::var_os("FOGUEIRA_HOME").is_some_and(|value| !value.is_empty())
+}
+
 /// Portátil pretendido: nem desligado por env, nem já rodando de dentro
 /// da pasta `fogueira/` (aí a raiz já é essa pasta, ver `Paths::resolve`).
 fn portable_intended() -> bool {
-    if env_flag("FOGUEIRA_NO_PORTABLE") || env_flag("FOGUEIRA_PORTABLE") {
+    if home_set() || env_flag("FOGUEIRA_NO_PORTABLE") || env_flag("FOGUEIRA_PORTABLE") {
         return false;
     }
     let Ok(exe) = std::env::current_exe() else {
@@ -128,7 +135,7 @@ fn portable_intended() -> bool {
 }
 
 fn portable_bootstrap() -> bool {
-    if env_flag("FOGUEIRA_NO_PORTABLE") || env_flag("FOGUEIRA_PORTABLE") {
+    if home_set() || env_flag("FOGUEIRA_NO_PORTABLE") || env_flag("FOGUEIRA_PORTABLE") {
         return false;
     }
     let Ok(exe) = std::env::current_exe() else {

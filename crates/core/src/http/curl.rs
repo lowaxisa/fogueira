@@ -158,7 +158,9 @@ impl CurlClient {
             cmd.arg("-H").arg(format!("{key}: {value}"));
         }
         if let Some(body) = &req.body {
-            std::fs::write(input_path, body).map_err(|e| format!("curl: {e}"))?;
+            std::fs::write(input_path, body).map_err(|e| {
+                tr_default(Text::CoreErrorCurlWriteInput, &[("error", e.to_string())])
+            })?;
             cmd.arg("--data-binary")
                 .arg(format!("@{}", input_path.display()));
         }

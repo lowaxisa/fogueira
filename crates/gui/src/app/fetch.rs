@@ -101,13 +101,15 @@ impl App {
             let result = (|| -> Result<Vec<String>, String> {
                 let registry = fogueira_core::drivers::DriverRegistry::load(&paths, http)
                     .map_err(|err| err.to_string())?;
-                let driver = registry.by_id(&kind).ok_or_else(|| {
-                    fogueira_core::languages::tr_repl(
-                        Text::MsgDriverNotFound,
-                        &texts,
-                        &[("id", kind.clone())],
-                    )
-                })?;
+                let driver = registry
+                    .by_id_and_capability(&kind, "loader")
+                    .ok_or_else(|| {
+                        fogueira_core::languages::tr_repl(
+                            Text::MsgDriverNotFound,
+                            &texts,
+                            &[("id", kind.clone())],
+                        )
+                    })?;
                 let versions = fogueira_core::loaders::FogoLoader::new(driver)
                     .versions(&game_version)
                     .map_err(|err| err.to_string())?;
@@ -189,13 +191,15 @@ impl App {
             let result = (|| -> Result<fogueira_core::sources::SearchResults, String> {
                 let registry = fogueira_core::drivers::DriverRegistry::load(&paths, http)
                     .map_err(|err| err.to_string())?;
-                let driver = registry.by_id(&source_id).ok_or_else(|| {
-                    fogueira_core::languages::tr_repl(
-                        Text::MsgSourceNotFound,
-                        &texts,
-                        &[("id", source_id.clone())],
-                    )
-                })?;
+                let driver = registry
+                    .by_id_and_capability(&source_id, "source")
+                    .ok_or_else(|| {
+                        fogueira_core::languages::tr_repl(
+                            Text::MsgSourceNotFound,
+                            &texts,
+                            &[("id", source_id.clone())],
+                        )
+                    })?;
                 FogoSource::new(driver)
                     .search(&query)
                     .map_err(|err| err.to_string())
@@ -268,13 +272,15 @@ impl App {
             let result = (|| -> Result<Vec<fogueira_core::sources::ProjectVersion>, String> {
                 let registry = fogueira_core::drivers::DriverRegistry::load(&paths, http)
                     .map_err(|err| err.to_string())?;
-                let driver = registry.by_id(&source_id).ok_or_else(|| {
-                    fogueira_core::languages::tr_repl(
-                        Text::MsgSourceNotFound,
-                        &texts,
-                        &[("id", source_id.clone())],
-                    )
-                })?;
+                let driver = registry
+                    .by_id_and_capability(&source_id, "source")
+                    .ok_or_else(|| {
+                        fogueira_core::languages::tr_repl(
+                            Text::MsgSourceNotFound,
+                            &texts,
+                            &[("id", source_id.clone())],
+                        )
+                    })?;
                 FogoSource::new(driver)
                     .versions(&project_id, game_version.as_deref(), loader.as_deref())
                     .map_err(|err| err.to_string())

@@ -55,9 +55,12 @@ pub fn install_process(globals: &Env, registry: Rc<ProcessRegistry>, root: PathB
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
         crate::util::hide_console_window(&mut cmd);
-        let child = cmd
-            .spawn()
-            .map_err(|e| err(format!("process.spawn: {e}")))?;
+        let child = cmd.spawn().map_err(|e| {
+            err(tr_default(
+                Text::CoreErrorFogoProcessSpawn,
+                &[("error", e.to_string())],
+            ))
+        })?;
         let id = spawn_registry.next.get() + 1;
         spawn_registry.next.set(id);
         let handle = format!("proc-{id}");
@@ -73,9 +76,12 @@ pub fn install_process(globals: &Env, registry: Rc<ProcessRegistry>, root: PathB
         let mut children = kill_registry.children.borrow_mut();
         match children.get_mut(&handle) {
             Some(child) => {
-                child
-                    .kill()
-                    .map_err(|e| err(format!("process.kill: {e}")))?;
+                child.kill().map_err(|e| {
+                    err(tr_default(
+                        Text::CoreErrorFogoProcessKill,
+                        &[("error", e.to_string())],
+                    ))
+                })?;
                 let _ = child.wait();
                 children.remove(&handle);
                 Ok(Value::Bool(true))
@@ -105,9 +111,12 @@ pub fn install_process(globals: &Env, registry: Rc<ProcessRegistry>, root: PathB
                     ],
                 ))
             })?;
-        let status = child
-            .wait()
-            .map_err(|e| err(format!("process.wait: {e}")))?;
+        let status = child.wait().map_err(|e| {
+            err(tr_default(
+                Text::CoreErrorFogoProcessWait,
+                &[("error", e.to_string())],
+            ))
+        })?;
         Ok(Value::Number(status.code().unwrap_or(-1) as f64))
     });
     let mut map = HashMap::new();
@@ -136,8 +145,12 @@ pub fn install_http_download(globals: &Env, http: Rc<dyn HttpClient>, root: Path
             Some(Value::Str(text)) if !text.is_empty() => Some(text.clone()),
             _ => None,
         };
-        crate::http::download_file(http.as_ref(), &url, &dest, sha1.as_deref())
-            .map_err(|e| err(format!("http.download: {e}")))?;
+        crate::http::download_file(http.as_ref(), &url, &dest, sha1.as_deref()).map_err(|e| {
+            err(tr_default(
+                Text::CoreErrorFogoHttpDownload,
+                &[("error", e.to_string())],
+            ))
+        })?;
         Ok(Value::Bool(true))
     });
     map.borrow_mut().insert("download".to_string(), download);

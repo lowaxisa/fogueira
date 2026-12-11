@@ -48,88 +48,27 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
 
-use crate::error::{FogueiraError, Result};
+use crate::error::Result;
 use crate::fogo::stdlib::CallRegistry;
 use crate::fogo::{FogoModule, value::Value};
 use crate::http::HttpClient;
 use crate::paths::Paths;
 
-/// Arquivos default desta versão do executável: `(subpasta, arquivo, conteúdo)`.
-/// Usados **só** pelo boot para semear a pasta `drivers/` da raiz de dados; o
-/// runtime nunca os lê como embutidos e nenhuma lógica ramifica por estes
-/// nomes — são apenas caminhos de empacotamento dos arquivos `.f` shipped.
-const DEFAULT_FILES: &[(&str, &str, &str)] = &[
-    (
-        "find",
-        "modrinth.f",
-        include_str!("../assets/drivers/find/modrinth.f"),
-    ),
-    (
-        "find",
-        "mojang.f",
-        include_str!("../assets/drivers/find/mojang.f"),
-    ),
-    (
-        "find",
-        "temurin.f",
-        include_str!("../assets/drivers/find/temurin.f"),
-    ),
-    (
-        "load",
-        "vanilla.f",
-        include_str!("../assets/drivers/load/vanilla.f"),
-    ),
-    (
-        "load",
-        "fabric.f",
-        include_str!("../assets/drivers/load/fabric.f"),
-    ),
-    (
-        "load",
-        "quilt.f",
-        include_str!("../assets/drivers/load/quilt.f"),
-    ),
-    (
-        "load",
-        "forge.f",
-        include_str!("../assets/drivers/load/forge.f"),
-    ),
-    (
-        "load",
-        "neoforge.f",
-        include_str!("../assets/drivers/load/neoforge.f"),
-    ),
-    (
-        "load",
-        "generic_runner.f",
-        include_str!("../assets/drivers/load/generic_runner.f"),
-    ),
-    (
-        "root",
-        "boot.f",
-        include_str!("../assets/drivers/root/boot.f"),
-    ),
-    (
-        "root",
-        "routine.f",
-        include_str!("../assets/drivers/root/routine.f"),
-    ),
-    (
-        "root",
-        "utils.f",
-        include_str!("../assets/drivers/root/utils.f"),
-    ),
-];
+mod routines;
+mod seed;
+
+pub use routines::run_routines_boot;
+pub use seed::{ensure_default_drivers, force_default_drivers};
 
 /// Subpastas de categoria dentro de `<raiz>/drivers/` (organização:
 /// `find` baixa, `load` planeja/carrega, `root` serviços/super API,
 /// `misc` código qualquer/lib — ganha a capacidade `module`
 /// automaticamente no loader, e a seleção de domínio filtra
 /// por ela (`c != "module"`), sem olhar a pasta).
-const USER_DIRS: [&str; 4] = ["find", "load", "root", "misc"];
+pub(super) const USER_DIRS: [&str; 4] = ["find", "load", "root", "misc"];
 
 /// Intervalo padrão de uma rotina sem `interval_ms` no `meta()`.
-const DEFAULT_ROUTINE_INTERVAL_MS: u64 = 5_000;
+pub(super) const DEFAULT_ROUTINE_INTERVAL_MS: u64 = 5_000;
 
 const SOURCE_GRANULAR: [&str; 5] = ["search", "project", "versions", "hash_lookup", "download"];
 
@@ -351,13 +290,6 @@ pub struct DriverRegistry {
     last_routine_run: RefCell<HashMap<String, Instant>>,
 }
 
-/// Contexto padrão das rotinas (`boot(ctx)`/`routine(ctx)`).
-fn routine_ctx(root: &Path) -> Value {
-    let mut map = HashMap::new();
-    map.insert("root".to_string(), Value::str(root.display().to_string()));
-    Value::map(map)
-}
-
 impl DriverRegistry {
     /// Carrega os drivers **do disco**
     /// (`<raiz>/drivers/{find,load,root,misc}/*.f`).
@@ -441,46 +373,6 @@ impl DriverRegistry {
         })
     }
 
-    /// Roda as rotinas periódicas vencidas (`routine(ctx)` a cada
-    /// `routine_sleep_time` do meta; a primeira vez roda no primeiro tick).
-    /// Chamado no tick da GUI. Erro de uma rotina é logado e não
-    /// derruba as demais. Retorna quantas rodaram.
-    pub fn run_due_routines(&self) -> usize {
-        let now = Instant::now();
-        let mut ran = 0usize;
-        for driver in &self.drivers {
-            if !driver.is_routine || !driver.has_function("routine") {
-                continue;
-            }
-            let interval = std::time::Duration::from_millis(
-                driver
-                    .routine_sleep_time
-                    .unwrap_or(DEFAULT_ROUTINE_INTERVAL_MS),
-            );
-            let due = {
-                let last = self.last_routine_run.borrow();
-                last.get(&driver.id)
-                    .is_none_or(|t| now.duration_since(*t) >= interval)
-            };
-            if !due {
-                continue;
-            }
-            match driver.call("routine", routine_ctx(&self.root)) {
-                Ok(_) => ran += 1,
-                Err(err) => {
-                    crate::logging::error(crate::languages::tr_default(
-                        crate::languages::Text::CoreLogRoutineFailed,
-                        &[("id", driver.id.clone()), ("error", err.to_string())],
-                    ));
-                }
-            }
-            self.last_routine_run
-                .borrow_mut()
-                .insert(driver.id.clone(), now);
-        }
-        ran
-    }
-
     /// Iteração genérica com predicado (callback): os seletores
     /// de domínio são isto com filtros compostos — ex.
     /// `iter_where(|d| !d.has_capability("module"))` pro domínio,
@@ -551,10 +443,23 @@ impl DriverRegistry {
         self.iter_where(|driver| driver.is_domain_driver() && driver.has_capability(capability))
     }
 
+    /// Primeiro driver de domínio com a capacidade — preferindo o
+    /// marcado `default = true` no meta (RULES.md: "o driver usado
+    /// quando nada foi escolhido"); sem default, o primeiro da
+    /// varredura.
     pub fn first_with_capability(&self, capability: &str) -> Option<&Driver> {
-        self.iter_where(|driver| driver.is_domain_driver() && driver.has_capability(capability))
-            .into_iter()
-            .next()
+        let mut first = None;
+        for driver in
+            self.iter_where(|driver| driver.is_domain_driver() && driver.has_capability(capability))
+        {
+            if driver.is_default {
+                return Some(driver);
+            }
+            if first.is_none() {
+                first = Some(driver);
+            }
+        }
+        first
     }
 
     /// Infos p/ a UI de domínio (listas de fontes/loaders):
@@ -565,65 +470,6 @@ impl DriverRegistry {
             .map(Driver::info)
             .collect()
     }
-}
-
-/// Boot: chama os `start_on_boot` dos roots aceitos que declaram
-/// `start_on_boot = true` no meta (o `boot.f` shipped incluso) —
-/// **sem ordem definida**, depois da semeadura. Erro de um é logado
-/// e não derruba o boot. Retorna quantos rodaram.
-pub fn run_routines_boot(paths: &Paths) -> usize {
-    let Ok(registry) = DriverRegistry::load(paths, crate::http::default_client()) else {
-        return 0;
-    };
-    let mut ran = 0usize;
-    for driver in &registry.drivers {
-        if !driver.start_on_boot || !driver.has_function("start_on_boot") {
-            continue;
-        }
-        match driver.call("start_on_boot", routine_ctx(paths.root())) {
-            Ok(_) => ran += 1,
-            Err(err) => {
-                crate::logging::error(crate::languages::tr_default(
-                    crate::languages::Text::CoreLogBootRoutineFailed,
-                    &[("id", driver.id.clone()), ("error", err.to_string())],
-                ));
-            }
-        }
-    }
-    ran
-}
-
-/// Boot: escreve os arquivos default desta versão do executável onde ainda
-/// não existirem (nunca sobrescreve os do usuário). Retorna quantos criou.
-pub fn ensure_default_drivers(paths: &Paths) -> Result<usize> {
-    write_default_drivers(paths, false)
-}
-
-/// Configurações: **força** a recriação dos drivers padrão, sobrescrevendo
-/// os arquivos shipped em `<raiz>/drivers/`. Drivers extras do usuário
-/// (arquivos com outros nomes) não são tocados. Retorna quantos reescreveu.
-pub fn force_default_drivers(paths: &Paths) -> Result<usize> {
-    write_default_drivers(paths, true)
-}
-
-fn write_default_drivers(paths: &Paths, overwrite: bool) -> Result<usize> {
-    let mut written = 0usize;
-    for (subdir, filename, contents) in DEFAULT_FILES {
-        let dest = paths.drivers_dir().join(subdir).join(filename);
-        if dest.exists() && !overwrite {
-            continue;
-        }
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| FogueiraError::io(parent, e))?;
-        }
-        std::fs::write(&dest, contents).map_err(|e| FogueiraError::io(&dest, e))?;
-        written += 1;
-    }
-    // `misc/` não tem arquivo shipped: a pasta nasce vazia (libs do
-    // usuário/da comunidade vivem ali, fora da seleção de domínio).
-    let misc = paths.drivers_dir().join("misc");
-    std::fs::create_dir_all(&misc).map_err(|e| FogueiraError::io(&misc, e))?;
-    Ok(written)
 }
 
 fn get(value: &Value, key: &str) -> Option<Value> {

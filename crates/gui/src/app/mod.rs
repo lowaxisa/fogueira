@@ -1,6 +1,3 @@
-use std::time::Duration;
-
-use iced::Subscription;
 use iced::widget::image;
 use uuid::Uuid;
 
@@ -88,113 +85,6 @@ impl PendingDelete {
 
 /// Itens por página do Explorar (também é o `limit` da busca).
 pub(crate) const EXPLORE_PAGE_SIZE: u64 = 20;
-
-#[derive(Debug, Clone)]
-pub(crate) enum Message {
-    Navigate(Page),
-    PlayerNameChanged(String),
-    ProviderChanged(String),
-    InstanceNameChanged(String),
-    OpenLoaderPicker,
-    CloseLoaderPicker,
-    LoaderSearchChanged(String),
-    LoaderKindSelected(String),
-    PickLoaderVersion(String),
-    ExploreQueryChanged(String),
-    ExploreKindChanged(String),
-    ExploreSourceChanged(String),
-    SearchClicked,
-    ExplorePagePrev,
-    ExplorePageNext,
-    ProjectSelected(String),
-    InstallContentVersion(String),
-    RefreshContent,
-    ToggleContent(String),
-    DeleteContent(String),
-    UpdateContent(String),
-    OpenVersionPicker,
-    CloseVersionPicker,
-    VersionSearchChanged(String),
-    PickVersion(String),
-    EditNameChanged(String),
-    EditJavaMajorChanged(String),
-    EditJavaPathChanged(String),
-    EditJavaArgsChanged(String),
-    CreateUser,
-    ActivateUser(Uuid),
-    DeleteUser(Uuid),
-    OpenUserEditor(Uuid),
-    CloseUserEditor,
-    RegenerateUuidV3(Uuid),
-    RegenerateUuidV4(Uuid),
-    CustomUuidChanged(String),
-    SetCustomUuid,
-    CreateInstance,
-    SelectInstance(String),
-    SaveInstanceConfig,
-    DeleteInstance(String),
-    EditInstance(String),
-    CloseEditor,
-    Play,
-    Stop,
-    SaveSettings,
-    ForceRecreateDrivers,
-    ForceRecreateLanguages,
-    ToggleShowUuid,
-    ConfirmDelete,
-    CancelDelete,
-    OpenLanguagePicker,
-    CloseLanguagePicker,
-    LanguageSearchChanged(String),
-    PickLanguage(Language),
-    ClearConsole,
-    AboutScrolled(f32),
-    OpenLogs,
-    Tick,
-    WindowMinimize,
-    WindowToggleMaximize,
-    WindowToggleFullscreen,
-    WindowDragStart,
-    Quit,
-}
-
-pub(crate) enum InstallEvent {
-    Progress(u64, String),
-    Done(u64, Result<fogueira_core::minecraft::LaunchSpec, String>),
-}
-
-/// Canal da lista de versões do jogo: `(ids, última release)`.
-pub(crate) type VersionsResult = Result<(Vec<String>, Option<String>), String>;
-
-pub(crate) type LoaderVersionsResult = Result<Vec<String>, String>;
-pub(crate) type SearchChannelResult = Result<fogueira_core::sources::SearchResults, String>;
-pub(crate) type ProjectVersionsResult = Result<Vec<fogueira_core::sources::ProjectVersion>, String>;
-pub(crate) type ContentScanResult =
-    Result<Vec<fogueira_core::content::scan::InstalledContent>, String>;
-
-pub(crate) enum ContentEvent {
-    Progress(u64, String),
-    Done(u64, Result<String, String>),
-}
-
-/// Resultado de uma sondagem não-bloqueante de canal de job.
-///
-/// `Dead` = remetente caiu sem enviar (thread panickedou): o dreno deve
-/// limpar o `rx` para não travar respawns para sempre atrás da guarda
-/// `rx.is_some()`.
-pub(crate) enum Poll<T> {
-    Ready(T),
-    Pending,
-    Dead,
-}
-
-pub(crate) fn poll<T>(rx: &std::sync::mpsc::Receiver<T>) -> Poll<T> {
-    match rx.try_recv() {
-        Ok(value) => Poll::Ready(value),
-        Err(std::sync::mpsc::TryRecvError::Empty) => Poll::Pending,
-        Err(std::sync::mpsc::TryRecvError::Disconnected) => Poll::Dead,
-    }
-}
 
 pub(crate) struct App {
     pub(crate) paths: Paths,
@@ -448,50 +338,6 @@ impl Default for App {
 }
 
 impl App {
-    fn log(&mut self, line: impl Into<String>) {
-        let line = line.into();
-        // Sem roteamento por prefixo de idioma: a severidade do log
-        // não pode depender da palavra "erro" no texto traduzido.
-        if self.last_console_line.as_deref() == Some(line.as_str()) {
-            self.repeat_count += 1;
-            if self.repeat_count >= 50 {
-                // Linha que fecha o ciclo de repetições: mantém o
-                // comportamento anterior (disco + nota no console).
-                fogueira_core::logging::info(line.clone());
-                let note = self.tr_repl(
-                    Text::LogRepeated,
-                    &[("count", self.repeat_count.to_string())],
-                );
-                self.console.push(note.clone());
-                self.last_console_line = Some(note);
-                self.repeat_count = 0;
-                self.trim_console();
-                return;
-            }
-            // Repetição suprimida (< 50): retorna sem tocar o console
-            // (como antes) e sem gravar no disco — o arquivo de log
-            // não recebe cada repetição colapsada.
-            return;
-        }
-        fogueira_core::logging::info(line.clone());
-        self.last_console_line = Some(line.clone());
-        self.repeat_count = 0;
-        // Sanitiza uma vez na entrada (não por frame na view).
-        self.console.push(crate::ui::safe_text(&line));
-        self.trim_console();
-    }
-    /// Define a mensagem de status e grava a mesma linha no console/log.
-    fn say(&mut self, message: String) {
-        self.status = message.clone();
-        self.log(message);
-    }
-
-    fn trim_console(&mut self) {
-        if self.console.len() > 500 {
-            let excess = self.console.len() - 500;
-            self.console.drain(..excess);
-        }
-    }
     pub(crate) fn active_account(&self) -> Option<Account> {
         let name = self.active_user.as_ref()?;
         self.accounts
@@ -642,10 +488,6 @@ impl App {
             }
         }
     }
-    pub(crate) fn tr(&self, text: Text) -> String {
-        fogueira_core::languages::tr(text, &self.texts).to_string()
-    }
-
     /// O loader efetivo da instância (o escolhido ou o `default` do
     /// registro) declara `mods` no meta? Sem info de drivers, não
     /// bloqueia (falha de carga já é reportada em outro lugar).
@@ -695,47 +537,22 @@ impl App {
     }
 }
 
-/// F11 entra/sai da tela cheia (tecla padrão universal para isso).
-fn fullscreen_key(
-    key: iced::keyboard::Key,
-    _modifiers: iced::keyboard::Modifiers,
-) -> Option<Message> {
-    match key {
-        iced::keyboard::Key::Named(iced::keyboard::key::Named::F11) => {
-            Some(Message::WindowToggleFullscreen)
-        }
-        _ => None,
-    }
-}
-
-pub(crate) fn subscription(state: &App) -> Subscription<Message> {
-    // Dois ritmos: com job ativo o Tick de 250 ms mantém progresso e
-    // console responsivos; ocioso, 1000 ms corta os rebuilds da view
-    // de 4x/s para 1x/s. Nunca `Subscription::none` — as rotinas
-    // periódicas dos drivers `root` precisam continuar disparando
-    // (o sleep shipped é de 30 s; atraso de até 1 s é aceitável).
-    let tick = if state.has_active_jobs() {
-        Duration::from_millis(250)
-    } else {
-        Duration::from_millis(1000)
-    };
-    Subscription::batch([
-        iced::time::every(tick).map(|_| Message::Tick),
-        iced::event::listen_with(|event, _status, _window| match event {
-            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
-                fullscreen_key(key, modifiers)
-            }
-            _ => None,
-        }),
-    ])
-}
-
 mod content_jobs;
+mod content_scan;
 mod fetch;
 mod manage;
+mod message;
 mod play;
+mod subscription;
+mod text;
 mod update;
 mod view;
+
+pub(crate) use message::{
+    ContentEvent, ContentScanResult, InstallEvent, LoaderVersionsResult, Message, Poll,
+    ProjectVersionsResult, SearchChannelResult, VersionsResult, poll,
+};
+pub(crate) use subscription::subscription;
 
 pub(crate) use update::update;
 pub(crate) use view::view;

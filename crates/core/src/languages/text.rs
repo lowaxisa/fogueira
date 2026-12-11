@@ -47,7 +47,6 @@ pub enum Text {
     InstancesNameLabel,
     InstancesNamePh,
     InstancesVersionLabel,
-    InstancesLoaderButton,
     InstancesCreate,
     InstancesEmpty,
     InstancesRow,
@@ -92,7 +91,6 @@ pub enum Text {
     SettingsHint,
     SettingsProvider,
     SettingsProviderPh,
-    SettingsProviderDefaultHint,
     SettingsSave,
     SettingsForceDrivers,
     SettingsForceDriversHint,
@@ -233,6 +231,11 @@ pub enum Text {
     CoreErrorCurlFailedNoDetail,
     CoreErrorCurlFailed,
     CoreErrorCurlBadStatus,
+    CoreErrorCurlWriteInput,
+    CoreErrorReqwestSend,
+    CoreErrorReqwestDownloadSend,
+    CoreErrorReqwestReadBody,
+    CoreErrorReqwestReadBytes,
     CoreErrorFogoAt,
     CoreErrorFogoKindLex,
     CoreErrorFogoKindParse,
@@ -305,6 +308,15 @@ pub enum Text {
     CoreErrorFogoExpectedFieldName,
     CoreErrorFogoSpawnEmptyArgv,
     CoreErrorFogoUnknownProcessHandle,
+    CoreErrorFogoJsonParse,
+    CoreErrorFogoJsonEncode,
+    CoreErrorFogoJsonEncodePretty,
+    CoreErrorFogoJsonTooDeep,
+    CoreErrorFogoExprTooDeep,
+    CoreErrorFogoProcessSpawn,
+    CoreErrorFogoProcessKill,
+    CoreErrorFogoProcessWait,
+    CoreErrorFogoHttpDownload,
     // -- app.*
     AppStarting,
     AppDataRoot,
@@ -315,6 +327,7 @@ pub enum Text {
     // -- log.*
     LogRepeated,
     LogPanic,
+    LogStarted,
     // -- common.*
     CommonVanilla,
     CommonPlayer,
@@ -322,14 +335,14 @@ pub enum Text {
     HomeJavaDefault,
     // -- console.*
     ConsoleNoLog,
+    ConsoleOutLine,
+    ConsoleErrLine,
     // -- explore.*
     ExploreNoSource,
     // -- loader_picker.*
     LoaderPickerNoDrivers,
     // -- settings.*
     SettingsLanguage,
-    SettingsLanguageHint,
-    SettingsNoLanguages,
     // -- msg.*
     MsgUserActivated,
     MsgSaveFailed,
@@ -378,7 +391,6 @@ pub enum Text {
     MsgDriverNotFound,
     MsgLoaderVersionsLoaded,
     MsgLoadLoaderVersionsFailed,
-    MsgSearchInProgress,
     MsgSearching,
     MsgSourceNotFound,
     MsgSearchResults,

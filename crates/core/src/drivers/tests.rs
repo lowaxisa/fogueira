@@ -262,6 +262,22 @@ end
             .len(),
         registry.infos().len()
     );
+    // `by_id_and_capability` (o resolver de papéis da GUI): `module`
+    // nunca resolve pro papel, mesmo declarando a capacidade — nem o
+    // de `misc/` (carimbado) nem o explícito; o driver de domínio
+    // normal resolve, e capacidade trocada não resolve.
+    assert!(
+        registry
+            .by_id_and_capability("misc-lib", "loader")
+            .is_none()
+    );
+    assert!(
+        registry
+            .by_id_and_capability("explicit-module", "source")
+            .is_none()
+    );
+    assert!(registry.by_id_and_capability("caller", "source").is_some());
+    assert!(registry.by_id_and_capability("caller", "loader").is_none());
     // Sem a capacidade `register`, chamar o registro é erro.
     let nocall = registry.by_id("nocall").expect("nocall carregado");
     assert!(nocall.call("go", ctx_value("")).is_err());

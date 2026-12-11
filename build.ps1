@@ -246,6 +246,8 @@ function Update-Licenses {
         'Dependencies whose licenses require attribution/notice, extracted from the',
         '`cargo metadata` package graph (name, version and SPDX license expression).',
         'Regenerate with `cargo metadata --format-version 1` and re-extract `.packages`.',
+        'The build fails if any resolved package lacks a declared license, or if any',
+        'embedded `.ttf` font is not covered by the adjacent `OFL.txt` (see RULES.md).',
         '',
         '## Embedded fonts (not cargo packages)',
         ''

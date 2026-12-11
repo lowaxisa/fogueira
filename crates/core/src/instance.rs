@@ -182,21 +182,6 @@ impl Instance {
         self.dir(paths)
     }
 
-    /// Pasta de mods.
-    pub fn mods_dir(&self, paths: &Paths) -> PathBuf {
-        self.game_dir(paths).join("mods")
-    }
-
-    /// Pasta de resource packs (texturas).
-    pub fn resourcepacks_dir(&self, paths: &Paths) -> PathBuf {
-        self.game_dir(paths).join("resourcepacks")
-    }
-
-    /// Pasta de shaders.
-    pub fn shaderpacks_dir(&self, paths: &Paths) -> PathBuf {
-        self.game_dir(paths).join("shaderpacks")
-    }
-
     /// Carrega uma instância pelo seu `instance.json` numa pasta dada.
     pub fn load_dir(dir: &std::path::Path) -> Option<Self> {
         let path = dir.join("instance.json");

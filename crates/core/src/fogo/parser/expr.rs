@@ -1,290 +1,33 @@
-//! Analisador sintático (parser) da linguagem Fogo.
-//!
-//! Consome a sequência de tokens e produz a AST. A gramática é guiada por
-//! precedência (do menor para o maior): `or`, `and`, comparação, concatenação
-//! (`..`), soma, multiplicação, unário, pós-fixo (`[...]`, `.campo`, chamada).
+//! Expressões do parser Fogo (precedência e primários).
+//! Métodos de `impl Parser` — a struct e o cursor ficam em `mod.rs`.
 
-use super::ast::{BinOp, Expr, ExprKind, LogicalOp, Stmt, UnaryOp};
-use super::error::FogoError;
-use super::lexer::{Tok, Token};
+use super::Parser;
+use super::guards::check_height;
+use crate::fogo::ast::{BinOp, Expr, ExprKind, LogicalOp, UnaryOp};
+use crate::fogo::error::FogoError;
+use crate::fogo::lexer::Tok;
 use crate::languages::{Text, tr_default};
 
-/// Converte tokens em comandos.
-pub fn parse(tokens: Vec<Token>) -> Result<Vec<Stmt>, FogoError> {
-    Parser { tokens, pos: 0 }.parse_program()
-}
-
-struct Parser {
-    tokens: Vec<Token>,
-    pos: usize,
-}
-
 impl Parser {
-    fn peek(&self) -> &Token {
-        &self.tokens[self.pos]
+    pub(super) fn parse_expr(&mut self) -> Result<Expr, FogoError> {
+        let (line, col) = self.here();
+        self.enter(line, col)?;
+        let result = self.parse_or();
+        self.leave();
+        let expr = result?;
+        check_height(&expr)?;
+        Ok(expr)
     }
 
-    fn advance(&mut self) -> Token {
-        let tok = self.tokens[self.pos].clone();
-        if self.pos + 1 < self.tokens.len() {
-            self.pos += 1;
-        }
-        tok
+    pub(super) fn parse_or(&mut self) -> Result<Expr, FogoError> {
+        // Cada nível da cascata de precedência conta como reentrada:
+        // são ~9 frames por parêntese/unário, e 256 × 9 já estoura a
+        // pilha de teste em debug — o orçamento é de frames, não de
+        // construções sintáticas.
+        self.nested(|p| p.parse_or_inner())
     }
 
-    fn at(&self, tok: &Tok) -> bool {
-        &self.peek().tok == tok
-    }
-
-    fn next_is_ident(&self) -> bool {
-        matches!(
-            self.tokens.get(self.pos + 1).map(|t| &t.tok),
-            Some(Tok::Ident(_))
-        )
-    }
-
-    fn eat(&mut self, tok: &Tok) -> bool {
-        if self.at(tok) {
-            self.advance();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn expect(&mut self, tok: Tok, what: impl FnOnce() -> String) -> Result<Token, FogoError> {
-        if self.at(&tok) {
-            Ok(self.advance())
-        } else {
-            let t = self.peek();
-            Err(FogoError::parse(
-                tr_default(
-                    Text::CoreErrorFogoExpected,
-                    &[("what", what()), ("found", format!("{:?}", t.tok))],
-                ),
-                t.line,
-                t.col,
-            ))
-        }
-    }
-
-    fn expect_ident(&mut self, what: impl FnOnce() -> String) -> Result<String, FogoError> {
-        let t = self.peek().clone();
-        match t.tok {
-            Tok::Ident(name) => {
-                self.advance();
-                Ok(name)
-            }
-            // `try`/`except` como nome (campo, chave de mapa, parâmetro)
-            // não quebram drivers antigos que os usavam como identificador.
-            Tok::Try => {
-                self.advance();
-                Ok("try".to_string())
-            }
-            Tok::Except => {
-                self.advance();
-                Ok("except".to_string())
-            }
-            other => Err(FogoError::parse(
-                tr_default(
-                    Text::CoreErrorFogoExpected,
-                    &[("what", what()), ("found", format!("{other:?}"))],
-                ),
-                t.line,
-                t.col,
-            )),
-        }
-    }
-
-    fn parse_program(&mut self) -> Result<Vec<Stmt>, FogoError> {
-        let mut stmts = Vec::new();
-        while !self.at(&Tok::Eof) {
-            stmts.push(self.parse_statement()?);
-        }
-        Ok(stmts)
-    }
-
-    fn parse_block(&mut self) -> Result<Vec<Stmt>, FogoError> {
-        self.parse_block_until(false)
-    }
-
-    /// Como [`Self::parse_block`], mas para também em `except` — só o
-    /// corpo de um `try`; nos demais blocos `except` é erro no lugar certo.
-    fn parse_block_until_except(&mut self) -> Result<Vec<Stmt>, FogoError> {
-        self.parse_block_until(true)
-    }
-
-    fn parse_block_until(&mut self, stop_except: bool) -> Result<Vec<Stmt>, FogoError> {
-        let mut stmts = Vec::new();
-        while !matches!(
-            self.peek().tok,
-            Tok::End | Tok::Else | Tok::Elseif | Tok::Eof
-        ) && !(stop_except && self.at(&Tok::Except))
-        {
-            stmts.push(self.parse_statement()?);
-        }
-        Ok(stmts)
-    }
-
-    fn parse_statement(&mut self) -> Result<Stmt, FogoError> {
-        if self.at(&Tok::Function) && self.next_is_ident() {
-            return self.parse_function_decl();
-        }
-        match self.peek().tok.clone() {
-            Tok::If => self.parse_if(),
-            Tok::While => self.parse_while(),
-            Tok::Try => self.parse_try(),
-            Tok::For => self.parse_for(),
-            Tok::Return => {
-                self.advance();
-                if matches!(
-                    self.peek().tok,
-                    Tok::End | Tok::Else | Tok::Elseif | Tok::Except | Tok::Eof
-                ) {
-                    Ok(Stmt::Return(None))
-                } else {
-                    Ok(Stmt::Return(Some(self.parse_expr()?)))
-                }
-            }
-            Tok::Break => {
-                self.advance();
-                Ok(Stmt::Break)
-            }
-            _ => {
-                let expr = self.parse_expr()?;
-                if self.at(&Tok::Assign) {
-                    self.advance();
-                    if !matches!(expr.kind, ExprKind::Var(_) | ExprKind::Index { .. }) {
-                        return Err(FogoError::parse(
-                            tr_default(Text::CoreErrorFogoInvalidAssignTarget, &[]),
-                            expr.line,
-                            expr.col,
-                        ));
-                    }
-                    let value = self.parse_expr()?;
-                    Ok(Stmt::Assign {
-                        target: expr,
-                        value,
-                    })
-                } else {
-                    Ok(Stmt::Expr(expr))
-                }
-            }
-        }
-    }
-
-    fn parse_function_decl(&mut self) -> Result<Stmt, FogoError> {
-        self.advance();
-        let name =
-            self.expect_ident(|| tr_default(Text::CoreErrorFogoExpectedFunctionName, &[]))?;
-        let params = self.parse_params()?;
-        let body = self.parse_block()?;
-        self.expect(Tok::End, || "'end'".to_string())?;
-        Ok(Stmt::FunctionDecl { name, params, body })
-    }
-
-    fn parse_params(&mut self) -> Result<Vec<String>, FogoError> {
-        self.expect(Tok::LParen, || "'('".to_string())?;
-        let mut params = Vec::new();
-        if !self.at(&Tok::RParen) {
-            loop {
-                params.push(
-                    self.expect_ident(|| tr_default(Text::CoreErrorFogoExpectedParameter, &[]))?,
-                );
-                if !self.eat(&Tok::Comma) {
-                    break;
-                }
-            }
-        }
-        self.expect(Tok::RParen, || "')'".to_string())?;
-        Ok(params)
-    }
-
-    fn parse_if(&mut self) -> Result<Stmt, FogoError> {
-        self.advance();
-        let mut branches = Vec::new();
-        let cond = self.parse_expr()?;
-        self.expect(Tok::Then, || "'then'".to_string())?;
-        let body = self.parse_block()?;
-        branches.push((cond, body));
-
-        while self.at(&Tok::Elseif) {
-            self.advance();
-            let cond = self.parse_expr()?;
-            self.expect(Tok::Then, || "'then'".to_string())?;
-            let body = self.parse_block()?;
-            branches.push((cond, body));
-        }
-
-        let else_body = if self.eat(&Tok::Else) {
-            Some(self.parse_block()?)
-        } else {
-            None
-        };
-        self.expect(Tok::End, || "'end'".to_string())?;
-        Ok(Stmt::If {
-            branches,
-            else_body,
-        })
-    }
-
-    fn parse_while(&mut self) -> Result<Stmt, FogoError> {
-        self.advance();
-        let cond = self.parse_expr()?;
-        self.expect(Tok::Do, || "'do'".to_string())?;
-        let body = self.parse_block()?;
-        self.expect(Tok::End, || "'end'".to_string())?;
-        Ok(Stmt::While { cond, body })
-    }
-
-    fn parse_try(&mut self) -> Result<Stmt, FogoError> {
-        self.advance();
-        let body = self.parse_block_until_except()?;
-        let except_line = self.peek().line;
-        self.expect(Tok::Except, || "'except'".to_string())?;
-        // Nome do erro só na mesma linha do `except` — senão o primeiro
-        // Ident do tratador (ex.: `log.info(...)`) seria consumido.
-        let error_name = match &self.peek().tok {
-            Tok::Ident(name) if self.peek().line == except_line => {
-                let name = name.clone();
-                self.advance();
-                Some(name)
-            }
-            _ => None,
-        };
-        let handler = self.parse_block()?;
-        self.expect(Tok::End, || "'end'".to_string())?;
-        Ok(Stmt::Try {
-            body,
-            error_name,
-            handler,
-        })
-    }
-
-    fn parse_for(&mut self) -> Result<Stmt, FogoError> {
-        self.advance();
-        let mut names =
-            vec![self.expect_ident(|| tr_default(Text::CoreErrorFogoExpectedLoopVariable, &[]))?];
-        if self.eat(&Tok::Comma) {
-            names.push(
-                self.expect_ident(|| {
-                    tr_default(Text::CoreErrorFogoExpectedSecondLoopVariable, &[])
-                })?,
-            );
-        }
-        self.expect(Tok::In, || "'in'".to_string())?;
-        let iter = self.parse_expr()?;
-        self.expect(Tok::Do, || "'do'".to_string())?;
-        let body = self.parse_block()?;
-        self.expect(Tok::End, || "'end'".to_string())?;
-        Ok(Stmt::For { names, iter, body })
-    }
-
-    fn parse_expr(&mut self) -> Result<Expr, FogoError> {
-        self.parse_or()
-    }
-
-    fn parse_or(&mut self) -> Result<Expr, FogoError> {
+    pub(super) fn parse_or_inner(&mut self) -> Result<Expr, FogoError> {
         let mut left = self.parse_and()?;
         while self.at(&Tok::Or) {
             let (line, col) = (self.peek().line, self.peek().col);
@@ -303,7 +46,11 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_and(&mut self) -> Result<Expr, FogoError> {
+    pub(super) fn parse_and(&mut self) -> Result<Expr, FogoError> {
+        self.nested(|p| p.parse_and_inner())
+    }
+
+    pub(super) fn parse_and_inner(&mut self) -> Result<Expr, FogoError> {
         let mut left = self.parse_comparison()?;
         while self.at(&Tok::And) {
             let (line, col) = (self.peek().line, self.peek().col);
@@ -322,7 +69,11 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_comparison(&mut self) -> Result<Expr, FogoError> {
+    pub(super) fn parse_comparison(&mut self) -> Result<Expr, FogoError> {
+        self.nested(|p| p.parse_comparison_inner())
+    }
+
+    pub(super) fn parse_comparison_inner(&mut self) -> Result<Expr, FogoError> {
         let mut left = self.parse_concat()?;
         loop {
             let op = match self.peek().tok {
@@ -350,7 +101,11 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_concat(&mut self) -> Result<Expr, FogoError> {
+    pub(super) fn parse_concat(&mut self) -> Result<Expr, FogoError> {
+        self.nested(|p| p.parse_concat_inner())
+    }
+
+    pub(super) fn parse_concat_inner(&mut self) -> Result<Expr, FogoError> {
         let mut left = self.parse_sum()?;
         while self.at(&Tok::DotDot) {
             let (line, col) = (self.peek().line, self.peek().col);
@@ -369,7 +124,11 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_sum(&mut self) -> Result<Expr, FogoError> {
+    pub(super) fn parse_sum(&mut self) -> Result<Expr, FogoError> {
+        self.nested(|p| p.parse_sum_inner())
+    }
+
+    pub(super) fn parse_sum_inner(&mut self) -> Result<Expr, FogoError> {
         let mut left = self.parse_product()?;
         loop {
             let op = match self.peek().tok {
@@ -393,7 +152,11 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_product(&mut self) -> Result<Expr, FogoError> {
+    pub(super) fn parse_product(&mut self) -> Result<Expr, FogoError> {
+        self.nested(|p| p.parse_product_inner())
+    }
+
+    pub(super) fn parse_product_inner(&mut self) -> Result<Expr, FogoError> {
         let mut left = self.parse_unary()?;
         loop {
             let op = match self.peek().tok {
@@ -418,7 +181,11 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_unary(&mut self) -> Result<Expr, FogoError> {
+    pub(super) fn parse_unary(&mut self) -> Result<Expr, FogoError> {
+        self.nested(|p| p.parse_unary_inner())
+    }
+
+    pub(super) fn parse_unary_inner(&mut self) -> Result<Expr, FogoError> {
         let (line, col) = (self.peek().line, self.peek().col);
         let op = match self.peek().tok {
             Tok::Not => Some(UnaryOp::Not),
@@ -440,7 +207,11 @@ impl Parser {
         self.parse_postfix()
     }
 
-    fn parse_postfix(&mut self) -> Result<Expr, FogoError> {
+    pub(super) fn parse_postfix(&mut self) -> Result<Expr, FogoError> {
+        self.nested(|p| p.parse_postfix_inner())
+    }
+
+    pub(super) fn parse_postfix_inner(&mut self) -> Result<Expr, FogoError> {
         let mut expr = self.parse_primary()?;
         loop {
             if self.at(&Tok::Dot) {
@@ -492,7 +263,7 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_args(&mut self) -> Result<Vec<Expr>, FogoError> {
+    pub(super) fn parse_args(&mut self) -> Result<Vec<Expr>, FogoError> {
         let mut args = Vec::new();
         if !self.at(&Tok::RParen) {
             loop {
@@ -506,7 +277,7 @@ impl Parser {
         Ok(args)
     }
 
-    fn parse_primary(&mut self) -> Result<Expr, FogoError> {
+    pub(super) fn parse_primary(&mut self) -> Result<Expr, FogoError> {
         let t = self.peek().clone();
         let (line, col) = (t.line, t.col);
         let kind = match t.tok {
@@ -573,7 +344,7 @@ impl Parser {
         Ok(Expr { kind, line, col })
     }
 
-    fn parse_list_items(&mut self) -> Result<Vec<Expr>, FogoError> {
+    pub(super) fn parse_list_items(&mut self) -> Result<Vec<Expr>, FogoError> {
         let mut items = Vec::new();
         if !self.at(&Tok::RBracket) {
             loop {
@@ -589,7 +360,7 @@ impl Parser {
         Ok(items)
     }
 
-    fn parse_map_items(&mut self) -> Result<Vec<(String, Expr)>, FogoError> {
+    pub(super) fn parse_map_items(&mut self) -> Result<Vec<(String, Expr)>, FogoError> {
         let mut entries = Vec::new();
         if !self.at(&Tok::RBrace) {
             loop {

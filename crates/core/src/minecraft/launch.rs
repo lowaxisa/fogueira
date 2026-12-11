@@ -102,9 +102,10 @@ pub fn build_launch(
     installed: &InstalledVersion,
     loader: Option<&crate::loaders::LoaderPlan>,
     java: PathBuf,
-    // Flags extras já resolvidas pelo chamador: flags do driver de
-    // runtime (`runtime_flags`, com a memória já substituída) seguidas
-    // dos `java_args` da instância. O núcleo não fixa nenhuma flag.
+    // Flags extras já resolvidas pelo chamador: literais do driver de
+    // runtime (`runtime_flags`, heap incluso, sem substituição no Rust)
+    // seguidas dos `java_args` da instância. O núcleo só insere
+    // verbatim — não fixa nenhuma flag.
     extra_jvm_args: &[String],
 ) -> LaunchSpec {
     let plan = &installed.plan;
@@ -218,7 +219,13 @@ pub fn spawn(spec: &LaunchSpec) -> Result<LaunchHandle> {
             let reader = BufReader::new(stdout);
             for line in reader.lines() {
                 let line = line.unwrap_or_default();
-                if tx_out.send(format!("OUT: {line}")).is_err() {
+                if tx_out
+                    .send(crate::languages::tr_default(
+                        crate::languages::Text::ConsoleOutLine,
+                        &[("line", line)],
+                    ))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -230,7 +237,13 @@ pub fn spawn(spec: &LaunchSpec) -> Result<LaunchHandle> {
             let reader = BufReader::new(stderr);
             for line in reader.lines() {
                 let line = line.unwrap_or_default();
-                if tx_err.send(format!("ERR: {line}")).is_err() {
+                if tx_err
+                    .send(crate::languages::tr_default(
+                        crate::languages::Text::ConsoleErrLine,
+                        &[("line", line)],
+                    ))
+                    .is_err()
+                {
                     break;
                 }
             }

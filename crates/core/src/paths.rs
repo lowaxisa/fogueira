@@ -36,19 +36,39 @@ pub struct Paths {
     root: PathBuf,
 }
 
+/// `VAR=1` liga; ausente, vazia, `0`, `false` ou `no` desliga
+/// (mesma leitura do bootstrap portátil na GUI).
+fn env_flag(name: &str) -> bool {
+    match std::env::var(name) {
+        Ok(value) => {
+            let value = value.trim().to_ascii_lowercase();
+            !value.is_empty() && value != "0" && value != "false" && value != "no"
+        }
+        Err(_) => false,
+    }
+}
+
+/// Raiz explícita de `FOGUEIRA_HOME` (vazia conta como ausente).
+fn home_env() -> Option<PathBuf> {
+    std::env::var_os("FOGUEIRA_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
 impl Paths {
     /// Resolve o diretório raiz padrão, respeitando `FOGUEIRA_HOME`.
     ///
     /// Se o executável estiver dentro de uma pasta chamada `fogueira`
-    /// (modo portátil, exe único), a raiz é essa pasta.
+    /// (modo portátil, exe único), a raiz é essa pasta — exceto com
+    /// `FOGUEIRA_NO_PORTABLE=1` (modo dev), que cai no diretório de
+    /// dados do sistema.
     pub fn resolve() -> Result<Self> {
-        if let Some(home) = std::env::var_os("FOGUEIRA_HOME") {
-            return Ok(Self {
-                root: PathBuf::from(home),
-            });
+        if let Some(home) = home_env() {
+            return Ok(Self { root: home });
         }
 
-        if let Ok(exe) = std::env::current_exe()
+        if !env_flag("FOGUEIRA_NO_PORTABLE")
+            && let Ok(exe) = std::env::current_exe()
             && let Some(dir) = exe.parent()
             && dir
                 .file_name()

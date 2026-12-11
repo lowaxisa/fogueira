@@ -42,14 +42,18 @@ impl HttpClient for ReqwestClient {
             builder = builder.body(body);
         }
         builder = builder.timeout(std::time::Duration::from_secs(20));
-        let resp = builder.send().map_err(|e| e.to_string())?;
+        let resp = builder
+            .send()
+            .map_err(|e| tr_default(Text::CoreErrorReqwestSend, &[("error", e.to_string())]))?;
         let status = resp.status().as_u16();
         let headers = resp
             .headers()
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or_default().to_string()))
             .collect();
-        let body = resp.text().map_err(|e| e.to_string())?;
+        let body = resp
+            .text()
+            .map_err(|e| tr_default(Text::CoreErrorReqwestReadBody, &[("error", e.to_string())]))?;
         Ok(HttpResponse {
             status,
             headers,
@@ -76,7 +80,12 @@ impl HttpClient for ReqwestClient {
         // Mesmo teto do CurlClient para downloads grandes (300 s); o
         // connect-timeout de 10 s já está no builder do cliente.
         builder = builder.timeout(std::time::Duration::from_secs(300));
-        let resp = builder.send().map_err(|e| e.to_string())?;
+        let resp = builder.send().map_err(|e| {
+            tr_default(
+                Text::CoreErrorReqwestDownloadSend,
+                &[("error", e.to_string())],
+            )
+        })?;
         // Espelha o CurlClient: status fora de 2xx é erro, não sucesso com
         // o corpo de erro da resposta.
         let status = resp.status();
@@ -89,7 +98,9 @@ impl HttpClient for ReqwestClient {
                 ],
             ));
         }
-        let bytes = resp.bytes().map_err(|e| e.to_string())?;
+        let bytes = resp.bytes().map_err(|e| {
+            tr_default(Text::CoreErrorReqwestReadBytes, &[("error", e.to_string())])
+        })?;
         Ok(bytes.to_vec())
     }
 }
