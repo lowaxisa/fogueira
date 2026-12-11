@@ -16,11 +16,10 @@ use crate::fire_icon;
 
 fn load_instances(paths: &Paths, owner: &str) -> Vec<Instance> {
     let mut out = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(paths.user_instances(owner)) {
+    if let Ok(entries) = std::fs::read_dir(paths.instances()) {
         for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if let Ok(id) = Uuid::parse_str(&name)
-                && let Ok(instance) = Instance::load(paths, owner, id)
+            if let Some(instance) = Instance::load_dir(&entry.path())
+                && instance.owner == owner
             {
                 out.push(instance);
             }
@@ -73,7 +72,7 @@ impl Page {
 #[derive(Debug, Clone)]
 pub(crate) enum PendingDelete {
     User(Uuid, String),
-    Instance(Uuid, String),
+    Instance(String, String),
     Content(String, String),
 }
 
@@ -131,10 +130,10 @@ pub(crate) enum Message {
     CustomUuidChanged(String),
     SetCustomUuid,
     CreateInstance,
-    SelectInstance(Uuid),
+    SelectInstance(String),
     SaveInstanceConfig,
-    DeleteInstance(Uuid),
-    EditInstance(Uuid),
+    DeleteInstance(String),
+    EditInstance(String),
     CloseEditor,
     Play,
     Stop,
@@ -260,7 +259,7 @@ pub(crate) struct App {
     pub(crate) content_gen: u64,
     pub(crate) content_scan_gen: u64,
     /// Instância capturada pelo scan em voo (descarta resultado trocado).
-    pub(crate) content_scan_instance: Option<Uuid>,
+    pub(crate) content_scan_instance: Option<String>,
     /// Rascunho do UUID personalizado (página Conta, usuário ativo).
     pub(crate) custom_uuid: String,
     pub(crate) driver_infos: Vec<fogueira_core::drivers::DriverInfo>,
@@ -279,10 +278,10 @@ pub(crate) struct App {
     pub(crate) repeat_count: usize,
     pub(crate) instances: Vec<Instance>,
     pub(crate) selected: Option<usize>,
-    pub(crate) loaded_instance: Option<Uuid>,
+    pub(crate) loaded_instance: Option<String>,
     pub(crate) edit_name: String,
     pub(crate) edit_version: String,
-    pub(crate) editing: Option<Uuid>,
+    pub(crate) editing: Option<String>,
     pub(crate) edit_java_major: String,
     pub(crate) edit_java_path: String,
     pub(crate) edit_java_args: String,
@@ -562,15 +561,21 @@ impl App {
         self.settings = settings;
     }
     fn reload_instances(&mut self) {
-        // Preserva a seleção pelo id (índice é derivado): recarregar não
+        // Preserva a seleção pela pasta (índice é derivado): recarregar não
         // pode pular para a primeira instância sem motivo.
-        let previous_id = self.selected_instance().map(|instance| instance.id);
+        let previous_folder = self
+            .selected_instance()
+            .map(|instance| instance.folder_name());
         self.instances = match &self.active_user {
             Some(owner) => load_instances(&self.paths, owner),
             None => Vec::new(),
         };
-        self.selected = previous_id
-            .and_then(|id| self.instances.iter().position(|instance| instance.id == id))
+        self.selected = previous_folder
+            .and_then(|folder| {
+                self.instances
+                    .iter()
+                    .position(|instance| instance.folder_name() == folder)
+            })
             .or((!self.instances.is_empty()).then_some(0));
         self.loaded_instance = None;
         self.sync_edit_fields();
@@ -581,18 +586,18 @@ impl App {
             .cloned()
     }
     fn sync_edit_fields(&mut self) {
-        let selected_id = self
+        let selected_folder = self
             .selected
             .and_then(|index| self.instances.get(index))
-            .map(|instance| instance.id);
-        if selected_id == self.loaded_instance {
+            .map(|instance| instance.folder_name());
+        if selected_folder == self.loaded_instance {
             return;
         }
-        self.loaded_instance = selected_id;
+        self.loaded_instance = selected_folder.clone();
         match self
             .instances
             .iter()
-            .find(|instance| Some(instance.id) == selected_id)
+            .find(|instance| Some(instance.folder_name()) == selected_folder)
         {
             Some(instance) => {
                 self.edit_loader = if instance.loader.is_default() {

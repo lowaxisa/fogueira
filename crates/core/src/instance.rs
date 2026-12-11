@@ -2,24 +2,25 @@
 //! conjunto de mods, configs e saves, além de um `instance.json` que descreve
 //! a versão do Minecraft, o loader e a alocação de memória.
 //!
-//! Layout em disco (escopado por usuário):
-///
-/// ```text
-/// users/<owner>/
-///   instances/<id>/
-///     instance.json       metadados e configurações próprias da instância
-///     minecraft/          game directory passado para o jogo
-///       mods/
-///       resourcepacks/
-///       shaderpacks/
-///       config/
-///       saves/
-/// ```
+//! Layout em disco (pasta da instância **já é** o game dir):
+//!
+//! ```text
+//! instances/<nome-da-instância>/
+//!   instance.json       metadados e configurações próprias da instância
+//!   mods/
+//!   resourcepacks/
+//!   shaderpacks/
+//!   config/
+//!   saves/
+//! ```
+//!
+//! O nome da pasta vem do nome da instância (slug; campo `folder` persistido
+//! p/ não mudar ao renomear o arquivo à mão). Instância **não tem UUID** —
+//! UUID é só da conta do Minecraft; a identidade da instância é a pasta.
 use std::fs;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use crate::error::{FogueiraError, Result};
 use crate::paths::Paths;
@@ -89,10 +90,13 @@ impl LoaderRef {
 /// Metadados persistentes de uma instância.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Instance {
-    /// Identificador único (também é o nome da pasta).
-    pub id: Uuid,
     /// Nome exibido ao usuário.
     pub name: String,
+    /// Nome da pasta em `instances/` (slug do nome ao criar; persistido
+    /// p/ a pasta não mudar se o `instance.json` for editado à mão).
+    /// Vazio = derivar do nome (`folder_name`).
+    #[serde(default)]
+    pub folder: String,
     /// Versão do Minecraft (ex.: `1.20.1`).
     pub game_version: String,
     /// Loader de mods.
@@ -114,15 +118,51 @@ pub struct Instance {
 }
 
 impl Instance {
-    /// Cria uma nova instância vanilla com um id aleatório para o usuário dado.
+    /// Slug de nome de instância p/ nome de pasta: minúsculas, cada
+    /// caractere não-alfanumérico vira `-`, colapsa e apara `-`.
+    /// Vazio/sem letras vira `"instance"`.
+    pub fn folder_slug(name: &str) -> String {
+        let mut slug = String::new();
+        for c in name.chars() {
+            if c.is_alphanumeric() {
+                slug.extend(c.to_lowercase());
+            } else if !slug.ends_with('-') {
+                slug.push('-');
+            }
+        }
+        let slug = slug.trim_matches('-');
+        if slug.is_empty() {
+            "instance".to_string()
+        } else {
+            slug.to_string()
+        }
+    }
+
+    /// Nome da pasta efetivo: o persistido (`folder`) ou o slug do nome.
+    pub fn folder_name(&self) -> String {
+        if self.folder.is_empty() {
+            Self::folder_slug(&self.name)
+        } else {
+            self.folder.clone()
+        }
+    }
+
+    /// A pasta `slug` em `instances/` já pertence a outra instância
+    /// (qualquer pasta existente que não seja `exclude_folder`)?
+    /// Nome repetido avisa na hora — nada de sufixo embutido.
+    pub fn folder_conflict(paths: &Paths, slug: &str, exclude_folder: &str) -> bool {
+        slug != exclude_folder && paths.instances().join(slug).exists()
+    }
+
+    /// Cria uma nova instância vanilla para o usuário dado.
     pub fn new(
         name: impl Into<String>,
         game_version: impl Into<String>,
         owner: impl Into<String>,
     ) -> Self {
         Self {
-            id: Uuid::new_v4(),
             name: name.into(),
+            folder: String::new(),
             game_version: game_version.into(),
             loader: LoaderRef::unspecified(),
             java_major_override: None,
@@ -132,14 +172,14 @@ impl Instance {
         }
     }
 
-    /// Pasta raiz da instância (dentro do diretório do usuário dono).
+    /// Pasta raiz da instância — `<raiz>/instances/<nome>/`.
     pub fn dir(&self, paths: &Paths) -> PathBuf {
-        paths.user_instances(&self.owner).join(self.id.to_string())
+        paths.instances().join(self.folder_name())
     }
 
-    /// Game directory passado ao jogo.
+    /// Game directory passado ao jogo: a própria pasta da instância.
     pub fn game_dir(&self, paths: &Paths) -> PathBuf {
-        self.dir(paths).join("minecraft")
+        self.dir(paths)
     }
 
     /// Pasta de mods.
@@ -157,22 +197,79 @@ impl Instance {
         self.game_dir(paths).join("shaderpacks")
     }
 
-    /// Carrega uma instância de um usuário.
-    pub fn load(paths: &Paths, owner: &str, id: Uuid) -> Result<Self> {
-        let path = paths
-            .user_instances(owner)
-            .join(id.to_string())
-            .join("instance.json");
-        let data = fs::read_to_string(&path).map_err(|e| FogueiraError::io(&path, e))?;
-        Ok(serde_json::from_str(&data)?)
+    /// Carrega uma instância pelo seu `instance.json` numa pasta dada.
+    pub fn load_dir(dir: &std::path::Path) -> Option<Self> {
+        let path = dir.join("instance.json");
+        let data = fs::read_to_string(path).ok()?;
+        serde_json::from_str(&data).ok()
     }
 
-    /// Grava os metadados da instância, criando suas pastas.
-    pub fn save(&self, paths: &Paths) -> Result<()> {
+    /// Grava os metadados da instância, criando suas pastas. Na primeira
+    /// gravação fixa a pasta pelo slug do nome; nome já usado por outra
+    /// instância é erro (`msg.instance_name_taken`) — nada de sufixo.
+    pub fn save(&mut self, paths: &Paths) -> Result<()> {
+        if self.folder.is_empty() {
+            let slug = Self::folder_slug(&self.name);
+            if Self::folder_conflict(paths, &slug, "") {
+                return Err(crate::languages::err_default(
+                    crate::languages::Text::MsgInstanceNameTaken,
+                    &[],
+                ));
+            }
+            self.folder = slug;
+        }
         let dir = self.dir(paths);
         fs::create_dir_all(self.game_dir(paths)).map_err(|e| FogueiraError::io(&dir, e))?;
         let path = dir.join("instance.json");
         let data = serde_json::to_string_pretty(self)?;
         fs::write(&path, data).map_err(|e| FogueiraError::io(&path, e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_paths(suffix: &str) -> Paths {
+        let root = std::env::temp_dir().join(format!(
+            "fogueira-instance-test-{}-{suffix}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        Paths::with_root(root)
+    }
+
+    #[test]
+    fn pasta_eh_nome_sem_uuid_e_game_dir_direto() {
+        let paths = temp_paths("layout");
+        let mut instance = Instance::new("Minha Instância!", "1.20.1", "tester");
+        instance.save(&paths).expect("salva");
+        assert_eq!(instance.folder, "minha-instância");
+        assert_eq!(
+            instance.dir(&paths),
+            paths.instances().join("minha-instância")
+        );
+        assert_eq!(instance.game_dir(&paths), instance.dir(&paths));
+        assert!(instance.dir(&paths).join("instance.json").exists());
+
+        let loaded = Instance::load_dir(&instance.dir(&paths)).expect("carrega da pasta");
+        assert_eq!(loaded.name, "Minha Instância!");
+
+        let _ = fs::remove_dir_all(paths.root());
+    }
+
+    #[test]
+    fn colisao_de_nome_erro_sem_sufixo() {
+        let paths = temp_paths("colisao");
+        let mut a = Instance::new("Teste", "1.20.1", "tester");
+        a.save(&paths).expect("salva a");
+        let mut b = Instance::new("Teste", "1.20.1", "tester");
+        assert!(b.save(&paths).is_err(), "segunda com mesmo nome não grava");
+        assert!(b.folder.is_empty(), "nada de sufixo embutido");
+        // A original continua dona da pasta.
+        let loaded = Instance::load_dir(&a.dir(&paths)).expect("a continua lá");
+        assert_eq!(loaded.folder, "teste");
+
+        let _ = fs::remove_dir_all(paths.root());
     }
 }

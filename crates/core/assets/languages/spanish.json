@@ -302,6 +302,7 @@
   "msg.invalid_uuid": "UUID inválido.",
   "msg.user_not_found": "Usuario no encontrado.",
   "msg.mods_unsupported": "Esta instancia no soporta mods. Cambia el cargador a uno compatible para acceder a este contenido.",
+  "msg.instance_name_taken": "Ya existe una instancia con este nombre.",
   "about.title": "Acerca de",
   "about.version": "Versión {version}",
   "about.note": "Fogueira es software libre bajo la licencia MIT. Abajo solo aparecen los componentes de terceros cuyas licencias exigen aviso/atribución (nombre, versión y expresión de licencia SPDX de los metadatos del paquete).",

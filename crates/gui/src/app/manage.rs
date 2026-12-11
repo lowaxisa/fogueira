@@ -1,6 +1,6 @@
 use super::App;
 use fogueira_core::accounts::{Account, AccountStore};
-use fogueira_core::instance::LoaderRef;
+use fogueira_core::instance::{Instance, LoaderRef};
 use fogueira_core::languages::Text;
 use uuid::Uuid;
 
@@ -32,12 +32,26 @@ impl App {
     }
 
     pub(crate) fn delete_user(&mut self, id: Uuid) {
-        let name = self
+        // Sem o nome em memória, aborta: `user_dir("")` seria `users/` e o
+        // `remove_dir_all` apagaria todos os usuários.
+        let Some(name) = self
             .accounts
             .iter()
             .find(|account| account.id == id)
             .map(|account| account.username.clone())
-            .unwrap_or_default();
+            .filter(|name| !name.is_empty())
+        else {
+            let message = self.tr(Text::MsgUserNotFound);
+            self.say(message);
+            return;
+        };
+        // Jogo/instalação deste usuário não pode sobreviver à remoção.
+        if self.active_user.as_deref() == Some(name.as_str())
+            && let Some(handle) = &mut self.handle
+        {
+            let _ = handle.kill();
+            self.handle = None;
+        }
         let mut store = AccountStore::load(&self.paths).unwrap_or_default();
         store.remove(id);
         if let Err(err) = store.save(&self.paths) {
@@ -46,13 +60,31 @@ impl App {
             return;
         }
         let dir = self.paths.user_dir(&name);
-        if dir.exists()
-            && let Err(err) = std::fs::remove_dir_all(&dir)
+        let dir_error = if dir.exists() {
+            std::fs::remove_dir_all(&dir).err()
+        } else {
+            None
+        };
+        // Instâncias moram em <raiz>/instances/<nome>/ (não sob o usuário):
+        // remove as do dono apagado pelo campo `owner` do instance.json.
+        if dir_error.is_none()
+            && let Ok(entries) = std::fs::read_dir(self.paths.instances())
         {
-            let message = self.tr_repl(Text::MsgDeleteUserFailed, &[("error", err.to_string())]);
-            self.log(message);
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if let Some(instance) = Instance::load_dir(&path)
+                    && instance.owner == name
+                {
+                    let _ = std::fs::remove_dir_all(&path);
+                }
+            }
         }
         self.refresh_accounts();
+        if let Some(err) = dir_error {
+            let message = self.tr_repl(Text::MsgDeleteUserFailed, &[("error", err.to_string())]);
+            self.say(message);
+            return;
+        }
         let message = self.tr_repl(Text::MsgUserDeleted, &[("name", name)]);
         self.say(message);
     }
@@ -109,17 +141,26 @@ impl App {
         id: Uuid,
         kind: fogueira_core::accounts::PlayerUuidKind,
     ) {
+        let kind_label = match kind {
+            fogueira_core::accounts::PlayerUuidKind::V3 => "3",
+            fogueira_core::accounts::PlayerUuidKind::V4 => "4",
+            fogueira_core::accounts::PlayerUuidKind::Custom => "custom",
+        };
         let mut store = AccountStore::load(&self.paths).unwrap_or_default();
         match store.regenerate_uuid(id, kind) {
-            Some(fresh) => {
+            Some(_fresh) => {
                 if let Err(err) = store.save(&self.paths) {
                     let message = self.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
                     self.say(message);
                     return;
                 }
                 self.refresh_accounts();
-                let message =
-                    self.tr_repl(Text::MsgUuidRegenerated, &[("uuid", fresh.to_string())]);
+                // O valor do UUID nunca vai para status/console/log: só o
+                // tipo gerado ("UUID v4 gerado.").
+                let message = self.tr_repl(
+                    Text::MsgUuidRegenerated,
+                    &[("kind", kind_label.to_string())],
+                );
                 self.say(message);
             }
             None => {
@@ -152,7 +193,8 @@ impl App {
             Ok(()) => {
                 self.custom_uuid.clear();
                 self.refresh_accounts();
-                let message = self.tr_repl(Text::MsgUuidCustomSet, &[("uuid", uuid.to_string())]);
+                // Sem o valor no status/console/log: só confirma a troca.
+                let message = self.tr(Text::MsgUuidCustomSet);
                 self.say(message);
             }
             Err(err) => {
@@ -206,18 +248,33 @@ impl App {
                 return;
             }
         };
-        let target_id = self.editing.or_else(|| {
+        let target_id = self.editing.clone().or_else(|| {
             self.selected
                 .and_then(|index| self.instances.get(index))
-                .map(|instance| instance.id)
+                .map(|instance| instance.folder_name())
         });
-        let Some(instance) =
-            target_id.and_then(|id| self.instances.iter_mut().find(|item| item.id == id))
-        else {
+        // Nome repetido avisa já (sem sufixo embutido no nome/pasta).
+        if let Some(target) = &target_id
+            && self.instances.iter().any(|other| {
+                other.folder_name() != *target
+                    && other.folder_name() == Instance::folder_slug(&edit_name)
+            })
+        {
+            let message = self.tr(Text::MsgInstanceNameTaken);
+            self.say(message);
+            return;
+        }
+        let Some(instance) = target_id.and_then(|folder| {
+            self.instances
+                .iter_mut()
+                .find(|item| item.folder_name() == folder)
+        }) else {
             let message = self.tr(Text::MsgSelectInstance);
             self.say(message);
             return;
         };
+        let old_dir = instance.dir(&self.paths);
+        let old_folder = instance.folder_name();
         instance.name = edit_name;
         instance.game_version = edit_version;
         instance.loader = loader;
@@ -233,13 +290,29 @@ impl App {
             .split_whitespace()
             .map(|arg| arg.to_string())
             .collect();
-        let saved_id = instance.id;
+        // A pasta segue o nome (slug puro; conflito já avisado acima).
+        let new_folder = Instance::folder_slug(&instance.name.clone());
+        if new_folder != old_folder {
+            if old_dir.exists() {
+                let new_dir = self.paths.instances().join(&new_folder);
+                if let Err(err) = std::fs::rename(&old_dir, &new_dir) {
+                    let message = self.tr_repl(Text::MsgSaveFailed, &[("error", err.to_string())]);
+                    self.say(message);
+                    return;
+                }
+            }
+            instance.folder = new_folder;
+        }
+        let saved_folder = instance.folder_name();
         match instance.save(&self.paths) {
             Ok(()) => {
                 let message = self.tr(Text::MsgInstanceSaved);
                 self.say(message);
                 self.reload_instances();
-                self.selected = self.instances.iter().position(|item| item.id == saved_id);
+                self.selected = self
+                    .instances
+                    .iter()
+                    .position(|item| item.folder_name() == saved_folder);
                 self.loaded_instance = None;
                 self.sync_edit_fields();
             }
@@ -250,8 +323,13 @@ impl App {
         }
     }
 
-    pub(crate) fn delete_instance(&mut self, id: Uuid) {
-        let Some(instance) = self.instances.iter().find(|item| item.id == id).cloned() else {
+    pub(crate) fn delete_instance(&mut self, folder: &str) {
+        let Some(instance) = self
+            .instances
+            .iter()
+            .find(|item| item.folder_name() == folder)
+            .cloned()
+        else {
             let message = self.tr(Text::MsgInstanceNotFound);
             self.say(message);
             return;
@@ -265,7 +343,7 @@ impl App {
         let dir = instance.dir(&self.paths);
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => {
-                if self.editing == Some(id) {
+                if self.editing.as_deref() == Some(folder) {
                     self.editing = None;
                 }
                 let message =

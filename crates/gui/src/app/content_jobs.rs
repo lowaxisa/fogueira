@@ -218,7 +218,7 @@ impl App {
         };
         let generation = self.next_gen();
         self.content_scan_gen = generation;
-        self.content_scan_instance = Some(instance.id);
+        self.content_scan_instance = Some(instance.folder_name());
         let paths = self.paths.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         self.content_scan_rx = Some(rx);
@@ -264,7 +264,9 @@ impl App {
                 if generation != self.content_scan_gen {
                     return;
                 }
-                let current_id = self.selected_instance().map(|instance| instance.id);
+                let current_id = self
+                    .selected_instance()
+                    .map(|instance| instance.folder_name());
                 if scanned_instance != current_id {
                     return;
                 }

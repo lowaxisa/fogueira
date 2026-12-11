@@ -86,4 +86,47 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn migra_instancia_uuid_para_instances_nome() {
+        let root =
+            std::env::temp_dir().join(format!("fogueira-boot-instance-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let paths = Paths::with_root(&root);
+        ensure_defaults(&paths).expect("primeiro boot semeia tudo");
+
+        // Layout antigo: users/<dono>/instances/<uuid>/minecraft/...
+        let uuid = uuid::Uuid::new_v4();
+        let old_dir = paths
+            .root()
+            .join("users/tester/instances")
+            .join(uuid.to_string());
+        let game_dir = old_dir.join("minecraft");
+        std::fs::create_dir_all(game_dir.join("saves")).expect("cria saves antigo");
+        std::fs::write(game_dir.join("saves/world.txt"), "mundo").expect("escreve save");
+        std::fs::write(
+            old_dir.join("instance.json"),
+            format!(
+                r#"{{"id":"{uuid}","name":"Minha Instancia","game_version":"1.20.1","loader":{{"kind":""}},"owner":"tester"}}"#
+            ),
+        )
+        .expect("escreve instance antigo");
+
+        ensure_defaults(&paths).expect("boot migra a instância");
+
+        let new_dir = paths.instances().join("minha-instancia");
+        assert_eq!(
+            std::fs::read_to_string(new_dir.join("saves/world.txt")).expect("save migrado"),
+            "mundo"
+        );
+        let migrated: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(new_dir.join("instance.json")).expect("relê"),
+        )
+        .expect("JSON válido");
+        assert_eq!(migrated["folder"], "minha-instancia");
+        assert_eq!(migrated["id"], uuid.to_string());
+        assert!(!old_dir.exists(), "layout antigo removido");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

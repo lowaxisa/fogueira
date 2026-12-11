@@ -302,6 +302,7 @@ impl Text {
             "msg.invalid_uuid" => Text::MsgInvalidUuid,
             "msg.user_not_found" => Text::MsgUserNotFound,
             "msg.mods_unsupported" => Text::MsgModsUnsupported,
+            "msg.instance_name_taken" => Text::MsgInstanceNameTaken,
             "about.title" => Text::AboutTitle,
             "about.version" => Text::AboutVersion,
             "about.note" => Text::AboutNote,

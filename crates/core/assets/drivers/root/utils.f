@@ -4,7 +4,7 @@
 // Não roda no boot nem é serviço — só biblioteca. Função exposta recebe
 // call_filepath/call_fileregister do chamador antes dos argumentos.
 
-core.allow_register_call_functions(["probe", "stem_of"])
+core.allow_register_call_functions(["probe", "stem_of", "slug"])
 
 function meta()
   return { id = "utils", name = "Utils (root)",
@@ -27,4 +27,23 @@ function stem_of(call_filepath, call_fileregister, name)
     end
   end
   return stem
+end
+
+// Slug de nome de pasta: minúsculas, pontuação/espaço viram `-`,
+// colapsa e apara `-`. Vazio vira "instance".
+function slug(call_filepath, call_fileregister, name)
+  s = str.lower(name)
+  for _, ch in str.split(" .,;:!?@#$%^&*()[]{}<>|/\\\"'_+=~`", "") do
+    s = str.replace(s, ch, "-")
+  end
+  parts = str.split(s, "-")
+  out = ""
+  for _, part in parts do
+    if part != "" then
+      if out != "" then out = out .. "-" end
+      out = out .. part
+    end
+  end
+  if out == "" then return "instance" end
+  return out
 end

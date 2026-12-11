@@ -329,6 +329,7 @@ pub enum Text {
     MsgInvalidUuid,
     MsgUserNotFound,
     MsgModsUnsupported,
+    MsgInstanceNameTaken,
     // -- about.*
     AboutTitle,
     AboutVersion,
@@ -639,6 +640,7 @@ impl Text {
             Text::MsgInvalidUuid => "msg.invalid_uuid",
             Text::MsgUserNotFound => "msg.user_not_found",
             Text::MsgModsUnsupported => "msg.mods_unsupported",
+            Text::MsgInstanceNameTaken => "msg.instance_name_taken",
             Text::AboutTitle => "about.title",
             Text::AboutVersion => "about.version",
             Text::AboutNote => "about.note",

@@ -39,3 +39,4 @@ A documentação do projeto vive em `docs/`:
 - [2026-12-10 — Fase pré-lançamento: rotinas (boot/routine/register_call/fs), idiomas por meta, mojang todas as eras](2026-12-10-prerelease-routines-languages-mojang.md)
 - [2026-12-10 — Overlay de criar instância também no Explorar, forçar reescrita das linguagens padrão, 9 idiomas](2026-12-10-explore-overlay-force-languages-9-languages.md)
 - [2026-12-10 — Categorias find/load/root, vanilla.f, mods no meta, RULES.md fechado](2026-12-10-categorias-find-load-root.md)
+- [2026-12-10 — Instâncias por nome em instances/<nome>/ (game dir direto), sem UUID no caminho](2026-12-10-instances-por-nome.md)

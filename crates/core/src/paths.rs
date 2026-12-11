@@ -82,7 +82,7 @@ impl Paths {
         std::fs::create_dir_all(&self.root).map_err(|e| FogueiraError::io(&self.root, e))
     }
 
-    /// Diretório das instâncias (legado/global, mantido para compatibilidade).
+    /// Diretório das instâncias (`<raiz>/instances/<nome>/`, game dir direto).
     pub fn instances(&self) -> PathBuf {
         self.root.join("instances")
     }

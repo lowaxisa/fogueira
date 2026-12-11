@@ -195,6 +195,14 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             if name.is_empty() || version.is_empty() {
                 let message = state.tr(Text::MsgInstanceNameVersionRequired);
                 state.say(message);
+            } else if state
+                .instances
+                .iter()
+                .any(|item| item.folder_name() == Instance::folder_slug(&name))
+            {
+                let message = state.tr(Text::MsgInstanceNameTaken);
+                state.say(message);
+                return Task::none();
             } else {
                 let mut instance = Instance::new(name, version, owner);
                 match LoaderRef::parse(&state.new_loader) {
@@ -214,7 +222,7 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                         state.selected = state
                             .instances
                             .iter()
-                            .position(|item| item.id == instance.id);
+                            .position(|item| item.folder_name() == instance.folder_name());
                         state.loaded_instance = None;
                         state.sync_edit_fields();
                         let message = state.tr(Text::MsgInstanceCreated);
@@ -228,8 +236,11 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
                 }
             }
         }
-        Message::SelectInstance(id) => {
-            state.selected = state.instances.iter().position(|item| item.id == id);
+        Message::SelectInstance(folder) => {
+            state.selected = state
+                .instances
+                .iter()
+                .position(|item| item.folder_name() == folder);
             state.loaded_instance = None;
             state.sync_edit_fields();
             // VersÃµes do Explorar foram filtradas para a instÃ¢ncia anterior
@@ -239,9 +250,12 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
             state.content_updates.clear();
             state.content_update_rx = None;
         }
-        Message::EditInstance(id) => {
-            state.selected = state.instances.iter().position(|item| item.id == id);
-            state.editing = Some(id);
+        Message::EditInstance(folder) => {
+            state.selected = state
+                .instances
+                .iter()
+                .position(|item| item.folder_name() == folder);
+            state.editing = Some(folder);
             state.loaded_instance = None;
             state.sync_edit_fields();
             state.reset_explore();
@@ -251,18 +265,18 @@ pub(crate) fn update(state: &mut App, message: Message) -> Task<Message> {
         }
         Message::CloseEditor => state.editing = None,
         Message::SaveInstanceConfig => state.save_instance_config(),
-        Message::DeleteInstance(id) => {
+        Message::DeleteInstance(folder) => {
             let label = state
                 .instances
                 .iter()
-                .find(|instance| instance.id == id)
+                .find(|instance| instance.folder_name() == folder)
                 .map(|instance| instance.name.clone())
                 .unwrap_or_default();
-            state.pending_delete = Some(super::PendingDelete::Instance(id, label));
+            state.pending_delete = Some(super::PendingDelete::Instance(folder, label));
         }
         Message::ConfirmDelete => match state.pending_delete.take() {
             Some(super::PendingDelete::User(id, _)) => state.delete_user(id),
-            Some(super::PendingDelete::Instance(id, _)) => state.delete_instance(id),
+            Some(super::PendingDelete::Instance(folder, _)) => state.delete_instance(&folder),
             Some(super::PendingDelete::Content(key, _)) => state.delete_content(&key),
             None => {}
         },

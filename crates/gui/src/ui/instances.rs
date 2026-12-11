@@ -76,12 +76,12 @@ pub(crate) fn instances_page(state: &App) -> Element<'_, Message> {
         list = list.push(
             row![
                 button(text(row_label))
-                    .on_press(Message::SelectInstance(instance.id))
+                    .on_press(Message::SelectInstance(instance.folder_name()))
                     .width(Length::Fill),
                 button(text(state.tr(Text::CommonEdit)))
-                    .on_press(Message::EditInstance(instance.id)),
+                    .on_press(Message::EditInstance(instance.folder_name())),
                 button(text(state.tr(Text::CommonDelete)))
-                    .on_press(Message::DeleteInstance(instance.id)),
+                    .on_press(Message::DeleteInstance(instance.folder_name())),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -93,7 +93,13 @@ pub(crate) fn instances_page(state: &App) -> Element<'_, Message> {
 pub(crate) fn instance_edit_page(state: &App) -> Element<'_, Message> {
     let name = state
         .editing
-        .and_then(|id| state.instances.iter().find(|instance| instance.id == id))
+        .as_ref()
+        .and_then(|folder| {
+            state
+                .instances
+                .iter()
+                .find(|instance| instance.folder_name() == folder.as_str())
+        })
         .or_else(|| state.selected.and_then(|index| state.instances.get(index)))
         .map(|instance| instance.name.clone())
         .unwrap_or_default();

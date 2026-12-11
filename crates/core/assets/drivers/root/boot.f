@@ -87,5 +87,53 @@ function start_on_boot(ctx)
       log.info("rotina migrations: pulando languages/" .. name .. " (" .. err .. ")")
     end
   end
+  migrate_instances()
+  return nil
+end
+
+// Migração de layout de instâncias: de
+// `users/<dono>/instances/<uuid>/minecraft/` (game dir aninhado) para
+// `instances/<nome>/` (a pasta já é o game dir; `folder` gravado no
+// instance.json). Idempotente: depois de migrar, a origem some.
+function migrate_instances()
+  if not fs.exists("users") then return nil end
+  for _, owner_name in fs.list("users") do
+    base = "users/" .. owner_name .. "/instances"
+    if fs.exists(base) then
+      for _, uuid_name in fs.list(base) do
+        try
+          src_dir = base .. "/" .. uuid_name
+          data = json.parse(fs.read(src_dir .. "/instance.json"))
+          if type(data) == "map" then
+            folder = nil
+            try
+              folder = core.register_call("utils", "slug", [tostring(data.name)])
+            except err2
+              folder = str.replace(str.lower(tostring(data.name)), " ", "-")
+            end
+            dest = "instances/" .. folder
+            if fs.exists(dest) then
+              // Nome ocupado: não embute sufixo — pula e deixa pro usuário.
+              log.info("rotina migrations: já existe instância em " .. dest .. ", pulando " .. src_dir)
+            else
+              fs.mkdir(dest)
+              game_src = src_dir .. "/minecraft"
+              if fs.exists(game_src) then
+                for _, entry in fs.list(game_src) do
+                  fs.rename(game_src .. "/" .. entry, dest .. "/" .. entry)
+                end
+              end
+              data.folder = folder
+              fs.write(dest .. "/instance.json", json.encode_pretty(data) .. "\n")
+              fs.remove(src_dir)
+              log.info("rotina migrations: instância migrada para " .. dest)
+            end
+          end
+        except err
+          log.info("rotina migrations: pulando instância " .. base .. "/" .. uuid_name .. " (" .. err .. ")")
+        end
+      end
+    end
+  end
   return nil
 end

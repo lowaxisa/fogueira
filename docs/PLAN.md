@@ -253,17 +253,16 @@ modo dev): `FOGUEIRA_HOME` ou `ProjectDirs`
   accounts.json
   users/<owner>/
     settings.json        # preferências DESTE usuário (isoladas por conta)
-    instances/<uuid>/
-      instance.json          # Instance (dono, versão, loader, configs próprias)
-      minecraft/             # game dir isolado
-        mods/
-        resourcepacks/
-        shaderpacks/
-        config/
-        saves/
-        logs/
-      .fogueira-content.json # índice de proveniência (opcional por instância)
-      versions/<id>/         # plano + client jar DESTA instância
+  instances/<nome>/        # nome da instância (slug); a pasta JÁ é o game dir
+    instance.json          # Instance (dono, versão, loader, configs próprias)
+    mods/
+    resourcepacks/
+    shaderpacks/
+    config/
+    saves/
+    logs/
+    .fogueira-content.json # índice de proveniência (opcional por instância)
+    versions/<id>/         # plano + client jar DESTA instância
   java/<major>/<distro>/   # JVMs baixadas
   libraries/               # layout Maven deduplicado
   assets/
@@ -373,14 +372,15 @@ gerenciada (bootstrap: baixar Java 17/21 primeiro).
 
 ### 5.5 Instâncias (FEITO modelo básico + escopo por usuário)
 
-- `Instance { id, name, game_version, loader, java_major_override, java_path, java_args, owner }` (`java_args` = argumentos da JVM editáveis por instância; nenhum outro arg Java mora na instância nem no Rust).
-- Escopo por usuário: as instâncias vivem em
-  `users/<owner>/instances/<uuid>/` (owner = conta ativa); a GUI lista apenas
-  as do usuário ativo e cada instância guarda suas próprias configs
-  (Java) em `instance.json`.
-- Diretórios: `users/<owner>/instances/<uuid>/minecraft/{mods,resourcepacks,shaderpacks,...}`.
+- `Instance { id, name, folder, game_version, loader, java_major_override, java_path, java_args, owner }` (`java_args` = argumentos da JVM editáveis por instância; nenhum outro arg Java mora na instância nem no Rust). O `id` (UUID) é só identidade interna — **não** aparece no caminho.
+- Escopo por usuário lógico, pasta global: as instâncias vivem em
+  `<raiz>/instances/<nome>/` (o próprio game dir, sem subpasta); a GUI
+  lista as do usuário ativo (filtro pelo `owner` do `instance.json`) e
+  cada instância guarda suas próprias configs (Java) em `instance.json`.
+- Diretórios: `instances/<nome>/{mods,resourcepacks,shaderpacks,...}` (game dir direto).
 - `Instance::new(name, game_version, owner)`, `load(paths, owner, id)`, `save`
-  e helpers de diretório já existem.
+  e helpers de diretório já existem. Layout antigo (`users/<owner>/instances/<uuid>/minecraft/`)
+  é migrado no boot pela rotina `root/boot.f` (migração em `.f`, nunca no Rust).
 
 ### 5.6 Gerenciamento de conteúdo (requisitos centrais)
 
