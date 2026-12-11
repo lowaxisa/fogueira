@@ -2,7 +2,7 @@
 
 Cada arquivo `.md` deste diretório registra **uma** sessão de trabalho:
 histórico narrado, nunca fonte de status (o estado atual é só
-`docs/STATUS.md`).
+`docs/status/`).
 
 ## Convenção
 
@@ -12,6 +12,6 @@ histórico narrado, nunca fonte de status (o estado atual é só
   próximos passos.
 - Ao concluir uma sessão/fase, criar ou atualizar o arquivo da sessão **na
   mesma tarefa** do código (ver regra no `AGENTS.md`).
-- Roadmap e checkboxes continuam no `STATUS.md`; aqui é o histórico narrado.
+- Roadmap e checkboxes continuam em `docs/status/`; aqui é o histórico narrado.
 - Não há arquivo-índice: os documentos são descobertos pelos nomes
   descritivos e por links diretos de quem os referencia.

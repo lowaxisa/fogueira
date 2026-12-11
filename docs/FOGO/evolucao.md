@@ -1,4 +1,4 @@
-# 10. Regras para evoluir a linguagem
+# Regras para evoluir a linguagem
 
 - **Drivers descrevem, não executam:** nada de FS/processos/rede no `.f`
   fora dos namespaces da capacidade declarada (`root` em `root/` →
@@ -9,11 +9,11 @@
 - Manter **pequena**: qualquer coisa que possa ser feita com mapas/listas/funções
   não entra na linguagem.
 - Compatibilidade: o contrato por capacidade
-  ([`contratos.md`](contratos.md)) é a versão; sem campo de versão no
+  ([`contratos/visao-geral.md`](contratos/visao-geral.md)) é a versão; sem campo de versão no
   `meta()`. Mudanças de sintaxe exigem atualizar
   todos os drivers embutidos e documentar.
 - Nada de classes, metatabelas, herança ou threads na v1.
 - **Toda evolução é documentada na mesma tarefa** (`RULES.md` →
-  "Documentação: tudo documentado, sempre"): sintaxe em `sintaxe.md`,
-  stdlib em `stdlib.md`, contrato em `contratos.md`, status em
-  `docs/STATUS.md` e registro em `docs/SESSIONS/`.
+  "Documentação: tudo documentado, sempre"): sintaxe em `sintaxe/`,
+  stdlib em `stdlib/`, contrato em `contratos/`, status em
+  `docs/status/` e registro em `docs/SESSIONS/`.

@@ -1,4 +1,4 @@
-// Driver loader Fabric (meta.fabricmc.net). Contrato: docs/FOGO/contratos.md §6.3.
+// Driver loader Fabric (meta.fabricmc.net). Contrato: docs/FOGO/contratos/loader.md.
 
 function meta()
   return { id = "fabric", name = "Fabric Loader",

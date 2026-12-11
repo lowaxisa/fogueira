@@ -1,5 +1,5 @@
 // Driver de fonte: Modrinth (Fogo).
-// Contrato: docs/FOGO/contratos.md §6. Base da API: https://docs.modrinth.com/api
+// Contrato: docs/FOGO/contratos/visao-geral.md. Base da API: https://docs.modrinth.com/api
 
 BASE = "https://api.modrinth.com/v2"
 

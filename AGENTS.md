@@ -2,8 +2,10 @@
 
 Guia rápido para agentes/sessões que trabalham neste repositório.
 **Regras de estado (quem pode saber o quê): [`RULES.md`](RULES.md) — ler antes de tudo.**
-**Status:** [`docs/STATUS.md`](docs/STATUS.md) (fonte única).
-**Arquitetura:** [`docs/ARCH.md`](docs/ARCH.md).
+**Status:** `docs/status/` (fonte única; comece por
+[`o-que-funciona.md`](docs/status/o-que-funciona.md)).
+**Arquitetura:** `docs/arquitetura/` (comece por
+[`visao.md`](docs/arquitetura/visao.md)).
 Este arquivo não duplica status — só convenções e armadilhas.
 
 ## O que é
@@ -16,22 +18,25 @@ shaders/modpacks, JVM gerenciada por desempenho. Inspirado no SKLauncher.
 
 - **Rust** (edition 2024), workspace em camadas: `fogueira-base` (fundação), `fogueira-fogo` (linguagem), `fogueira-core` (domínio, sem GUI) e `fogueira` (binário iced 0.14).
 - **Rede:** `curl` do sistema por padrão (`http::CurlClient`); `reqwest` bloqueante atrás da feature `reqwest`.
-- **Config:** `serde` + JSON em disco. Jobs em `std::thread` + `mpsc` (tick da GUI em camadas: 250 ms com job ativo, 1000 ms ocioso).
+- **Config:** `serde` + JSON em disco. Jobs em `std::thread` + `mpsc` (tick em camadas: ver [`docs/arquitetura/concorrencia.md`](docs/arquitetura/concorrencia.md)).
 
 ## Layout
 
 ```
-crates/base/    fundação compartilhada (paths, erros, i18n, HTTP, logging) — ver ARCH §3.2
-crates/fogo/    linguagem Fogo (lexer, parser, interpretador, stdlib) — ver ARCH §3.2
-crates/core/    núcleo de domínio (testável headless) — ver ARCH §3.2
-crates/gui/     casca iced (app/ + ui/) — ver ARCH §3.3
-docs/STATUS.md  estado atual, próximos passos, limitações, marcos (FONTE ÚNICA de status)
-docs/ARCH.md    arquitetura: visão, decisões, JVM, módulos, layout, subsistemas, GUI/UX, dependências
+crates/base/    fundação compartilhada (paths, erros, i18n, HTTP, logging) — ver docs/arquitetura/arvore-de-modulos.md
+crates/fogo/    linguagem Fogo (lexer, parser, interpretador, stdlib) — ver docs/arquitetura/arvore-de-modulos.md
+crates/core/    núcleo de domínio (testável headless) — ver docs/arquitetura/arvore-de-modulos.md
+crates/gui/     casca iced (app/ + ui/) — ver docs/arquitetura/arvore-da-gui.md
+docs/status/    estado atual, próximos passos, limitações, marcos (FONTE ÚNICA de status)
+docs/arquitetura/ arquitetura fatiada por tema (visão, decisões, módulos, layout, subsistemas, GUI/UX)
 docs/FOGO/      linguagem Fogo fatiada por tema (sintaxe, stdlib, contratos, implementação...)
+docs/linguagens/ idiomas humanos: suporte e cuidados
+docs/build/     build.ps1: argumentos, pré-requisitos, pipeline, saídas e release
 docs/SESSIONS/  histórico por sessão de trabalho (não é fonte de status)
 ```
 
-Raiz de dados e layout em disco: [`docs/ARCH.md`](docs/ARCH.md) §4 (dono
+Raiz de dados e layout em disco:
+[`docs/arquitetura/layout-de-dados.md`](docs/arquitetura/layout-de-dados.md) (dono
 único da precedência `FOGUEIRA_HOME`/portátil/`ProjectDirs`).
 
 ## Comandos
@@ -44,6 +49,10 @@ cargo clippy --workspace --all-targets
 cargo fmt --all
 .\build.ps1 -Release   # compila tudo e monta dist/release-v<versao>/
 ```
+
+Build: [`argumentos.md`](docs/build/argumentos.md),
+[`pipeline.md`](docs/build/pipeline.md), [`saidas.md`](docs/build/saidas.md) e
+[`release.md`](docs/build/release.md).
 
 ## Invariantes (não violar)
 
@@ -81,10 +90,11 @@ cargo fmt --all
   pelo `meta` de cada arquivo (`id`/`name`/`default`/`aliases`): o núcleo
   **não conhece nenhum idioma pelo nome** (igual aos drivers — soltar um
   JSON novo em `languages/` basta, sem recompilar). Idioma padrão (sem
-  settings do usuário): o descoberto com `meta.default`.
+  settings do usuário): o descoberto com `meta.default`. Lista e cuidados:
+  [`docs/linguagens/`](docs/linguagens/linguagens_suportadas.md).
 - **Sem godfiles:** responsabilidade única por arquivo e teto de
   600 linhas de produção (regra completa no `RULES.md` → "Código
-  limpo e modular no Rust"; árvores em ARCH §3.2/§3.3).
+  limpo e modular no Rust"; árvores em `docs/arquitetura/`).
 
 ## Documentação
 
@@ -97,21 +107,23 @@ cargo fmt --all
   regra de estado → `RULES.md` (só regras de estado, sem doc de projeto);
   convenção/armadilha → este arquivo (`AGENTS.md`, só convenções +
   armadilhas p/ agentes);
-  estado atual e próximos passos **somente** → `docs/STATUS.md` (fonte
+  estado atual e próximos passos **somente** → `docs/status/` (fonte
   única de status: o que funciona, próximos passos, limitações, marcos);
   arquitetura **somente** (visão/objetivos, decisões técnicas, JVM,
   árvore de módulos, layout em disco, subsistemas de mecânica estável,
-  GUI/UX, dependências — sem status/histórico) → `docs/ARCH.md`;
-  linguagem Fogo/contratos → `docs/FOGO/*.md` (dono **único** dos
-  contratos/capacidades; subsistema que migrar p/ ARCH resume em
+  GUI/UX, dependências — sem status/histórico) → `docs/arquitetura/`;
+  linguagem Fogo/contratos → `docs/FOGO/` (dono **único** dos
+  contratos/capacidades; subsistema que migrar p/ arquitetura resume em
   tabela curta + link, contrato duplicado é proibido);
-  `.f` shipped → comentário no topo + `docs/FOGO/contratos.md`;
+  `.f` shipped → comentário no topo + `docs/FOGO/contratos/`;
+  idiomas humanos (lista/suporte/cuidados) → `docs/linguagens/*.md`;
+  build (`build.ps1`) → `docs/build/*.md`;
   texto novo → `languages::Text` + os 9 JSONs;
   histórico → `docs/SESSIONS/` (convenções em `convencoes.md`, nunca
   fonte de status).
 - Mudou comportamento/estrutura/contrato → na **mesma tarefa**: atualizar
-  o dono competente (`docs/STATUS.md` se for status, `docs/ARCH.md` se
-  for arquitetura/mecânica), `docs/FOGO/*` (se envolver
+  o dono competente (`docs/status/` se for status, `docs/arquitetura/` se
+  for arquitetura/mecânica), `docs/FOGO/` (se envolver
   drivers/linguagem) e registrar a sessão em `docs/SESSIONS/`.
 - Não duplicar status entre arquivos: STATUS manda; sessões são histórico.
 
@@ -129,10 +141,9 @@ cargo fmt --all
   sistema p/ árabe/CJK/cirílico (o fallback estourava a cache de glifos
   do cosmic-text). Texto dinâmico (Modrinth/console/nomes) passa por
   `ui::safe_text` (ranges dos subsets) antes de renderizar.
-- **Tema:** `iced::Theme::Dark`; estado implementa `Default`; atualizações
-  periódicas via `subscription` + `iced::time::every` (`Message::Tick` em
-  camadas: 250 ms com job ativo, 1000 ms ocioso — nunca `none`, p/ as
-  rotinas `root` continuarem disparando).
+- **Tema:** `iced::Theme::Dark`; estado implementa `Default`; tick em
+  camadas (nunca `none`): ver
+  [`docs/arquitetura/concorrencia.md`](docs/arquitetura/concorrencia.md).
 - **Exe único/portátil:** fora de uma pasta `fogueira/`, o app cria
   `fogueira/` ao lado do exe (com `users/`, `java/`, `libraries/`, `assets/`,
   `versions/`, `cache/`, `logs/`, pastas de drivers/idiomas), copia a si
@@ -146,15 +157,13 @@ Conventional Commits em **inglês**, imperativo, uma mudança lógica por commit
 
 ## Status e próximos passos
 
-Ver [`docs/STATUS.md`](docs/STATUS.md) — fonte única de status, roadmap
-e limitações conhecidas. Para retomar: comandos acima (§Comandos),
-árvores em ARCH §3.2/§3.3, contratos em `docs/FOGO/contratos.md`.
+Ver `docs/status/` — fonte única de status, roadmap e limitações
+conhecidas. Para retomar: comandos acima (§Comandos), árvores em
+`docs/arquitetura/`, contratos em `docs/FOGO/contratos/`.
 
 ## Pendências conhecidas
 
 - Tudo que varia é driver Fogo (`.f`) — ver [`docs/FOGO/visao-geral.md`](docs/FOGO/visao-geral.md).
   Usuário adiciona/sobrescreve em `<root>/drivers/find/*.f` (e irmãos).
-- **JVM:** ver ARCH §2.2 — desempenho via driver de runtime
-  (Temurin/HotSpot + flags estilo Aikar's literais em `runtime_flags`, heap
-  incluso) e `java_args` por instância aplicados depois; **nenhum**
-  argumento Java mora no Rust.
+- **JVM:** decisão em `docs/arquitetura/jvm.md`; mecanismo, flags e
+  `java_args` em `docs/FOGO/contratos/runtime.md`.

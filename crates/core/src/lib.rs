@@ -4,7 +4,7 @@
 //! vive em `crates/gui` e consome esta biblioteca. Manter o núcleo independente
 //! de UI permite testar o launcher de forma headless (ex.: via CLI futura).
 //!
-//! Organização (ver `docs/ARCH.md` §3.2). A fundação compartilhada mora em
+//! Organização (ver `docs/arquitetura/arvore-de-modulos.md`). A fundação compartilhada mora em
 //! `fogueira-base` e a linguagem dos drivers em `fogueira-fogo`, reexportadas
 //! aqui para os consumidores continuarem usando `fogueira_core::...`:
 //! - [`accounts`]  — contas offline (UUID de jogador aleatório por conta).

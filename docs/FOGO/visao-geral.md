@@ -11,15 +11,4 @@ executa a mecânica estável (download, hash, extração, classpath, launch, UI)
 > drivers da categoria `root` (serviços de background) recebem a API
 > `fs` escopada à raiz de dados para tarefas de manutenção como
 > migrações de formato — a regra vive no `.f`, o núcleo só expõe o
-> mecanismo genérico (ver `contratos.md` §6.6).
-
-## Capacidades
-
-`meta()` é obrigatória em todo driver e declara as `capabilities`; os
-namespaces são resolvidos por presença a partir desse meta. O contrato
-completo de cada capacidade (funções, `ctx`, tipos e pastas de driver) é o
-dono em [`contratos.md`](contratos.md).
-
-A stdlib cresce **sob demanda**: quando um driver precisar de uma função
-nova (ex.: `archive.json_at`), ela entra no host e é documentada em
-[`stdlib.md`](stdlib.md) — não há fase separada de “estender a linguagem”.
+> mecanismo genérico (ver [`root.md`](contratos/root.md)).

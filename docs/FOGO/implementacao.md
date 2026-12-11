@@ -1,7 +1,7 @@
 # Implementação (Rust)
 
 A crate é `crates/fogo/` (pacote `fogueira-fogo`); a árvore de arquivos é a
-de [`docs/ARCH.md`](../ARCH.md) §3.2 (dono único).
+de [`docs/arquitetura/arvore-de-modulos.md`](../arquitetura/arvore-de-modulos.md) (dono único).
 
 - Sem bytecode por enquanto; interpretação direta sobre o AST.
 - `Value::Function` carrega `Rc` do AST + ambiente de captura (closures).

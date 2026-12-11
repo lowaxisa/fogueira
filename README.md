@@ -43,7 +43,7 @@ cargo test --workspace
 ## Known limitations (v2)
 
 The current list is maintained in one place:
-[docs/STATUS.md](docs/STATUS.md) §Limitações conhecidas (Forge/NeoForge
+[docs/status/limitacoes.md](docs/status/limitacoes.md) (Forge/NeoForge
 experimental, seed never overwrites existing files, and the remaining
 post-hotfix backlog).
 

@@ -26,15 +26,20 @@
   Nao regenera o icon.ico (usa o que ja estiver na pasta, se houver).
 
 .PARAMETER Release
-  Modo release: apaga dist/release-v<versao> se existir, detecta a versao
-  do [workspace.package] do Cargo.toml, compila Windows e Linux e, no fim,
-  cria o pacote com binarios, SHA256SUMS, LICENSES, LICENSE, OFL e notas
-  geradas da tag/commits.
+  Modo release: exige a tag v<versao> e arvore limpa, detecta a versao do
+  [workspace.package] do Cargo.toml, compila Windows e Linux e, no fim,
+  substitui dist/release-v<versao>/ pelo pacote com binarios, SHA256SUMS de
+  todos os arquivos, LICENSES, LICENSE, OFL e notas geradas da tag/commits.
+
+.PARAMETER AllowDirty
+  Com -Release: permite arvore suja e tag fora do HEAD (para testar o
+  empacotamento antes do commit final).
 
 .EXAMPLE
   ./build.ps1
   ./build.ps1 -Target linux
   ./build.ps1 -Release
+  ./build.ps1 -Release -AllowDirty
 #>
 param(
     [Parameter(Mandatory = $false)]
@@ -45,17 +50,23 @@ param(
     [switch]$SkipIcon,
 
     [Parameter(Mandatory = $false)]
-    [switch]$Release
+    [switch]$Release,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$AllowDirty
 )
 
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $DistDir = Join-Path $Root "dist"
 $IconPath = Join-Path $Root "crates\gui\icon.ico"
 $ToolsDir = Join-Path $Root ".tools"
 $ZigVersion = "0.14.0"
+$ZigWindowsZipSha256 = "f53e5f9011ba20bbc3e0e6d0a9441b31eb227a97bac0e7d24172f1b8b27b4371"
+$CargoZigbuildVersion = "0.24.1"
 
 function Invoke-Native {
     param(
@@ -65,10 +76,34 @@ function Invoke-Native {
     )
     Write-Host "==> $Step"
     Write-Host "    $FilePath $($ArgumentList -join ' ')"
-    & $FilePath @ArgumentList
+    & $FilePath @ArgumentList | Out-Host
     if ($LASTEXITCODE -ne 0) {
         throw "$Step falhou (codigo $LASTEXITCODE)"
     }
+}
+
+# Captura stdout de comando nativo sem deixar stderr virar erro terminante
+# no PowerShell 5.1 quando $ErrorActionPreference = "Stop".
+function Invoke-NativeCapture {
+    param([Parameter(Mandatory = $true)][scriptblock]$Command)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $output = @(& $Command 2>$null)
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+    [pscustomobject]@{ Output = $output; Code = $code }
+}
+
+function Write-LfLines {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string[]]$Lines
+    )
+    $text = if ($Lines.Count -gt 0) { (($Lines -join "`n") + "`n") } else { "" }
+    [System.IO.File]::WriteAllText($Path, $text, (New-Object System.Text.UTF8Encoding $false))
 }
 
 # ---------------------------------------------------------------- icon ---
@@ -92,7 +127,13 @@ function Get-FireColor {
             $k = ($T - $t0) / ($t1 - $t0)
             if ($k -lt 0.0) { $k = 0.0 }
             if ($k -gt 1.0) { $k = 1.0 }
-            $mix = { param($a, $b) [byte][Math]::Round($a + ($b - $a) * $k) }
+            $mix = {
+                param($a, $b)
+                [byte][Math]::Round(
+                    [single]$a + ([single]$b - [single]$a) * [single]$k,
+                    [MidpointRounding]::AwayFromZero
+                )
+            }
             return @(
                 (& $mix $stops[$i].R $stops[$i + 1].R),
                 (& $mix $stops[$i].G $stops[$i + 1].G),
@@ -171,14 +212,24 @@ function Write-FireIcon {
 }
 
 # ----------------------------------------------------------------- zig ---
+function Assert-ZigVersion {
+    param([Parameter(Mandatory = $true)][string]$Exe)
+    $found = (& $Exe version).Trim()
+    if ($found -ne $ZigVersion) {
+        throw "zig $found encontrado em $Exe; esperado $ZigVersion"
+    }
+}
+
 function Ensure-Zig {
     $cmd = Get-Command zig -ErrorAction SilentlyContinue
     if ($cmd) {
+        Assert-ZigVersion $cmd.Source
         Write-Host "zig encontrado no PATH: $($cmd.Source)"
         return
     }
     $local = Join-Path $ToolsDir "zig-windows-x86_64-$ZigVersion\zig.exe"
     if (Test-Path -LiteralPath $local) {
+        Assert-ZigVersion $local
         $env:PATH = "$(Split-Path -Parent $local);$env:PATH"
         Write-Host "zig local: $local"
         return
@@ -186,30 +237,45 @@ function Ensure-Zig {
     New-Item -ItemType Directory -Force -Path $ToolsDir | Out-Null
     $zipUrl = "https://ziglang.org/download/$ZigVersion/zig-windows-x86_64-$ZigVersion.zip"
     $zipPath = Join-Path $ToolsDir "zig-$ZigVersion.zip"
-    Write-Host "Baixando zig $ZigVersion de $zipUrl ..."
-    Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
+    if (-not (Test-Path -LiteralPath $zipPath)) {
+        Write-Host "Baixando zig $ZigVersion de $zipUrl ..."
+        Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
+    }
+    $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLower()
+    if ($hash -ne $ZigWindowsZipSha256) {
+        Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+        throw "checksum do zig nao confere: $hash (esperado $ZigWindowsZipSha256); zip removido"
+    }
     Expand-Archive -LiteralPath $zipPath -DestinationPath $ToolsDir -Force
     if (-not (Test-Path -LiteralPath $local)) {
         throw "zig.exe nao encontrado apos extrair $zipPath"
     }
+    Assert-ZigVersion $local
     $env:PATH = "$(Split-Path -Parent $local);$env:PATH"
     Write-Host "zig instalado em $local"
 }
 
 function Ensure-CargoZigbuild {
-    $bin = Join-Path $env:USERPROFILE ".cargo\bin\cargo-zigbuild.exe"
-    if (Test-Path -LiteralPath $bin) {
-        Write-Host "cargo-zigbuild ja instalado"
+    $cmd = Get-Command cargo-zigbuild -ErrorAction SilentlyContinue
+    if ($cmd) {
+        $versionLine = (& $cmd.Source --version | Out-String).Trim()
+        if ($versionLine -notmatch "\b$([regex]::Escape($CargoZigbuildVersion))\b") {
+            throw "cargo-zigbuild $versionLine encontrado; esperado $CargoZigbuildVersion"
+        }
+        Write-Host "cargo-zigbuild $CargoZigbuildVersion ja instalado"
         return
     }
-    Invoke-Native -FilePath "cargo" -ArgumentList @("install", "cargo-zigbuild") -Step "Instalando cargo-zigbuild"
+    Invoke-Native -FilePath "cargo" -ArgumentList @(
+        "install", "cargo-zigbuild", "--version", $CargoZigbuildVersion, "--locked"
+    ) -Step "Instalando cargo-zigbuild $CargoZigbuildVersion"
 }
 
 function Ensure-RustTarget {
     param([Parameter(Mandatory = $true)][string]$TargetTriple)
-    if (Get-Command rustup -ErrorAction SilentlyContinue) {
-        Invoke-Native -FilePath "rustup" -ArgumentList @("target", "add", $TargetTriple) -Step "Instalando alvo $TargetTriple"
+    if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+        throw "rustup nao encontrado; instale o alvo $TargetTriple manualmente"
     }
+    Invoke-Native -FilePath "rustup" -ArgumentList @("target", "add", $TargetTriple) -Step "Instalando alvo $TargetTriple"
 }
 
 # -------------------------------------------------------------- release ---
@@ -218,7 +284,7 @@ function Get-WorkspaceVersion {
     $text = [System.IO.File]::ReadAllText($cargoToml)
     $match = [regex]::Match(
         $text,
-        '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"'
+        '(?ms)^\[workspace\.package\][ \t]*\r?$(?:(?!^\[).)*?^version[ \t]*=[ \t]*"([^"]+)"'
     )
     if (-not $match.Success) {
         throw "versao do workspace nao encontrada em $cargoToml"
@@ -234,20 +300,24 @@ function Write-ReleaseNotes {
     $tag = "v$Version"
     $lines = @("# Fogueira $tag", "")
 
-    $tagMessage = @(& git -C $Root tag -l --format='%(contents)' $tag 2>$null)
-    if ($LASTEXITCODE -eq 0 -and $tagMessage.Count -gt 0) {
-        $joined = ($tagMessage -join "`n").Trim()
+    $tagMessage = Invoke-NativeCapture { git -C $Root tag -l --format='%(contents)' $tag }
+    if ($tagMessage.Code -eq 0 -and $tagMessage.Output.Count -gt 0) {
+        $joined = ($tagMessage.Output -join "`n").Trim()
         if ($joined) {
             $lines += $joined
             $lines += ""
         }
     }
 
-    $previous = & git -C $Root describe --tags --abbrev=0 "$tag^" 2>$null
-    if ($LASTEXITCODE -eq 0 -and $previous) {
-        $lines += "## Commits desde $previous"
+    $previous = Invoke-NativeCapture { git -C $Root describe --tags --abbrev=0 "$tag^" }
+    if ($previous.Code -eq 0 -and $previous.Output.Count -gt 0) {
+        $previousTag = $previous.Output[0].Trim()
+        $lines += "## Commits desde $previousTag"
         $lines += ""
-        $lines += @(& git -C $Root log --oneline "$previous..$tag" 2>$null | ForEach-Object { "- $_" })
+        $commits = Invoke-NativeCapture { git -C $Root log --oneline "$previousTag..$tag" }
+        if ($commits.Code -eq 0) {
+            $lines += @($commits.Output | ForEach-Object { "- $_" })
+        }
         $lines += ""
     }
 
@@ -258,10 +328,10 @@ function Write-ReleaseNotes {
         "- ``fogueira-linux-x86_64`` (Linux x86_64, portatil)",
         "",
         "Verifique os downloads com ``SHA256SUMS.txt``. Estado, mudancas e",
-        "limitacoes conhecidas: ``docs/STATUS.md`` e ``docs/SESSIONS/`` no",
+        "limitacoes conhecidas: ``docs/status/`` e ``docs/SESSIONS/`` no",
         "repositorio."
     )
-    [System.IO.File]::WriteAllLines($Path, $lines, (New-Object System.Text.UTF8Encoding $false))
+    Write-LfLines -Path $Path -Lines $lines
 }
 
 function New-ReleasePackage {
@@ -270,26 +340,76 @@ function New-ReleasePackage {
         [Parameter(Mandatory = $true)][string]$Version,
         [Parameter(Mandatory = $true)][string[]]$Artifacts
     )
-    New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
-    foreach ($artifact in $Artifacts) {
-        Copy-Item -LiteralPath $artifact -Destination $ReleaseDir -Force
+    $parent = Split-Path -Parent $ReleaseDir
+    $staging = Join-Path $parent (".release-v$Version.tmp-$PID")
+    if (Test-Path -LiteralPath $staging) {
+        Remove-Item -LiteralPath $staging -Recurse -Force
     }
-    $sums = Join-Path $DistDir "SHA256SUMS.txt"
-    if (Test-Path -LiteralPath $sums) {
-        Copy-Item -LiteralPath $sums -Destination $ReleaseDir -Force
-    }
-    foreach ($name in @("LICENSES.md", "LICENSE")) {
-        $file = Join-Path $Root $name
-        if (Test-Path -LiteralPath $file) {
-            Copy-Item -LiteralPath $file -Destination $ReleaseDir -Force
+    New-Item -ItemType Directory -Force -Path $staging | Out-Null
+    try {
+        foreach ($artifact in $Artifacts) {
+            Copy-Item -LiteralPath $artifact -Destination $staging -Force
         }
+        foreach ($name in @("LICENSES.md", "LICENSE")) {
+            $file = Join-Path $Root $name
+            if (-not (Test-Path -LiteralPath $file)) {
+                throw "arquivo obrigatorio da release ausente: $name"
+            }
+            Copy-Item -LiteralPath $file -Destination $staging -Force
+        }
+        $ofl = Join-Path $Root "crates\gui\assets\fonts\OFL.txt"
+        if (-not (Test-Path -LiteralPath $ofl)) {
+            throw "OFL.txt das fontes ausente: $ofl"
+        }
+        Copy-Item -LiteralPath $ofl -Destination (Join-Path $staging "OFL.txt") -Force
+
+        Write-ReleaseNotes -Path (Join-Path $staging "RELEASE_NOTES.md") -Version $Version
+
+        $sumLines = @()
+        $published = Get-ChildItem -LiteralPath $staging -File |
+            Where-Object { $_.Name -ne "SHA256SUMS.txt" } |
+            Sort-Object Name
+        foreach ($file in $published) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLower()
+            $sumLines += "$hash  $($file.Name)"
+        }
+        Write-LfLines -Path (Join-Path $staging "SHA256SUMS.txt") -Lines $sumLines
+
+        if (Test-Path -LiteralPath $ReleaseDir) {
+            Remove-Item -LiteralPath $ReleaseDir -Recurse -Force
+        }
+        Move-Item -LiteralPath $staging -Destination $ReleaseDir
+    } catch {
+        if (Test-Path -LiteralPath $staging) {
+            Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        throw
     }
-    $ofl = Join-Path $Root "crates\gui\assets\fonts\OFL.txt"
-    if (Test-Path -LiteralPath $ofl) {
-        Copy-Item -LiteralPath $ofl -Destination (Join-Path $ReleaseDir "OFL.txt") -Force
-    }
-    Write-ReleaseNotes -Path (Join-Path $ReleaseDir "RELEASE_NOTES.md") -Version $Version
     Write-Host "Pacote: $ReleaseDir"
+}
+
+function Assert-ReleaseReady {
+    param([Parameter(Mandatory = $true)][string]$Version)
+    $tag = "v$Version"
+    $tagCheck = Invoke-NativeCapture { git -C $Root rev-parse -q --verify "refs/tags/$tag" }
+    if ($tagCheck.Code -ne 0) {
+        throw "tag $tag nao existe; crie a tag antes do -Release"
+    }
+    $status = Invoke-NativeCapture { git -C $Root status --porcelain }
+    if ($status.Code -ne 0) {
+        throw "git status falhou (codigo $($status.Code))"
+    }
+    if (-not $AllowDirty -and $status.Output.Count -gt 0) {
+        throw "arvore suja; commite ou use -AllowDirty"
+    }
+    $head = Invoke-NativeCapture { git -C $Root rev-parse HEAD }
+    $tagCommit = Invoke-NativeCapture { git -C $Root rev-parse "$tag^{commit}" }
+    if ($head.Code -eq 0 -and $tagCommit.Code -eq 0 -and $head.Output[0] -ne $tagCommit.Output[0]) {
+        if (-not $AllowDirty) {
+            throw "tag $tag nao aponta para HEAD; use -AllowDirty para empacotar mesmo assim"
+        }
+        Write-Host "AVISO: tag $tag nao aponta para HEAD (AllowDirty)"
+    }
 }
 
 # ------------------------------------------------------------- licencas ---
@@ -300,11 +420,11 @@ function New-ReleasePackage {
 # OFL.txt ao lado dela — nada entra no exe sem licenca carregada junto.
 function Update-Licenses {
     Write-Host "==> Regenerando LICENSES.md (cargo metadata)"
-    $raw = & cargo metadata --format-version 1 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        throw "cargo metadata falhou (codigo $LASTEXITCODE)"
+    $metadata = Invoke-NativeCapture { cargo metadata --locked --format-version 1 }
+    if ($metadata.Code -ne 0) {
+        throw "cargo metadata falhou (codigo $($metadata.Code))"
     }
-    $meta = ($raw -join "`n") | ConvertFrom-Json
+    $meta = ($metadata.Output -join "`n") | ConvertFrom-Json
     $workspace = @{}
     foreach ($id in $meta.workspace_members) { $workspace[$id] = $true }
     $dash = [char]0x2014
@@ -331,7 +451,7 @@ function Update-Licenses {
     $ofl = Get-Content -LiteralPath $oflPath -Raw -Encoding UTF8
     $fontLines = @()
     foreach ($font in @(Get-ChildItem -LiteralPath $fontsDir -Filter "*.ttf")) {
-        if ($ofl -notlike "*$($font.Name)*") {
+        if ($ofl -cnotlike "*$($font.Name)*") {
             throw "fonte embutida sem licenca no OFL.txt: $($font.Name)"
         }
         $fontLines += "- $($font.Name) $dash OFL-1.1 (ver crates/gui/assets/fonts/OFL.txt)"
@@ -356,7 +476,7 @@ function Update-Licenses {
     }
     $path = Join-Path $Root "LICENSES.md"
     $text = (($lines -join "`n") + "`n")
-    $unchanged = (Test-Path -LiteralPath $path) -and ([System.IO.File]::ReadAllText($path) -eq $text)
+    $unchanged = (Test-Path -LiteralPath $path) -and ([System.IO.File]::ReadAllText($path) -ceq $text)
     if (-not $unchanged) {
         [System.IO.File]::WriteAllText(
             $path,
@@ -370,9 +490,12 @@ function Update-Licenses {
 
 # --------------------------------------------------------------- builds ---
 function Build-Windows {
+    if (-not (Test-Path -LiteralPath $IconPath)) {
+        throw "icon.ico ausente em $IconPath; rode sem -SkipIcon"
+    }
     Ensure-RustTarget "x86_64-pc-windows-msvc"
     Invoke-Native -FilePath "cargo" -ArgumentList @(
-        "build", "--release", "--target", "x86_64-pc-windows-msvc", "-p", "fogueira"
+        "build", "--release", "--locked", "--target", "x86_64-pc-windows-msvc", "-p", "fogueira"
     ) -Step "Build Windows x86_64"
     $src = Join-Path $Root "target\x86_64-pc-windows-msvc\release\fogueira.exe"
     $dst = Join-Path $DistDir "fogueira-windows-x86_64.exe"
@@ -386,8 +509,9 @@ function Build-Linux {
     Ensure-Zig
     Ensure-CargoZigbuild
     Invoke-Native -FilePath "cargo" -ArgumentList @(
-        "zigbuild", "--release", "--target", "x86_64-unknown-linux-gnu", "-p", "fogueira"
-    ) -Step "Build Linux x86_64 (zigbuild)"
+        "zigbuild", "--release", "--locked",
+        "--target", "x86_64-unknown-linux-gnu.2.17", "-p", "fogueira"
+    ) -Step "Build Linux x86_64 (zigbuild, glibc 2.17)"
     $src = Join-Path $Root "target\x86_64-unknown-linux-gnu\release\fogueira"
     $dst = Join-Path $DistDir "fogueira-linux-x86_64"
     Copy-Item -LiteralPath $src -Destination $dst -Force
@@ -396,18 +520,17 @@ function Build-Linux {
 }
 
 # ----------------------------------------------------------------- main ---
-Push-Location $Root
+Push-Location -LiteralPath $Root
 try {
     New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 
-    $Version = Get-WorkspaceVersion
-    $ReleaseDir = Join-Path $DistDir "release-v$Version"
+    $Version = $null
+    $ReleaseDir = $null
     if ($Release) {
         $Target = "all"
-        if (Test-Path -LiteralPath $ReleaseDir) {
-            Remove-Item -LiteralPath $ReleaseDir -Recurse -Force
-            Write-Host "Pacote anterior apagado: $ReleaseDir"
-        }
+        $Version = Get-WorkspaceVersion
+        $ReleaseDir = Join-Path $DistDir "release-v$Version"
+        Assert-ReleaseReady -Version $Version
     }
 
     if (-not $SkipIcon) {
@@ -415,6 +538,9 @@ try {
     }
 
     Update-Licenses
+    if ($Release) {
+        Assert-ReleaseReady -Version $Version
+    }
 
     $artifacts = @()
     $failures = @()
@@ -436,13 +562,18 @@ try {
         }
     }
 
-    if ($artifacts.Count -gt 0) {
-        $lines = foreach ($file in $artifacts) {
-            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower()
-            "$hash  $(Split-Path -Leaf $file)"
+    $distArtifacts = @(
+        Get-ChildItem -LiteralPath $DistDir -File |
+            Where-Object { $_.Name -like "fogueira-*" } |
+            Sort-Object Name
+    )
+    if ($distArtifacts.Count -gt 0) {
+        $lines = foreach ($file in $distArtifacts) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($file.Name)"
         }
         $sumsPath = Join-Path $DistDir "SHA256SUMS.txt"
-        [System.IO.File]::WriteAllLines($sumsPath, $lines, (New-Object System.Text.UTF8Encoding $false))
+        Write-LfLines -Path $sumsPath -Lines $lines
         Write-Host "Hashes: $sumsPath"
     }
 

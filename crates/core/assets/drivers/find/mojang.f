@@ -2,7 +2,7 @@
 // `game`): versões e o plano de download (client, libraries, assets).
 // Os argumentos de lançamento são do loader de init (`load/vanilla.f`
 // ou o loader de mods), nunca deste arquivo.
-// Contrato: docs/FOGO/contratos.md §6.5 (game_versions + game_plan).
+// Contrato: docs/FOGO/contratos/game.md (game_versions + game_plan).
 
 function meta()
   return { id = "mojang", name = "Mojang (vanilla)",
