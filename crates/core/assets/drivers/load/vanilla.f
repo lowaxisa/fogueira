@@ -9,7 +9,7 @@
 
 function meta()
   return { id = "vanilla", name = "Vanilla (sem mods)",
-           capabilities = ["loader"], mods = false, default = true }
+           capabilities = ["loader", "network"], mods = false, default = true }
 end
 
 function fetch_json(url)

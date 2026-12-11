@@ -4,22 +4,42 @@
 //! só carrega módulos `.f` **do disco**, lê o `meta()` de cada um (id, nome,
 //! capacidades) e expõe chamadas genéricas por nome de função. Nada vem
 //! embutido no runtime: o **boot** semeia os arquivos default desta versão
-//! do executável em `<raiz>/drivers/{find,load,root}/` (só se
+//! do executável em `<raiz>/drivers/{find,load,root,misc}/` (só se
 //! faltarem) — ver [`ensure_default_drivers`]. Depois disso, o registro
 //! assume que os drivers estão na pasta `drivers/` e só lê dali. Pastas de
 //! categorias antigas não são mais lidas (ignora e semeia as novas).
 //!
-//! Categorias por pasta (três só):
-//! - `find/`: quem busca e baixa (jogo cru, JVMs, fontes de mods).
-//! - `load/`: quem planeja/carrega (init do jogo vanilla e de cada
-//!   loader, flags de runtime).
-//! - `root/`: super API — **aceito** só quem está em `root/` **e**
-//!   declara a capacidade `root` no `meta`; só ele recebe `fs`
-//!   (raiz de dados), `process` (spawn/kill/wait), `http.download`,
-//!   expõe funções ao registro (`core.allow_register_call_functions`)
-//!   e pode declarar `start_on_boot` / `is_routine` +
-//!   `routine_sleep_time` no meta. Qualquer driver pode **chamar**
-//!   funções expostas via `core.register_call`.
+//! As pastas são **organização**: dizem a intenção do arquivo
+//! (`find/` baixa, `load/` planeja/carrega, `root/` serviços,
+//! `misc/` código qualquer/lib) e o Rust as usa para identificar os
+//! drivers dos papéis de domínio — a busca do registro é sempre por
+//! algo específico (capacidade + papel/pasta). A seleção de domínio
+//! filtra pela capacidade **`module`**: quem tem `module` é
+//! lib/módulo avulso, fora do domínio (um `fabric.f` com `module`
+//! não aparece como loader). Tudo que nasce em `misc/` ganha
+//! `module` automaticamente no loader — a única exceção por pasta,
+//! concentrada no carregamento pra resto nenhum checar pasta de
+//! novo; acessível só pelo registro (busca específica por id).
+//!
+//! Namespaces são **por capacidade**, até para `root`:
+//! - `root` (só honrado em `root/`): super API — `fs` (raiz de dados),
+//!   `process`, `http.download`, `path.exists`, serviços
+//!   `start_on_boot`/`is_routine`.
+//! - `runtime`: visão read-only de `java/` + `path.exists`.
+//! - `network`: rede — `http.request`/`http.get`/`archive.json_at`
+//!   (`http.download`, que escreve arquivo, continua sendo `root`).
+//! - `register`: usar o registro — `register.function_export([...])`
+//!   no topo exporta as funções do arquivo (chamáveis pelo `meta.id`)
+//!   e `register.function_call(registro, função, args)` chama função
+//!   exportada, com retorno. Sem a capacidade, chamar é erro e
+//!   exportar é ignorado — ser `root` sozinho não dá registro.
+//!
+//! A capacidade **`module`** não libera namespace nenhum: é o
+//! marcador genérico de "lib/módulo fora do domínio". A seleção
+//! de domínio é um filtro por capacidade
+//! (`iter_where(|d| !d.has_capability("module"))`, ver
+//! [`Driver::is_domain_driver`]); `misc/` entra com ela de graça
+//! via loader, e qualquer driver pode declará-la.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -100,9 +120,12 @@ const DEFAULT_FILES: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// Subpastas de categoria dentro de `<raiz>/drivers/` (três só:
-/// `find` baixa, `load` planeja/carrega, `root` super API).
-const USER_DIRS: [&str; 3] = ["find", "load", "root"];
+/// Subpastas de categoria dentro de `<raiz>/drivers/` (organização:
+/// `find` baixa, `load` planeja/carrega, `root` serviços/super API,
+/// `misc` código qualquer/lib — ganha a capacidade `module`
+/// automaticamente no loader, e a seleção de domínio filtra
+/// por ela (`c != "module"`), sem olhar a pasta).
+const USER_DIRS: [&str; 4] = ["find", "load", "root", "misc"];
 
 /// Intervalo padrão de uma rotina sem `interval_ms` no `meta()`.
 const DEFAULT_ROUTINE_INTERVAL_MS: u64 = 5_000;
@@ -128,10 +151,8 @@ pub struct Driver {
     pub name: String,
     pub capabilities: Vec<String>,
     pub kinds: Vec<String>,
-    /// Subpasta de categoria (`find`, `load`, `root`).
+    /// Subpasta de categoria (`find`, `load`, `root`, `misc`).
     subdir: String,
-    /// Aceito como `root` (pasta `root/` + capacidade `root`): super API.
-    is_root: bool,
     /// `start_on_boot` do meta (só honrado em root aceito).
     start_on_boot: bool,
     /// `is_routine` do meta (só honrado em root aceito).
@@ -142,10 +163,14 @@ pub struct Driver {
     supports_mods: bool,
     /// `default` do meta: loader padrão sem escolha na instância.
     is_default: bool,
+    /// Capacidade `register` do meta: pode usar o registro
+    /// (exportar e chamar funções registradas).
+    can_use_register: bool,
     /// Caminho do arquivo `.f` (arg `call_filepath` p/ quem este chama).
     path: PathBuf,
-    /// Funções que este módulo expõe ao registro via
-    /// `core.allow_register_call_functions` (só honrado em `root` aceito).
+    /// Funções que este módulo exporta ao registro via
+    /// `register.function_export` (só honrado com a capacidade
+    /// `register` no meta).
     allowed_calls: Vec<String>,
     module: Rc<FogoModule>,
 }
@@ -192,6 +217,15 @@ impl Driver {
         {
             capabilities.push("source".to_string());
         }
+        // Única exceção por pasta no loader — pra seleção ficar
+        // genérica: tudo em `misc/` é lib/módulo avulso e ganha a
+        // capacidade `module` automaticamente. Daqui em diante
+        // ninguém checa pasta pra isso de novo; o filtro de
+        // domínio é só `has_capability("module")`.
+        if subdir == "misc" && !capabilities.iter().any(|capability| capability == "module") {
+            capabilities.push("module".to_string());
+        }
+        let is_module = capabilities.iter().any(|capability| capability == "module");
         let meta_bool = |key: &str| matches!(get(&meta, key), Some(Value::Bool(true)));
         let routine_sleep_time = match get(&meta, "routine_sleep_time") {
             Some(Value::Number(n)) if n > 0.0 => Some(n as u64),
@@ -207,6 +241,7 @@ impl Driver {
         } else if capabilities
             .iter()
             .any(|capability| capability == "runtime")
+            && !is_module
             && let Some(root) = fs_root.clone()
         {
             // Drivers `runtime` veem fundo a pasta das JVMs (read-only,
@@ -215,6 +250,22 @@ impl Driver {
         }
         let start_on_boot = is_root && meta_bool("start_on_boot");
         let is_routine = is_root && meta_bool("is_routine");
+        // Namespaces por capacidade, instalados pós-meta (presença):
+        // `network` libera http/archive; `register` libera o
+        // function_call (o export já foi declarado no topo e só é
+        // honrado com a capacidade). Ser `root` sozinho não dá registro.
+        let can_use_register = capabilities
+            .iter()
+            .any(|capability| capability == "register");
+        if capabilities
+            .iter()
+            .any(|capability| capability == "network")
+        {
+            module.install_network(http.clone());
+        }
+        if can_use_register {
+            module.install_register_call();
+        }
         let allowed_calls = module.api_state().allowed_call_functions.borrow().clone();
         Ok(Self {
             id,
@@ -222,12 +273,12 @@ impl Driver {
             capabilities,
             kinds: string_list(&meta, "kinds"),
             subdir: subdir.to_string(),
-            is_root,
             start_on_boot,
             is_routine,
             routine_sleep_time,
             supports_mods: meta_bool("mods"),
             is_default: meta_bool("default"),
+            can_use_register,
             allowed_calls,
             path: filepath,
             module,
@@ -237,6 +288,20 @@ impl Driver {
     /// Caminho do arquivo `.f` deste driver em disco.
     pub fn filepath(&self) -> &Path {
         &self.path
+    }
+
+    /// Módulo/lib avulso (capacidade `module`): fora da seleção
+    /// de domínio, acessível só por busca específica no registro.
+    pub fn is_module(&self) -> bool {
+        self.has_capability("module")
+    }
+
+    /// Driver de domínio (sem a capacidade `module`): só estes
+    /// entram na seleção de papéis (provedor, loader, fonte…).
+    /// É o filtro genérico `c != "module"` — `misc/` cai nele
+    /// porque o loader já carimbou `module` lá, não por checar pasta.
+    pub fn is_domain_driver(&self) -> bool {
+        !self.is_module()
     }
 
     pub fn info(&self) -> DriverInfo {
@@ -289,11 +354,11 @@ fn routine_ctx(root: &Path) -> Value {
 
 impl DriverRegistry {
     /// Carrega os drivers **do disco**
-    /// (`<raiz>/drivers/{find,load,root}/*.f`).
+    /// (`<raiz>/drivers/{find,load,root,misc}/*.f`).
     /// Assume que o boot já semeou os defaults (ver [`ensure_default_drivers`]).
-    /// Drivers de `root/` aceitos recebem a super API (fs/process/download)
-    /// e expõem ao registro as funções da sua allowlist
-    /// (`core.allow_register_call_functions`).
+    /// Drivers de `root/` aceitos recebem a super API (fs/process/download);
+    /// quem declara a capacidade `register` expõe ao registro as funções
+    /// da sua lista (`register.function_export`) — inclusive em `misc/`.
     pub fn load(paths: &Paths, http: Rc<dyn HttpClient>) -> Result<Self> {
         let mut drivers: Vec<Driver> = Vec::new();
         let calls = Rc::new(CallRegistry::default());
@@ -347,10 +412,10 @@ impl DriverRegistry {
             }
         }
 
-        // Expõe ao registro só as funções allowlisted de roots aceitos
-        // (pasta `root/` + capacidade `root` declarada).
+        // Expõe ao registro só as funções exportadas de quem declara
+        // a capacidade `register` no meta (qualquer pasta, `misc/` inclusa).
         for driver in &drivers {
-            if !driver.is_root {
+            if !driver.can_use_register {
                 continue;
             }
             for function in &driver.allowed_calls {
@@ -404,6 +469,17 @@ impl DriverRegistry {
         ran
     }
 
+    /// Iteração genérica com predicado (callback): os seletores
+    /// de domínio são isto com filtros compostos — ex.
+    /// `iter_where(|d| !d.has_capability("module"))` pro domínio,
+    /// `|d| d.is_domain_driver() && d.has_capability(cap)` por papel.
+    pub fn iter_where<F>(&self, keep: F) -> Vec<&Driver>
+    where
+        F: Fn(&Driver) -> bool,
+    {
+        self.drivers.iter().filter(|driver| keep(driver)).collect()
+    }
+
     pub fn by_id(&self, id: &str) -> Option<&Driver> {
         self.drivers.iter().find(|driver| driver.id == id)
     }
@@ -411,55 +487,71 @@ impl DriverRegistry {
     /// Driver pelo par (id, capacidade) — p/ parear download/load do
     /// mesmo provedor em pastas distintas sem conhecer nomes.
     pub fn by_id_and_capability(&self, id: &str, capability: &str) -> Option<&Driver> {
-        self.drivers
-            .iter()
-            .find(|driver| driver.id == id && driver.has_capability(capability))
+        self.drivers.iter().find(|driver| {
+            driver.is_domain_driver() && driver.id == id && driver.has_capability(capability)
+        })
     }
 
     /// Par de load de um runtime: driver da pasta `load` com capacidade
     /// `runtime` do mesmo id do download; sem par por id, o marcado
     /// `default = true` no meta (o runner genérico).
     pub fn java_load_driver(&self, download_id: &str) -> Option<&Driver> {
-        self.drivers
-            .iter()
-            .find(|driver| {
-                driver.subdir == "load"
+        self.iter_where(|driver| {
+            driver.is_domain_driver()
+                && driver.subdir == "load"
+                && driver.has_capability("runtime")
+                && driver.id == download_id
+        })
+        .into_iter()
+        .next()
+        .or_else(|| {
+            self.iter_where(|driver| {
+                driver.is_domain_driver()
+                    && driver.subdir == "load"
                     && driver.has_capability("runtime")
-                    && driver.id == download_id
+                    && driver.is_default
             })
-            .or_else(|| {
-                self.drivers.iter().find(|driver| {
-                    driver.subdir == "load" && driver.has_capability("runtime") && driver.is_default
-                })
-            })
+            .into_iter()
+            .next()
+        })
     }
 
     /// Detector genérico de JVM: driver `load` com capacidade
     /// `runtime`, `default = true` no meta e função `java_exe`.
     pub fn default_java_detector(&self) -> Option<&Driver> {
-        self.drivers.iter().find(|driver| {
-            driver.subdir == "load"
+        self.iter_where(|driver| {
+            driver.is_domain_driver()
+                && driver.subdir == "load"
                 && driver.has_capability("runtime")
                 && driver.is_default
                 && driver.has_function("java_exe")
         })
+        .into_iter()
+        .next()
     }
 
+    /// Drivers de domínio com a capacidade dada: filtro genérico
+    /// `c != "module"` + a capacidade do papel. Quem tem `module`
+    /// (inclusive tudo de `misc/`, carimbado no loader) fica fora:
+    /// ali é código qualquer/lib, só acessível pelo registro,
+    /// por `meta.id` específico.
     pub fn with_capability(&self, capability: &str) -> Vec<&Driver> {
-        self.drivers
-            .iter()
-            .filter(|driver| driver.has_capability(capability))
-            .collect()
+        self.iter_where(|driver| driver.is_domain_driver() && driver.has_capability(capability))
     }
 
     pub fn first_with_capability(&self, capability: &str) -> Option<&Driver> {
-        self.drivers
-            .iter()
-            .find(|driver| driver.has_capability(capability))
+        self.iter_where(|driver| driver.is_domain_driver() && driver.has_capability(capability))
+            .into_iter()
+            .next()
     }
 
+    /// Infos p/ a UI de domínio (listas de fontes/loaders):
+    /// `module` não aparece — código de módulo não é driver de domínio.
     pub fn infos(&self) -> Vec<DriverInfo> {
-        self.drivers.iter().map(Driver::info).collect()
+        self.iter_where(|driver| driver.is_domain_driver())
+            .into_iter()
+            .map(Driver::info)
+            .collect()
     }
 }
 
@@ -512,6 +604,10 @@ fn write_default_drivers(paths: &Paths, overwrite: bool) -> Result<usize> {
         std::fs::write(&dest, contents).map_err(|e| FogueiraError::io(&dest, e))?;
         written += 1;
     }
+    // `misc/` não tem arquivo shipped: a pasta nasce vazia (libs do
+    // usuário/da comunidade vivem ali, fora da seleção de domínio).
+    let misc = paths.drivers_dir().join("misc");
+    std::fs::create_dir_all(&misc).map_err(|e| FogueiraError::io(&misc, e))?;
     Ok(written)
 }
 
@@ -554,181 +650,4 @@ fn string_list(value: &Value, key: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn write_driver(root: &Path, sub: &str, file: &str, source: &str) {
-        let dir = root.join("drivers").join(sub);
-        std::fs::create_dir_all(&dir).expect("dir do driver");
-        std::fs::write(dir.join(file), source).expect("escreve driver");
-    }
-
-    fn ctx_value(value: &str) -> Value {
-        let mut map = HashMap::new();
-        map.insert("value".to_string(), Value::str(value));
-        Value::map(map)
-    }
-
-    #[test]
-    fn registro_chama_rotina_allowlisted_e_protege_as_demais() {
-        let root =
-            std::env::temp_dir().join(format!("fogueira-routines-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let paths = Paths::with_root(&root);
-
-        write_driver(
-            &root,
-            "root",
-            "boot.f",
-            r#"
-core.allow_register_call_functions(["echo", "recurse", "escape", "spawn_missing"])
-function meta()
-  return { id = "test-routines", name = "Test routines",
-           capabilities = ["root"], start_on_boot = true, is_routine = true, routine_sleep_time = 60000 }
-end
-function echo(call_filepath, call_fileregister, x)
-  return call_fileregister .. ":" .. x
-end
-function recurse(call_filepath, call_fileregister, n)
-  if n <= 0 then return "done" end
-  return core.register_call("test-routines", "recurse", [n - 1])
-end
-function escape(call_filepath, call_fileregister)
-  return fs.read("../fora.txt")
-end
-function spawn_missing(call_filepath, call_fileregister)
-  try
-    process.spawn(["definitely-missing-binary-xyz"])
-    return "spawned"
-  except err
-    return "caught"
-  end
-end
-function secret(call_filepath, call_fileregister)
-  return "segredo"
-end
-function start_on_boot(ctx)
-  fs.write("boot-ran.txt", "ok")
-  return nil
-end
-function routine(ctx)
-  n = 0
-  if fs.exists("count.txt") then n = tonumber(fs.read("count.txt")) end
-  fs.write("count.txt", tostring(n + 1))
-  return nil
-end
-"#,
-        );
-        write_driver(
-            &root,
-            "find",
-            "caller.f",
-            r#"
-function meta()
-  return { id = "caller", name = "Caller", capabilities = ["source"] }
-end
-function go(ctx)
-  return core.register_call("test-routines", "echo", [ctx.value])
-end
-function go_secret(ctx)
-  return core.register_call("test-routines", "secret", [])
-end
-function go_recurse(ctx)
-  return core.register_call("test-routines", "recurse", [3])
-end
-function go_escape(ctx)
-  return core.register_call("test-routines", "escape", [])
-end
-function hack(ctx)
-  return fs.read("accounts.json")
-end
-function go_fake(ctx)
-  return core.register_call("fake", "fakefn", [])
-end
-function go_spawn(ctx)
-  return core.register_call("test-routines", "spawn_missing", [])
-end
-function hack_spawn(ctx)
-  return process.spawn(["definitely-missing-binary-xyz"])
-end
-"#,
-        );
-        // Na pasta root/ mas SEM declarar a capacidade: não é aceito
-        // como root (sem fs/process, sem start_on_boot, sem expor função).
-        write_driver(
-            &root,
-            "root",
-            "fake.f",
-            r#"
-core.allow_register_call_functions(["fakefn"])
-function meta()
-  return { id = "fake", name = "Fake", capabilities = ["source"] }
-end
-function fakefn(call_filepath, call_fileregister)
-  return "fake"
-end
-function start_on_boot(ctx)
-  fs.write("fake-boot.txt", "x")
-  return nil
-end
-"#,
-        );
-
-        let registry = DriverRegistry::load(&paths, crate::http::default_client())
-            .expect("carrega drivers de teste");
-        let caller = registry.by_id("caller").expect("caller carregado");
-        assert!(caller.filepath().ends_with("caller.f"));
-
-        // Chamada entre drivers, com retorno e args call_* do chamador.
-        match caller
-            .call("go", ctx_value("oi"))
-            .expect("echo via registro")
-        {
-            Value::Str(text) => assert_eq!(&*text, "caller:oi"),
-            other => panic!("esperava string, veio {other:?}"),
-        }
-        // Auto-chamada recursiva da rotina.
-        match caller.call("go_recurse", ctx_value("")).expect("recurse") {
-            Value::Str(text) => assert_eq!(&*text, "done"),
-            other => panic!("esperava string, veio {other:?}"),
-        }
-        // Fora da allowlist: não exposta.
-        assert!(caller.call("go_secret", ctx_value("")).is_err());
-        // fs não vaza para fora da raiz nem para outras categorias.
-        assert!(caller.call("go_escape", ctx_value("")).is_err());
-        assert!(caller.call("hack", ctx_value("")).is_err());
-        // Pasta root/ sem declarar `root`: nada exposto.
-        assert!(caller.call("go_fake", ctx_value("")).is_err());
-        // Super API: process existe no root aceito (binário some = erro
-        // capturado lá dentro), mas não vaza pra outra categoria.
-        match caller
-            .call("go_spawn", ctx_value(""))
-            .expect("spawn via registro")
-        {
-            Value::Str(text) => assert_eq!(&*text, "caught"),
-            other => panic!("esperava string, veio {other:?}"),
-        }
-        assert!(caller.call("hack_spawn", ctx_value("")).is_err());
-
-        // start_on_boot(ctx) roda via run_routines_boot; routine(ctx) no tick due.
-        // (O fake sem declaração não conta nem roda.)
-        assert_eq!(run_routines_boot(&paths), 1);
-        assert!(!root.join("fake-boot.txt").exists());
-        assert_eq!(
-            std::fs::read_to_string(root.join("boot-ran.txt")).expect("boot escreveu"),
-            "ok"
-        );
-        assert_eq!(registry.run_due_routines(), 1);
-        assert_eq!(
-            std::fs::read_to_string(root.join("count.txt")).expect("routine escreveu"),
-            "1"
-        );
-        assert_eq!(registry.run_due_routines(), 0);
-        assert_eq!(
-            std::fs::read_to_string(root.join("count.txt")).expect("count intacto"),
-            "1"
-        );
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-}
+mod tests;

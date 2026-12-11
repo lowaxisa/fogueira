@@ -6,7 +6,7 @@
 
 function meta()
   return { id = "mojang", name = "Mojang (vanilla)",
-           capabilities = ["game"] }
+           capabilities = ["game", "network"] }
 end
 
 function fetch_json(url)

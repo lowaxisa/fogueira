@@ -2,7 +2,7 @@
 
 function meta()
   return { id = "neoforge", name = "NeoForge",
-           capabilities = ["loader"], mods = true }
+           capabilities = ["loader", "network"], mods = true }
 end
 
 function fetch_json(url)

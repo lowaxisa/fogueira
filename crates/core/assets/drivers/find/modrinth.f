@@ -15,7 +15,7 @@ function meta()
     id = "modrinth",
     name = "Modrinth",
     kinds = ["mod", "resourcepack", "shader", "modpack", "datapack"],
-    capabilities = ["search", "project", "versions", "hash_lookup"],
+    capabilities = ["search", "project", "versions", "hash_lookup", "network"],
   }
 end
 

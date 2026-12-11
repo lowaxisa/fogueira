@@ -109,9 +109,14 @@ pub fn install_process(globals: &Env, registry: Rc<ProcessRegistry>, root: PathB
 }
 
 /// Adiciona `http.download(url, destino, sha1?)` ao namespace `http`
-/// existente — super API, só para drivers `root` aceitos. Destino
-/// relativo à raiz de dados (cria pastas), hash conferido se dado.
+/// — super API, só para drivers `root` aceitos (independe da
+/// capacidade `network`: sem ela, o namespace nasce só com
+/// `download`). Destino relativo à raiz de dados (cria pastas),
+/// hash conferido se dado.
 pub fn install_http_download(globals: &Env, http: Rc<dyn HttpClient>, root: PathBuf) {
+    if env_get(globals, "http").is_none() {
+        env_define(globals, "http", Value::map(HashMap::new()));
+    }
     let Some(Value::Map(map)) = env_get(globals, "http") else {
         return;
     };

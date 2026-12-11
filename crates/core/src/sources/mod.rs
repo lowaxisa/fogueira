@@ -2,8 +2,8 @@
 //!
 //! O núcleo só enxerga o trait [`ModSource`] e os tipos normalizados abaixo. Os
 //! endpoints concretos vivem nos arquivos `.f` em
-//! `crates/core/assets/drivers/sources` (semeados no boot em
-//! `<raiz>/drivers/sources/`).
+//! `crates/core/assets/drivers/find/` (semeados no boot em
+//! `<raiz>/drivers/find/`).
 
 pub mod runtime;
 
@@ -28,6 +28,16 @@ pub enum ContentKind {
 }
 
 impl ContentKind {
+    /// Todos os tipos normalizados (vocabulário do núcleo; quem declara
+    /// quais uma fonte suporta é o `meta.kinds` do driver dela).
+    pub const ALL: [Self; 5] = [
+        ContentKind::Mod,
+        ContentKind::Modpack,
+        ContentKind::Resourcepack,
+        ContentKind::Shader,
+        ContentKind::Datapack,
+    ];
+
     /// Identificador usado nos drivers (`.f`).
     pub fn as_str(self) -> &'static str {
         match self {

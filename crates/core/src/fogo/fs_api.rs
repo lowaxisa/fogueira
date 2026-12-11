@@ -10,8 +10,28 @@ use super::interp::{Env, env_define};
 use super::stdlib::{arg, as_string, err, native};
 use super::value::Value;
 
+/// Confere se `path` fica dentro de `root` **de verdade** (canônico):
+/// a resolução lexical acima não pega symlink/junção dentro da raiz
+/// apontando para fora. Sem links, canônico de `path` (ou do ancestral
+/// existente mais próximo, p/ destino ainda inexistente) começa com o
+/// canônico da raiz.
+fn canonical_within(root: &Path, path: &Path) -> bool {
+    let Ok(root_canon) = root.canonicalize() else {
+        return true;
+    };
+    let mut cur = Some(path);
+    while let Some(candidate) = cur {
+        if let Ok(canon) = candidate.canonicalize() {
+            return canon.starts_with(&root_canon);
+        }
+        cur = candidate.parent();
+    }
+    true
+}
+
 /// Resolve caminho relativo do `fs` dentro da raiz: componente absoluto
-/// ou `..` é erro (nada fora da raiz de dados).
+/// ou `..` é erro (nada fora da raiz de dados); symlink que escapa da
+/// raiz também é erro (checagem canônica).
 pub(crate) fn fs_resolve(root: &Path, rel: &str) -> Result<PathBuf, FogoError> {
     let mut out = root.to_path_buf();
     for component in Path::new(rel).components() {
@@ -20,6 +40,9 @@ pub(crate) fn fs_resolve(root: &Path, rel: &str) -> Result<PathBuf, FogoError> {
             Component::CurDir => {}
             _ => return Err(err(format!("fs: caminho fora da raiz: {rel}"))),
         }
+    }
+    if !canonical_within(root, &out) {
+        return Err(err(format!("fs: caminho fora da raiz: {rel}")));
     }
     Ok(out)
 }
@@ -72,6 +95,11 @@ fn fs_list_recursive(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> 
     let mut out: Vec<String> = Vec::new();
     let mut stack: Vec<(PathBuf, String)> = vec![(base.clone(), String::new())];
     while let Some((dir, prefix)) = stack.pop() {
+        // Dir symlinkado para fora da raiz: não desce (a checagem
+        // lexical de fs_resolve só cobre o caminho inicial).
+        if !canonical_within(root, &dir) {
+            continue;
+        }
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
@@ -115,6 +143,11 @@ fn fs_mkdir(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
 
 fn fs_remove(root: &Path, args: Vec<Value>) -> Result<Value, FogoError> {
     let path = fs_path_arg(root, &args, 0, "fs.remove: caminho")?;
+    // `fs.remove("")`/`"."` resolveria para a própria raiz: recusar
+    // apagar a árvore inteira (mesmo p/ root, que tem poder total).
+    if path.as_path() == root {
+        return Err(err("fs.remove: recusado remover a raiz"));
+    }
     let removed = if path.is_dir() {
         std::fs::remove_dir_all(&path)
     } else {

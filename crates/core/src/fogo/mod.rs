@@ -27,7 +27,7 @@ use value::Value;
 /// Módulo Fogo já inicializado: globais + interpretador reutilizável.
 /// Tudo compartilhável via `&self` (interpretador com `Cell`, escopos
 /// com `Rc<RefCell>`): chamadas aninhadas entre módulos — inclusive do
-/// módulo para si mesmo, via `core.register_call` — não borram nada.
+/// módulo para si mesmo, via `register.function_call` — não borram nada.
 pub struct FogoModule {
     globals: Env,
     interp: Interpreter,
@@ -36,12 +36,12 @@ pub struct FogoModule {
 }
 
 impl FogoModule {
-    /// Estado da API `core` deste módulo (allowlist + chamador).
+    /// Estado da API `register` deste módulo (exports + chamador).
     pub fn api_state(&self) -> &Rc<stdlib::ModuleApiState> {
         &self.api_state
     }
 
-    /// Registro compartilhado de chamadas (`core.register_call`).
+    /// Registro compartilhado de chamadas (`register.function_call`).
     pub fn call_registry(&self) -> &Rc<stdlib::CallRegistry> {
         &self.calls
     }
@@ -64,7 +64,7 @@ impl FogoModule {
     /// `caller_path` é o caminho do arquivo `.f` deste módulo.
     pub fn from_source_with_fs(
         source: &str,
-        http: Rc<dyn HttpClient>,
+        _http: Rc<dyn HttpClient>,
         fs_root: Option<PathBuf>,
         calls: Rc<stdlib::CallRegistry>,
         caller_path: impl Into<String>,
@@ -74,7 +74,7 @@ impl FogoModule {
         let stmts = parser::parse(tokens)?;
         let globals = new_env(None);
         let api_state = Rc::new(stdlib::ModuleApiState::new(caller_path));
-        stdlib::install(&globals, http, fs_root, api_state.clone(), calls.clone());
+        stdlib::install(&globals, fs_root, api_state.clone());
         let interp = Interpreter::new();
         interp.run_module(&stmts, &globals)?;
         Ok(Self {
@@ -85,8 +85,23 @@ impl FogoModule {
         })
     }
 
+    /// Instala os namespaces da capacidade `network` (`http` +
+    /// `archive`) — pós-meta, só p/ quem a declara.
+    pub fn install_network(&self, http: Rc<dyn HttpClient>) {
+        stdlib::install_network(&self.globals, http);
+    }
+
+    /// Instala `register.function_call` — pós-meta, só p/ quem
+    /// declara a capacidade `register` (o namespace `register` já
+    /// existe desde o load só com `function_export`, p/ a declaração
+    /// no topo do `.f`).
+    pub fn install_register_call(&self) {
+        stdlib::install_register_call(&self.globals, self.calls.clone(), self.api_state.clone());
+    }
+
     /// Instala a super API (fs + process + http.download) — só para
     /// drivers `root` aceitos, após o `meta()` declarar a capacidade.
+    /// Inclui o `path.exists` absoluto (sonda read-only).
     pub fn install_super_api(
         &self,
         http: Rc<dyn HttpClient>,
@@ -94,14 +109,18 @@ impl FogoModule {
         processes: Rc<super_api::ProcessRegistry>,
     ) {
         fs_api::install_fs(&self.globals, root.clone(), false);
+        stdlib::install_path_exists(&self.globals);
         super_api::install_process(&self.globals, processes, root.clone());
         super_api::install_http_download(&self.globals, http, root);
     }
 
     /// Visão read-only da pasta das JVMs (`fs` sem escrita) — drivers
     /// com capacidade `runtime`: veem a fundo, não mexem, não executam.
+    /// Inclui o `path.exists` absoluto (sonda read-only dos candidatos
+    /// de Java do sistema, ex.: o runner genérico).
     pub fn install_java_view(&self, java_root: PathBuf) {
         fs_api::install_fs(&self.globals, java_root, true);
+        stdlib::install_path_exists(&self.globals);
     }
 
     /// Escopo global do módulo.
@@ -127,7 +146,7 @@ impl FogoModule {
     }
 
     /// Como [`Self::call`] **sem** reiniciar os limites — para chamadas
-    /// aninhadas via `core.register_call` (outro módulo ou este mesmo),
+    /// aninhadas via `register.function_call` (outro módulo ou este mesmo),
     /// mantendo passos/profundidade acumulados da chamada externa.
     pub fn call_nested(&self, name: &str, args: Vec<Value>) -> Result<Value, FogoError> {
         let function = interp::env_get(&self.globals, name)

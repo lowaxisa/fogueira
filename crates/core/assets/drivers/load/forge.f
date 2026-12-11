@@ -2,7 +2,7 @@
 
 function meta()
   return { id = "forge", name = "Minecraft Forge",
-           capabilities = ["loader"], mods = true }
+           capabilities = ["loader", "network"], mods = true }
 end
 
 function fetch_json(url)

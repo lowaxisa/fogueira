@@ -73,7 +73,7 @@ enum Flow {
 
 /// Interpretador com limites de passos e de profundidade de chamadas.
 /// Estado (steps/depth) em `Cell`: chamadas aninhadas entre módulos
-/// (ex.: `core.register_call`, inclusive de um módulo para si mesmo)
+/// (ex.: `register.function_call`, inclusive de um módulo para si mesmo)
 /// compartilham o mesmo interpretador sem conflito de borrow.
 pub struct Interpreter {
     steps: Cell<u64>,

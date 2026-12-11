@@ -21,12 +21,15 @@ where
     Value::Native(Rc::new(f))
 }
 
-/// Estado por módulo da API `core` (`allow_register_call_functions` +
-/// identidade do chamador p/ `register_call`).
+/// Estado por módulo da API `register` (`function_export` +
+/// identidade do chamador p/ `function_call`). Os gates de
+/// capacidade são por **presença** de namespace (instalação pós-meta
+/// em `drivers.rs`), não por flag aqui.
 #[derive(Debug, Default)]
 pub struct ModuleApiState {
-    /// Funções que este módulo expõe ao registro (declaradas via
-    /// `core.allow_register_call_functions([...])` no topo do `.f`).
+    /// Funções que este módulo exporta ao registro (declaradas via
+    /// `register.function_export([...])` no topo do `.f`; só
+    /// honradas se o driver declarar a capacidade `register` no meta).
     pub allowed_call_functions: std::cell::RefCell<Vec<String>>,
     /// Caminho do arquivo `.f` deste módulo (arg `call_filepath`).
     pub caller_path: std::cell::RefCell<String>,
@@ -44,9 +47,9 @@ impl ModuleApiState {
     }
 }
 
-/// Registro compartilhado de funções expostas por drivers `root`:
-/// `(registro, função) -> módulo`. `Weak` para não criar ciclo
-/// módulo → registro → módulo.
+/// Registro compartilhado de funções exportadas por drivers com a
+/// capacidade `register`: `(registro, função) -> módulo`. `Weak` para
+/// não criar ciclo módulo → registro → módulo.
 #[derive(Debug, Default)]
 pub struct CallRegistry {
     pub entries: std::cell::RefCell<HashMap<(String, String), std::rc::Weak<FogoModule>>>,
@@ -61,19 +64,14 @@ impl CallRegistry {
     }
 }
 
-fn core_allow_register_call_functions(
-    api: &ModuleApiState,
-    args: Vec<Value>,
-) -> Result<Value, FogoError> {
-    let names = arg(&args, 0, "core.allow_register_call_functions")?.clone();
+fn register_function_export(api: &ModuleApiState, args: Vec<Value>) -> Result<Value, FogoError> {
+    let names = arg(&args, 0, "register.function_export")?.clone();
     let Value::List(list) = names else {
-        return Err(err(
-            "core.allow_register_call_functions: esperado array de nomes",
-        ));
+        return Err(err("register.function_export: esperado array de nomes"));
     };
     let mut allowed = api.allowed_call_functions.borrow_mut();
     for item in list.borrow().iter() {
-        let name = as_string(item, "core.allow_register_call_functions: nome")?;
+        let name = as_string(item, "register.function_export: nome")?;
         if !allowed.contains(&name) {
             allowed.push(name);
         }
@@ -81,18 +79,21 @@ fn core_allow_register_call_functions(
     Ok(Value::Nil)
 }
 
-fn core_register_call(
+fn register_function_call(
     calls: &CallRegistry,
     api: &ModuleApiState,
     args: Vec<Value>,
 ) -> Result<Value, FogoError> {
+    // Presença-gated: esta função só é instalada no namespace
+    // `register` quando o meta declara a capacidade `register`
+    // (ver `install_register_call`); sem ela, nem existe.
     let register = as_string(
-        arg(&args, 0, "core.register_call")?,
-        "core.register_call: registro",
+        arg(&args, 0, "register.function_call")?,
+        "register.function_call: registro",
     )?;
     let function = as_string(
-        arg(&args, 1, "core.register_call")?,
-        "core.register_call: função",
+        arg(&args, 1, "register.function_call")?,
+        "register.function_call: função",
     )?;
     let mut full_args = vec![
         Value::str(api.caller_path.borrow().clone()),
@@ -103,7 +104,7 @@ fn core_register_call(
         Some(Value::Nil) | None => {}
         Some(_) => {
             return Err(err(
-                "core.register_call: argumentos devem ser array (ou nil)",
+                "register.function_call: argumentos devem ser array (ou nil)",
             ));
         }
     }
@@ -114,12 +115,14 @@ fn core_register_call(
         .and_then(|weak| weak.upgrade())
         .ok_or_else(|| {
             err(format!(
-                "core.register_call: função não registrada: {register}.{function}"
+                "register.function_call: função não registrada: {register}.{function}"
             ))
         })?;
-    target
-        .call_nested(&function, full_args)
-        .map_err(|e| err(format!("core.register_call: {register}.{function}: {e}")))
+    target.call_nested(&function, full_args).map_err(|e| {
+        err(format!(
+            "register.function_call: {register}.{function}: {e}"
+        ))
+    })
 }
 
 pub(crate) fn err(message: impl Into<String>) -> FogoError {
@@ -380,19 +383,17 @@ fn log_line(level: &str, args: &[Value]) -> Result<Value, FogoError> {
     Ok(Value::Nil)
 }
 
-/// Instala a biblioteca padrão no escopo global. `fs_root = Some(raiz)`
-/// expõe o namespace `fs` (arquivos **relativos à raiz de dados**, só
-/// para drivers da categoria `root`); os demais drivers não o
-/// recebem. O namespace `core` (`register_call`/
-/// `allow_register_call_functions`) vai para todos — só rotinas podem
-/// **expor** funções (allowlist honrada só na categoria `root`).
-pub fn install(
-    globals: &Env,
-    http: Rc<dyn HttpClient>,
-    fs_root: Option<PathBuf>,
-    api: Rc<ModuleApiState>,
-    calls: Rc<CallRegistry>,
-) {
+/// Instala a biblioteca padrão no escopo global. Namespaces por
+/// capacidade são **presence-gated** (instalação pós-meta em
+/// `drivers.rs`, como o `fs`): `http`/`archive` exigem `network`,
+/// `register.function_call` exige `register`; builtins puros
+/// (`len`, `push`, `json.*`, `str.*`, …) são de todos, sem namespace
+/// ou com o namespace comum. Exceção: `register.function_export`
+/// nasce aqui (declaração no topo do `.f`, antes do meta) e só é
+/// honrada com a capacidade. `fs_root = Some(raiz)` expõe o
+/// namespace `fs` (arquivos **relativos à raiz de dados**, só para
+/// drivers da categoria `root`); os demais drivers não o recebem.
+pub fn install(globals: &Env, fs_root: Option<PathBuf>, api: Rc<ModuleApiState>) {
     env_define(
         globals,
         "len",
@@ -539,21 +540,20 @@ pub fn install(
     )]);
     env_define(globals, "env", env_ns);
 
-    let core_ns = {
+    // Namespace `register` pré-instalado só com `function_export`:
+    // a declaração é no topo do `.f`, antes do `meta()` existir p/ o
+    // host. `function_call` entra depois, via `install_register_call`,
+    // só com a capacidade `register` (ver `drivers.rs`).
+    let register_ns = {
         let mut map = HashMap::new();
-        let api_allow = api.clone();
+        let api_export = api.clone();
         map.insert(
-            "allow_register_call_functions".to_string(),
-            native(move |args| core_allow_register_call_functions(&api_allow, args)),
-        );
-        let calls_register = calls.clone();
-        map.insert(
-            "register_call".to_string(),
-            native(move |args| core_register_call(&calls_register, &api, args)),
+            "function_export".to_string(),
+            native(move |args| register_function_export(&api_export, args)),
         );
         Value::map(map)
     };
-    env_define(globals, "core", core_ns);
+    env_define(globals, "register", register_ns);
 
     let str_ns = map_of(vec![
         (
@@ -659,35 +659,67 @@ pub fn install(
     ]);
     env_define(globals, "log", log_ns);
 
-    let archive_client = http.clone();
-    let http_ns = {
-        let mut map = HashMap::new();
-        let client = http.clone();
-        map.insert(
-            "request".to_string(),
-            native(move |args| http_request(&client, args)),
-        );
-        let client = http;
-        map.insert(
-            "get".to_string(),
-            native(move |args| http_get(&client, args)),
-        );
-        Value::map(map)
-    };
-    env_define(globals, "http", http_ns);
+    // Namespaces de capacidade (`http`/`archive` da `network`) NÃO
+    // são instalados aqui: entram pós-meta via `install_network`
+    // (ver `drivers.rs`), como o `fs`/`process` da `root`.
 
-    let archive_ns = {
-        let mut map = HashMap::new();
-        map.insert(
-            "json_at".to_string(),
-            native(move |args| archive_json_at(&archive_client, args)),
-        );
-        Value::map(map)
-    };
-    env_define(globals, "archive", archive_ns);
+    // Namespace `fs` só para drivers `root` aceitos (pasta +
+    // capabilities declarada): caminhos relativos à raiz de dados.
+    if let Some(root) = fs_root {
+        super::fs_api::install_fs(globals, root, false);
+    }
+}
 
-    // `path.exists`: sonda read-only de existência (qualquer driver).
-    // Não lê conteúdo nem lista: leitura/escrita é do `fs` (root).
+/// Instala os namespaces da capacidade `network` (`http` +
+/// `archive`) — pós-meta, só p/ quem a declara. Mescla no mapa
+/// `http` existente (um `root`+`network` já pode ter `download`
+/// da super API — não pode ser apagado).
+pub fn install_network(globals: &Env, http: Rc<dyn HttpClient>) {
+    if super::interp::env_get(globals, "http").is_none() {
+        env_define(globals, "http", Value::map(HashMap::new()));
+    }
+    let Some(Value::Map(map)) = super::interp::env_get(globals, "http") else {
+        return;
+    };
+    let mut map = map.borrow_mut();
+    let client_request = http.clone();
+    map.insert(
+        "request".to_string(),
+        native(move |args| http_request(&client_request, args)),
+    );
+    let client_get = http.clone();
+    map.insert(
+        "get".to_string(),
+        native(move |args| http_get(&client_get, args)),
+    );
+    drop(map);
+
+    let mut archive_map = HashMap::new();
+    archive_map.insert(
+        "json_at".to_string(),
+        native(move |args| archive_json_at(&http, args)),
+    );
+    env_define(globals, "archive", Value::map(archive_map));
+}
+
+/// Instala `register.function_call` no namespace `register`
+/// pré-existente — pós-meta, só p/ quem declara `register`.
+pub fn install_register_call(globals: &Env, calls: Rc<CallRegistry>, api: Rc<ModuleApiState>) {
+    let Some(Value::Map(map)) = super::interp::env_get(globals, "register") else {
+        return;
+    };
+    map.borrow_mut().insert(
+        "function_call".to_string(),
+        native(move |args| register_function_call(&calls, &api, args)),
+    );
+}
+
+/// Instala o namespace `path` (`path.exists` absoluto, read-only).
+/// **Não** vai para todo driver: só quem precisa sondar caminhos fora
+/// dos escopos do `fs` — a visão read-only das JVMs dos drivers
+/// `runtime` (o detector procura o `java` do sistema) e a super API
+/// dos `root`. Ver `FogoModule::install_java_view`/`install_super_api`.
+pub fn install_path_exists(globals: &Env) {
     let mut path_map = HashMap::new();
     path_map.insert(
         "exists".to_string(),
@@ -700,10 +732,4 @@ pub fn install(
         }),
     );
     env_define(globals, "path", Value::map(path_map));
-
-    // Namespace `fs` só para drivers `root` aceitos (pasta +
-    // capabilities declarada): caminhos relativos à raiz de dados.
-    if let Some(root) = fs_root {
-        super::fs_api::install_fs(globals, root, false);
-    }
 }

@@ -9,7 +9,7 @@
 
 function meta()
   return { id = "migrations", name = "Migrations (root)",
-           capabilities = ["root"], start_on_boot = true }
+           capabilities = ["root", "register"], start_on_boot = true }
 end
 
 function metas()
@@ -46,7 +46,7 @@ function start_on_boot(ctx)
         // Stem via lib do root (utils.f); fallback inline se sumir.
         stem = ""
         try
-          stem = core.register_call("utils", "stem_of", [name])
+          stem = register.function_call("utils", "stem_of", [name])
         except err2
           for i, part in parts do
             if i < len(parts) - 1 then
@@ -88,6 +88,31 @@ function start_on_boot(ctx)
     end
   end
   migrate_instances()
+  migrate_legacy_settings()
+  return nil
+end
+
+// Migração da configuração legada: o `settings.json` da raiz (de antes
+// das configurações por usuário) vira o do usuário ativo e sai da
+// raiz — nunca vaza para as contas seguintes. Sem usuário ativo, o
+// legado fica (é o que a GUI lê até existir conta). Idempotente e
+// isolada: accounts.json corrompido só pula esta migração.
+function migrate_legacy_settings()
+  if not fs.exists("settings.json") then return nil end
+  try
+    data = json.parse(fs.read("accounts.json"))
+    active = data.active
+    if type(active) == "string" and active != "" then
+      own = "users/" .. active .. "/settings.json"
+      if not fs.exists(own) then
+        fs.write(own, fs.read("settings.json"))
+        log.info("rotina migrations: settings legado migrado para " .. own)
+      end
+      fs.remove("settings.json")
+    end
+  except err
+    log.info("rotina migrations: pulando settings legado (" .. err .. ")")
+  end
   return nil
 end
 
@@ -107,7 +132,7 @@ function migrate_instances()
           if type(data) == "map" then
             folder = nil
             try
-              folder = core.register_call("utils", "slug", [tostring(data.name)])
+              folder = register.function_call("utils", "slug", [tostring(data.name)])
             except err2
               folder = str.replace(str.lower(tostring(data.name)), " ", "-")
             end

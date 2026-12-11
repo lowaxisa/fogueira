@@ -1,12 +1,13 @@
 // Driver de download de JVMs Eclipse Temurin (Adoptium) — categoria
 // `find`, capacidade `runtime` (candidatos de download). Como carregar
-// a JVM baixada (flags) é o par `load/temurin.f` (capacidade
-// `runtime-load`, mesmo id): o núcleo emparelha pelo id do meta.
+// a JVM baixada (flags + detecção) é o par `load/generic_runner.f`
+// (capacidade `runtime`, meta `default = true`): o núcleo emparelha
+// pelo id do meta ou, sem par por id, pelo runner default.
 // Contrato: docs/FOGO.md (runtime_versions).
 
 function meta()
   return { id = "temurin", name = "Eclipse Temurin",
-           capabilities = ["runtime"] }
+           capabilities = ["runtime", "network"] }
 end
 
 function fetch_assets(major, arch, api_os)

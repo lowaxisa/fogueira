@@ -1,14 +1,16 @@
 // Libzinha de helpers da categoria `root`: funções exportadas pro
-// registro pra qualquer driver poder reaproveitar via
-// core.register_call("utils", "<função>", [args]) sem repetir código.
-// Não roda no boot nem é serviço — só biblioteca. Função exposta recebe
-// call_filepath/call_fileregister do chamador antes dos argumentos.
+// registro (capacidade `register` no meta) pra qualquer módulo com
+// `register` poder reaproveitar via
+// register.function_call("utils", "<função>", [args]) sem repetir
+// código. Não roda no boot nem é serviço — só biblioteca. Função
+// exportada recebe call_filepath/call_fileregister do chamador antes
+// dos argumentos.
 
-core.allow_register_call_functions(["probe", "stem_of", "slug"])
+register.function_export(["probe", "stem_of", "slug"])
 
 function meta()
   return { id = "utils", name = "Utils (root)",
-           capabilities = ["root"] }
+           capabilities = ["root", "register"] }
 end
 
 // Diagnóstico: quem chamou, de onde.

@@ -176,7 +176,7 @@ fn loader_from_dependencies(
         }
         let known = registry
             .and_then(|registry| registry.by_id(kind))
-            .map(|driver| driver.has_capability("loader"))
+            .map(|driver| driver.is_domain_driver() && driver.has_capability("loader"))
             .unwrap_or(false);
         if known {
             return candidate;

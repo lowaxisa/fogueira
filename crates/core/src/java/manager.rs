@@ -361,7 +361,7 @@ pub fn ensure_java(
     let driver = match provider {
         Some(id) => registry
             .by_id(id)
-            .filter(|driver| driver.has_capability("runtime")),
+            .filter(|driver| driver.is_domain_driver() && driver.has_capability("runtime")),
         None => None,
     }
     .or_else(|| registry.first_with_capability("runtime"))
@@ -396,7 +396,7 @@ pub fn java_flags(
     };
     let download_driver = provider
         .and_then(|id| registry.by_id(id))
-        .filter(|driver| driver.has_capability("runtime"))
+        .filter(|driver| driver.is_domain_driver() && driver.has_capability("runtime"))
         .or_else(|| registry.first_with_capability("runtime"));
     // Flags vêm do par `load` do mesmo provedor (mesmo id na pasta
     // `load`) ou do runner genérico marcado `default`; sem par, o

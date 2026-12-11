@@ -2,7 +2,7 @@
 
 function meta()
   return { id = "quilt", name = "Quilt Loader",
-           capabilities = ["loader"], mods = true }
+           capabilities = ["loader", "network"], mods = true }
 end
 
 function fetch_json(url)
