@@ -4,6 +4,7 @@
 //! passa por um [`HttpClient`] fornecido pelo Rust, permitindo testes com
 //! transporte falso.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -350,24 +351,47 @@ fn from_json(json: serde_json::Value) -> Value {
     }
 }
 
-fn archive_json_at(client: &Rc<dyn HttpClient>, args: Vec<Value>) -> Result<Value, FogoError> {
+/// Memo de uma entrada só de `archive.json_at`: a URL da última
+/// descarga + os bytes, p/ chamadas consecutivas à mesma URL
+/// (ex.: o pareamento forge/neoforge) baixarem uma vez por carga.
+type ArchiveMemo = Rc<RefCell<Option<(String, Rc<Vec<u8>>)>>>;
+
+fn archive_json_at(
+    client: &Rc<dyn HttpClient>,
+    memo: &ArchiveMemo,
+    args: Vec<Value>,
+) -> Result<Value, FogoError> {
     use std::io::Read as _;
 
     let url = as_string(arg(&args, 0, "archive.json_at")?, "archive.json_at")?;
     let entry_name = as_string(arg(&args, 1, "archive.json_at")?, "archive.json_at")?;
-    let req = HttpRequest {
-        method: "GET".to_string(),
-        url: url.clone(),
-        headers: Vec::new(),
-        body: None,
+    let bytes: Rc<Vec<u8>> = {
+        let hit = memo
+            .borrow()
+            .as_ref()
+            .and_then(|(cached_url, bytes)| (cached_url == &url).then(|| bytes.clone()));
+        match hit {
+            Some(bytes) => bytes,
+            None => {
+                let req = HttpRequest {
+                    method: "GET".to_string(),
+                    url: url.clone(),
+                    headers: Vec::new(),
+                    body: None,
+                };
+                let downloaded = client.download(req).map_err(|e| {
+                    err(tr_default(
+                        Text::CoreErrorFogoArchiveDownload,
+                        &[("url", url.clone()), ("error", e.to_string())],
+                    ))
+                })?;
+                let rc = Rc::new(downloaded);
+                *memo.borrow_mut() = Some((url.clone(), rc.clone()));
+                rc
+            }
+        }
     };
-    let bytes = client.download(req).map_err(|e| {
-        err(tr_default(
-            Text::CoreErrorFogoArchiveDownload,
-            &[("url", url.clone()), ("error", e.to_string())],
-        ))
-    })?;
-    let cursor = std::io::Cursor::new(bytes);
+    let cursor = std::io::Cursor::new(bytes.as_slice());
     let mut archive = zip::ZipArchive::new(cursor).map_err(|e| {
         err(tr_default(
             Text::CoreErrorFogoArchiveInvalidZip,
@@ -704,9 +728,10 @@ pub fn install_network(globals: &Env, http: Rc<dyn HttpClient>) {
     drop(map);
 
     let mut archive_map = HashMap::new();
+    let archive_memo: ArchiveMemo = Rc::new(RefCell::new(None));
     archive_map.insert(
         "json_at".to_string(),
-        native(move |args| archive_json_at(&http, args)),
+        native(move |args| archive_json_at(&http, &archive_memo, args)),
     );
     env_define(globals, "archive", Value::map(archive_map));
 }

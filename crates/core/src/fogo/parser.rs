@@ -52,7 +52,7 @@ impl Parser {
         }
     }
 
-    fn expect(&mut self, tok: Tok, what: &str) -> Result<Token, FogoError> {
+    fn expect(&mut self, tok: Tok, what: impl FnOnce() -> String) -> Result<Token, FogoError> {
         if self.at(&tok) {
             Ok(self.advance())
         } else {
@@ -60,10 +60,7 @@ impl Parser {
             Err(FogoError::parse(
                 tr_default(
                     Text::CoreErrorFogoExpected,
-                    &[
-                        ("what", what.to_string()),
-                        ("found", format!("{:?}", t.tok)),
-                    ],
+                    &[("what", what()), ("found", format!("{:?}", t.tok))],
                 ),
                 t.line,
                 t.col,
@@ -71,7 +68,7 @@ impl Parser {
         }
     }
 
-    fn expect_ident(&mut self, what: &str) -> Result<String, FogoError> {
+    fn expect_ident(&mut self, what: impl FnOnce() -> String) -> Result<String, FogoError> {
         let t = self.peek().clone();
         match t.tok {
             Tok::Ident(name) => {
@@ -91,7 +88,7 @@ impl Parser {
             other => Err(FogoError::parse(
                 tr_default(
                     Text::CoreErrorFogoExpected,
-                    &[("what", what.to_string()), ("found", format!("{other:?}"))],
+                    &[("what", what()), ("found", format!("{other:?}"))],
                 ),
                 t.line,
                 t.col,
@@ -178,27 +175,28 @@ impl Parser {
 
     fn parse_function_decl(&mut self) -> Result<Stmt, FogoError> {
         self.advance();
-        let name = self.expect_ident(&tr_default(Text::CoreErrorFogoExpectedFunctionName, &[]))?;
+        let name =
+            self.expect_ident(|| tr_default(Text::CoreErrorFogoExpectedFunctionName, &[]))?;
         let params = self.parse_params()?;
         let body = self.parse_block()?;
-        self.expect(Tok::End, "'end'")?;
+        self.expect(Tok::End, || "'end'".to_string())?;
         Ok(Stmt::FunctionDecl { name, params, body })
     }
 
     fn parse_params(&mut self) -> Result<Vec<String>, FogoError> {
-        self.expect(Tok::LParen, "'('")?;
+        self.expect(Tok::LParen, || "'('".to_string())?;
         let mut params = Vec::new();
         if !self.at(&Tok::RParen) {
             loop {
                 params.push(
-                    self.expect_ident(&tr_default(Text::CoreErrorFogoExpectedParameter, &[]))?,
+                    self.expect_ident(|| tr_default(Text::CoreErrorFogoExpectedParameter, &[]))?,
                 );
                 if !self.eat(&Tok::Comma) {
                     break;
                 }
             }
         }
-        self.expect(Tok::RParen, "')'")?;
+        self.expect(Tok::RParen, || "')'".to_string())?;
         Ok(params)
     }
 
@@ -206,14 +204,14 @@ impl Parser {
         self.advance();
         let mut branches = Vec::new();
         let cond = self.parse_expr()?;
-        self.expect(Tok::Then, "'then'")?;
+        self.expect(Tok::Then, || "'then'".to_string())?;
         let body = self.parse_block()?;
         branches.push((cond, body));
 
         while self.at(&Tok::Elseif) {
             self.advance();
             let cond = self.parse_expr()?;
-            self.expect(Tok::Then, "'then'")?;
+            self.expect(Tok::Then, || "'then'".to_string())?;
             let body = self.parse_block()?;
             branches.push((cond, body));
         }
@@ -223,7 +221,7 @@ impl Parser {
         } else {
             None
         };
-        self.expect(Tok::End, "'end'")?;
+        self.expect(Tok::End, || "'end'".to_string())?;
         Ok(Stmt::If {
             branches,
             else_body,
@@ -233,9 +231,9 @@ impl Parser {
     fn parse_while(&mut self) -> Result<Stmt, FogoError> {
         self.advance();
         let cond = self.parse_expr()?;
-        self.expect(Tok::Do, "'do'")?;
+        self.expect(Tok::Do, || "'do'".to_string())?;
         let body = self.parse_block()?;
-        self.expect(Tok::End, "'end'")?;
+        self.expect(Tok::End, || "'end'".to_string())?;
         Ok(Stmt::While { cond, body })
     }
 
@@ -243,7 +241,7 @@ impl Parser {
         self.advance();
         let body = self.parse_block_until_except()?;
         let except_line = self.peek().line;
-        self.expect(Tok::Except, "'except'")?;
+        self.expect(Tok::Except, || "'except'".to_string())?;
         // Nome do erro só na mesma linha do `except` — senão o primeiro
         // Ident do tratador (ex.: `log.info(...)`) seria consumido.
         let error_name = match &self.peek().tok {
@@ -255,7 +253,7 @@ impl Parser {
             _ => None,
         };
         let handler = self.parse_block()?;
-        self.expect(Tok::End, "'end'")?;
+        self.expect(Tok::End, || "'end'".to_string())?;
         Ok(Stmt::Try {
             body,
             error_name,
@@ -266,18 +264,19 @@ impl Parser {
     fn parse_for(&mut self) -> Result<Stmt, FogoError> {
         self.advance();
         let mut names =
-            vec![self.expect_ident(&tr_default(Text::CoreErrorFogoExpectedLoopVariable, &[]))?];
+            vec![self.expect_ident(|| tr_default(Text::CoreErrorFogoExpectedLoopVariable, &[]))?];
         if self.eat(&Tok::Comma) {
-            names.push(self.expect_ident(&tr_default(
-                Text::CoreErrorFogoExpectedSecondLoopVariable,
-                &[],
-            ))?);
+            names.push(
+                self.expect_ident(|| {
+                    tr_default(Text::CoreErrorFogoExpectedSecondLoopVariable, &[])
+                })?,
+            );
         }
-        self.expect(Tok::In, "'in'")?;
+        self.expect(Tok::In, || "'in'".to_string())?;
         let iter = self.parse_expr()?;
-        self.expect(Tok::Do, "'do'")?;
+        self.expect(Tok::Do, || "'do'".to_string())?;
         let body = self.parse_block()?;
-        self.expect(Tok::End, "'end'")?;
+        self.expect(Tok::End, || "'end'".to_string())?;
         Ok(Stmt::For { names, iter, body })
     }
 
@@ -448,7 +447,7 @@ impl Parser {
                 let (line, col) = (self.peek().line, self.peek().col);
                 self.advance();
                 let field =
-                    self.expect_ident(&tr_default(Text::CoreErrorFogoExpectedFieldName, &[]))?;
+                    self.expect_ident(|| tr_default(Text::CoreErrorFogoExpectedFieldName, &[]))?;
                 expr = Expr {
                     kind: ExprKind::Index {
                         object: Box::new(expr),
@@ -465,7 +464,7 @@ impl Parser {
                 let (line, col) = (self.peek().line, self.peek().col);
                 self.advance();
                 let index = self.parse_expr()?;
-                self.expect(Tok::RBracket, "']'")?;
+                self.expect(Tok::RBracket, || "']'".to_string())?;
                 expr = Expr {
                     kind: ExprKind::Index {
                         object: Box::new(expr),
@@ -503,7 +502,7 @@ impl Parser {
                 }
             }
         }
-        self.expect(Tok::RParen, "')'")?;
+        self.expect(Tok::RParen, || "')'".to_string())?;
         Ok(args)
     }
 
@@ -538,26 +537,26 @@ impl Parser {
             Tok::LParen => {
                 self.advance();
                 let expr = self.parse_expr()?;
-                self.expect(Tok::RParen, "')'")?;
+                self.expect(Tok::RParen, || "')'".to_string())?;
                 return Ok(expr);
             }
             Tok::LBracket => {
                 self.advance();
                 let items = self.parse_list_items()?;
-                self.expect(Tok::RBracket, "']'")?;
+                self.expect(Tok::RBracket, || "']'".to_string())?;
                 ExprKind::List(items)
             }
             Tok::LBrace => {
                 self.advance();
                 let entries = self.parse_map_items()?;
-                self.expect(Tok::RBrace, "'}'")?;
+                self.expect(Tok::RBrace, || "'}'".to_string())?;
                 ExprKind::Map(entries)
             }
             Tok::Function => {
                 self.advance();
                 let params = self.parse_params()?;
                 let body = self.parse_block()?;
-                self.expect(Tok::End, "'end'")?;
+                self.expect(Tok::End, || "'end'".to_string())?;
                 ExprKind::Function { params, body }
             }
             other => {
@@ -612,10 +611,9 @@ impl Parser {
                     }
                 };
                 self.advance();
-                self.expect(
-                    Tok::Assign,
-                    &tr_default(Text::CoreErrorFogoMapSeparator, &[]),
-                )?;
+                self.expect(Tok::Assign, || {
+                    tr_default(Text::CoreErrorFogoMapSeparator, &[])
+                })?;
                 let value = self.parse_expr()?;
                 entries.push((key, value));
                 if !self.eat(&Tok::Comma) {

@@ -17,6 +17,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, OnceLock};
+use std::time::SystemTime;
 
 use crate::error::{FogueiraError, Result};
 use crate::paths::Paths;
@@ -133,11 +135,103 @@ fn read_strings(path: &Path) -> BTreeMap<String, String> {
         .map_or_else(|_| BTreeMap::new(), |contents| parse_strings(&contents))
 }
 
+/// Impressão digital de `languages/*.json`: (nome, tamanho, mtime)
+/// ordenada — obtida **só de metadados** (`read_dir`), sem ler nem
+/// parsear arquivo nenhum. É a chave de invalidação dos caches abaixo:
+/// editar, criar, apagar ou forçar a reescrita de um JSON muda a
+/// impressão e o próximo acesso relê do disco.
+type LanguagesFingerprint = Vec<(String, u64, Option<SystemTime>)>;
+
+fn languages_fingerprint(dir: &Path) -> LanguagesFingerprint {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut items = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        items.push((
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            meta.len(),
+            meta.modified().ok(),
+        ));
+    }
+    items.sort();
+    items
+}
+
+/// Cache de dicionários por (raiz, idioma). Raízes distintas (testes com
+/// raiz temporária) nunca se misturam; o fingerprint decide o acerto.
+type DictionaryCacheKey = (PathBuf, String, PathBuf);
+
+static DICTIONARY_CACHE: LazyLock<
+    Mutex<HashMap<DictionaryCacheKey, (LanguagesFingerprint, HashMap<Text, String>)>>,
+> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+static AVAILABLE_CACHE: LazyLock<Mutex<HashMap<PathBuf, (LanguagesFingerprint, Vec<Language>)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn dictionary_cache_get(
+    key: &DictionaryCacheKey,
+    fingerprint: &LanguagesFingerprint,
+) -> Option<HashMap<Text, String>> {
+    let cache = DICTIONARY_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    cache
+        .get(key)
+        .filter(|(cached, _)| cached == fingerprint)
+        .map(|(_, texts)| texts.clone())
+}
+
+fn dictionary_cache_put(
+    key: DictionaryCacheKey,
+    fingerprint: LanguagesFingerprint,
+    texts: HashMap<Text, String>,
+) {
+    let mut cache = DICTIONARY_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    cache.insert(key, (fingerprint, texts));
+}
+
 /// Descobre os idiomas em `<raiz>/languages/*.json`, lendo o `meta` de
 /// cada arquivo (id duplicado: o arquivo posterior na ordem do nome
 /// sobrescreve, como no registro de drivers). Ordem: o padrão
 /// (`meta.default`) primeiro, depois por nome de exibição.
 pub fn available_languages(paths: &Paths) -> Vec<Language> {
+    let dir = languages_dir(paths);
+    let fingerprint = languages_fingerprint(&dir);
+    let root = paths.root().to_path_buf();
+    {
+        let cache = AVAILABLE_CACHE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((cached, langs)) = cache.get(&root)
+            && *cached == fingerprint
+        {
+            return langs.clone();
+        }
+    }
+    let langs = available_languages_uncached(paths);
+    let mut cache = AVAILABLE_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    cache.insert(root, (fingerprint, langs.clone()));
+    langs
+}
+
+fn available_languages_uncached(paths: &Paths) -> Vec<Language> {
     let dir = languages_dir(paths);
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return Vec::new();
@@ -272,6 +366,21 @@ fn write_language_files(paths: &Paths, overwrite: bool) -> Result<usize> {
 /// do idioma pedido (sobre a base do idioma padrão descoberto —
 /// `meta.default`: chave faltando no idioma cai para a base).
 pub fn dictionary(paths: &Paths, lang: &Language) -> HashMap<Text, String> {
+    let fingerprint = languages_fingerprint(&languages_dir(paths));
+    let key = (
+        paths.root().to_path_buf(),
+        normalize_id(&lang.id),
+        lang.path.clone(),
+    );
+    if let Some(hit) = dictionary_cache_get(&key, &fingerprint) {
+        return hit;
+    }
+    let texts = dictionary_uncached(paths, lang);
+    dictionary_cache_put(key, fingerprint, texts.clone());
+    texts
+}
+
+fn dictionary_uncached(paths: &Paths, lang: &Language) -> HashMap<Text, String> {
     let available = available_languages(paths);
     let base = available
         .iter()
@@ -333,26 +442,44 @@ pub fn err(paths: &Paths, text: Text, pairs: &[(&str, String)]) -> FogueiraError
 /// é estritamente por `meta.default`, nunca por nome de idioma; o fluxo
 /// normal é o dos JSONs semeados em disco no boot (como em `boot.rs`).
 fn embedded_default_texts() -> HashMap<Text, String> {
-    let contents = DEFAULT_FILES
-        .iter()
-        .find(|(_, contents)| parse_language(contents, "", PathBuf::new()).is_default)
-        .map(|(_, contents)| *contents)
-        .unwrap_or("");
-    parse_strings(contents)
-        .into_iter()
-        .filter_map(|(key, value)| Text::from_key(&key).map(|found| (found, value)))
-        .collect()
+    static EMBEDDED: OnceLock<HashMap<Text, String>> = OnceLock::new();
+    EMBEDDED
+        .get_or_init(|| {
+            let contents = DEFAULT_FILES
+                .iter()
+                .find(|(_, contents)| parse_language(contents, "", PathBuf::new()).is_default)
+                .map(|(_, contents)| *contents)
+                .unwrap_or("");
+            parse_strings(contents)
+                .into_iter()
+                .filter_map(|(key, value)| Text::from_key(&key).map(|found| (found, value)))
+                .collect()
+        })
+        .clone()
 }
 
 /// Dicionário do idioma padrão **descoberto em disco**
 /// (`meta.default` em `<raiz>/languages/`). Sem idioma padrão em
 /// disco, vale o embutido selecionado pelo meta.
 fn dictionary_default_at(paths: &Paths) -> HashMap<Text, String> {
-    let available = available_languages(paths);
-    if let Some(default) = available.iter().find(|lang| lang.is_default) {
-        return dictionary(paths, default);
+    // Acerto de cache **antes** de qualquer `available_languages`:
+    // o fingerprint (só metadados) valida a entrada sem parsear nada.
+    let fingerprint = languages_fingerprint(&languages_dir(paths));
+    let key = (
+        paths.root().to_path_buf(),
+        "\u{0}default".to_string(),
+        PathBuf::new(),
+    );
+    if let Some(hit) = dictionary_cache_get(&key, &fingerprint) {
+        return hit;
     }
-    embedded_default_texts()
+    let available = available_languages(paths);
+    let texts = match available.iter().find(|lang| lang.is_default) {
+        Some(default) => dictionary(paths, default),
+        None => embedded_default_texts(),
+    };
+    dictionary_cache_put(key, fingerprint, texts.clone());
+    texts
 }
 
 /// Texto de `text` no idioma padrão descoberto em `paths`, com os
@@ -424,6 +551,47 @@ mod tests {
         let texts = dictionary(&paths, &resolve_language(&available, "tlh"));
         assert_eq!(tr(Text::NavHome, &texts), "pa'");
         assert_eq!(tr(Text::StatusReady, &texts), "Ready.");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dictionary_cache_picks_up_edited_file() {
+        // Cache invalidado por fingerprint (nome+tamanho+mtime): editar
+        // o JSON em disco muda a impressão e a próxima leitura relê.
+        let root = std::env::temp_dir().join(format!("fogueira-lang-edit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let paths = Paths::with_root(&root);
+        let dir = languages_dir(&paths);
+        std::fs::create_dir_all(&dir).expect("cria languages/");
+        std::fs::write(
+            dir.join("english.json"),
+            r#"{"meta":{"id":"english","name":"English","default":true},"nav.home":"Home"}"#,
+        )
+        .expect("escreve en");
+
+        let available = available_languages(&paths);
+        let en = &available[0];
+        assert_eq!(tr(Text::NavHome, &dictionary(&paths, en)), "Home");
+        assert_eq!(
+            tr_default_at(&paths, Text::NavHome, &[]),
+            "Home",
+            "hit do cache do padrão"
+        );
+
+        // Edição (comprimento diferente garante fingerprint novo):
+        // o cache não pode servir o valor antigo.
+        std::fs::write(
+            dir.join("english.json"),
+            r#"{"meta":{"id":"english","name":"English","default":true},"nav.home":"Início editado"}"#,
+        )
+        .expect("reescreve en");
+        assert_eq!(
+            tr(Text::NavHome, &dictionary(&paths, en)),
+            "Início editado",
+            "edição em disco substitui o cache"
+        );
+        assert_eq!(tr_default_at(&paths, Text::NavHome, &[]), "Início editado");
 
         let _ = std::fs::remove_dir_all(&root);
     }

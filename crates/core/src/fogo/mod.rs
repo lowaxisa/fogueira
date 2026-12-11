@@ -79,6 +79,16 @@ impl FogoModule {
         )
     }
 
+    /// Tokeniza + analisa `source` uma única vez, produzindo o programa
+    /// (AST) que [`Self::probe_meta_from_program`] e
+    /// [`Self::from_program_gated`] consomem — sonda e carga compartilham
+    /// o mesmo parse em vez de tokenizar duas vezes.
+    pub fn parse_source(source: &str) -> Result<Vec<Stmt>, FogoError> {
+        let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+        let tokens = lexer::tokenize(source)?;
+        parser::parse(tokens)
+    }
+
     /// Como [`Self::from_source`], mas com os namespaces liberados
     /// pelos `gates` instalados **antes** de executar o topo (presença
     /// estrita: sem a capacidade sondada, o namespace nem existe).
@@ -92,9 +102,21 @@ impl FogoModule {
         processes: Rc<super_api::ProcessRegistry>,
         gates: ModuleGates,
     ) -> Result<Self, FogoError> {
-        let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-        let tokens = lexer::tokenize(source)?;
-        let stmts = parser::parse(tokens)?;
+        let stmts = Self::parse_source(source)?;
+        Self::from_program_gated(stmts, http, calls, caller_path, processes, gates)
+    }
+
+    /// Como [`Self::from_source_gated`], mas a partir de um programa já
+    /// analisado por [`Self::parse_source`] — a carga gated não
+    /// re-tokeniza o que a sonda do `meta()` já analisou.
+    pub fn from_program_gated(
+        stmts: Vec<Stmt>,
+        http: Rc<dyn HttpClient>,
+        calls: Rc<stdlib::CallRegistry>,
+        caller_path: impl Into<String>,
+        processes: Rc<super_api::ProcessRegistry>,
+        gates: ModuleGates,
+    ) -> Result<Self, FogoError> {
         let globals = new_env(None);
         let api_state = Rc::new(stdlib::ModuleApiState::new(caller_path));
         stdlib::install_pure(&globals);
@@ -129,12 +151,18 @@ impl FogoModule {
     /// e a chama. É daqui que saem as capacidades que ligam cada
     /// namespace — inclusive `register`, antes do topo rodar.
     pub fn probe_meta(source: &str) -> Result<Value, FogoError> {
-        let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-        let tokens = lexer::tokenize(source)?;
-        let stmts = parser::parse(tokens)?;
+        let stmts = Self::parse_source(source)?;
+        Self::probe_meta_from_program(&stmts)
+    }
+
+    /// Como [`Self::probe_meta`], mas a partir de um programa já
+    /// analisado por [`Self::parse_source`] — mesma sonda, sem o
+    /// segundo tokenize+parse.
+    pub fn probe_meta_from_program(stmts: &[Stmt]) -> Result<Value, FogoError> {
         let meta_stmts: Vec<Stmt> = stmts
-            .into_iter()
+            .iter()
             .filter(|stmt| matches!(stmt, Stmt::FunctionDecl { name, .. } if name == "meta"))
+            .cloned()
             .collect();
         let globals = new_env(None);
         stdlib::install_pure(&globals);

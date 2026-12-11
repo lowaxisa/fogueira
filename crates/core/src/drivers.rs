@@ -190,7 +190,16 @@ impl Driver {
         // ANTES de executar o topo — sem `register` no meta, o
         // namespace nem existe (um `function_export` no topo derruba
         // o load); idem `network`, super API e a visão das JVMs.
-        let meta = FogoModule::probe_meta(source).map_err(|e| {
+        // Parse único: a sonda do `meta()` e a carga gated consomem a
+        // mesma AST (sonda ainda **antes** de instalar namespaces e de
+        // rodar o topo — ordem de gating idêntica à de antes).
+        let stmts = FogoModule::parse_source(source).map_err(|e| {
+            crate::languages::err_default(
+                crate::languages::Text::CoreErrorDriverMeta,
+                &[("error", e.to_string())],
+            )
+        })?;
+        let meta = FogoModule::probe_meta_from_program(&stmts).map_err(|e| {
             crate::languages::err_default(
                 crate::languages::Text::CoreErrorDriverMeta,
                 &[("error", e.to_string())],
@@ -245,8 +254,8 @@ impl Driver {
             },
         };
         let module = Rc::new(
-            FogoModule::from_source_gated(
-                source,
+            FogoModule::from_program_gated(
+                stmts,
                 http.clone(),
                 calls,
                 filepath.display().to_string(),
