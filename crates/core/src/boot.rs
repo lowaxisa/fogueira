@@ -41,6 +41,10 @@ mod tests {
         ensure_defaults(&paths).expect("semeia defaults");
         let driver = paths.drivers_dir().join("find").join("modrinth.f");
         assert!(driver.exists(), "driver default semeado");
+        assert!(
+            paths.drivers_dir().join("misc").is_dir(),
+            "misc/ semeada (vazia: libs do usuário)"
+        );
         assert!(paths.root().join("languages").join("english.json").exists());
 
         // Edição do usuário é preservada.
@@ -126,6 +130,42 @@ mod tests {
         assert_eq!(migrated["folder"], "minha-instancia");
         assert_eq!(migrated["id"], uuid.to_string());
         assert!(!old_dir.exists(), "layout antigo removido");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migra_settings_legado_da_raiz_para_o_usuario_ativo() {
+        let root =
+            std::env::temp_dir().join(format!("fogueira-boot-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let paths = Paths::with_root(&root);
+        ensure_defaults(&paths).expect("primeiro boot semeia tudo");
+
+        // Legado pré-cadastro + conta ativa já gravada.
+        std::fs::write(
+            root.join("settings.json"),
+            r#"{"language":"english","java_provider":"temurin"}"#,
+        )
+        .expect("settings legado");
+        std::fs::write(
+            root.join("accounts.json"),
+            r#"{"accounts":[],"active":"alice"}"#,
+        )
+        .expect("accounts");
+
+        ensure_defaults(&paths).expect("boot migra o legado");
+
+        let own = root.join("users/alice/settings.json");
+        assert_eq!(
+            std::fs::read_to_string(&own).expect("settings do usuário"),
+            r#"{"language":"english","java_provider":"temurin"}"#
+        );
+        assert!(!root.join("settings.json").exists(), "legado saiu da raiz");
+
+        // Idempotente: boot seguinte não mexe mais.
+        ensure_defaults(&paths).expect("segundo boot");
+        assert!(own.exists());
 
         let _ = std::fs::remove_dir_all(&root);
     }

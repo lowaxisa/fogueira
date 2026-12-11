@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::drivers::Driver;
-use crate::error::{FogueiraError, Result};
+use crate::error::Result;
 use crate::fogo::value::Value;
 
 use super::{
@@ -154,8 +154,9 @@ fn parse_search(value: &Value) -> Result<SearchResults> {
 }
 
 fn parse_hit(value: &Value) -> Result<SearchHit> {
-    let id =
-        opt_str(value, "id").ok_or_else(|| FogueiraError::msg("fonte: item de busca sem 'id'"))?;
+    let id = opt_str(value, "id").ok_or_else(|| {
+        crate::languages::err_default(crate::languages::Text::CoreErrorSourceHitNoId, &[])
+    })?;
     Ok(SearchHit {
         id,
         name: opt_str(value, "name").unwrap_or_default(),
@@ -168,7 +169,9 @@ fn parse_hit(value: &Value) -> Result<SearchHit> {
 }
 
 fn parse_project(value: &Value) -> Result<Project> {
-    let id = opt_str(value, "id").ok_or_else(|| FogueiraError::msg("fonte: projeto sem 'id'"))?;
+    let id = opt_str(value, "id").ok_or_else(|| {
+        crate::languages::err_default(crate::languages::Text::CoreErrorSourceProjectNoId, &[])
+    })?;
     let versions = match get(value, "versions") {
         Some(v) => list(&v)
             .iter()
@@ -191,7 +194,9 @@ fn parse_project(value: &Value) -> Result<Project> {
 fn parse_version(value: &Value) -> Result<ProjectVersion> {
     let id = opt_str(value, "version_id")
         .or_else(|| opt_str(value, "id"))
-        .ok_or_else(|| FogueiraError::msg("fonte: versão sem 'id'"))?;
+        .ok_or_else(|| {
+            crate::languages::err_default(crate::languages::Text::CoreErrorSourceVersionNoId, &[])
+        })?;
     let files = get(value, "files")
         .map(|v| list(&v))
         .unwrap_or_default()
@@ -222,8 +227,9 @@ fn parse_version(value: &Value) -> Result<ProjectVersion> {
 }
 
 fn parse_file(value: &Value) -> Result<VersionFile> {
-    let url = opt_str(value, "url")
-        .ok_or_else(|| FogueiraError::msg("fonte: arquivo de versão sem 'url'"))?;
+    let url = opt_str(value, "url").ok_or_else(|| {
+        crate::languages::err_default(crate::languages::Text::CoreErrorSourceFileNoUrl, &[])
+    })?;
     let primary = matches!(get(value, "primary"), Some(Value::Bool(true)));
     Ok(VersionFile {
         url,

@@ -204,6 +204,12 @@ pub enum Text {
     CoreErrorSourceNoDownload,
     CoreErrorInvalidFilename,
     CoreErrorInvalidPath,
+    CoreErrorContractNotList,
+    CoreErrorContractNotMap,
+    CoreErrorSourceHitNoId,
+    CoreErrorSourceProjectNoId,
+    CoreErrorSourceVersionNoId,
+    CoreErrorSourceFileNoUrl,
     // -- app.*
     AppStarting,
     AppDataRoot,
@@ -215,6 +221,7 @@ pub enum Text {
     LogRepeated,
     // -- common.*
     CommonVanilla,
+    CommonPlayer,
     // -- home.*
     HomeJavaDefault,
     // -- console.*
@@ -526,6 +533,12 @@ impl Text {
             Text::CoreErrorSourceNoDownload => "core.error.source_no_download",
             Text::CoreErrorInvalidFilename => "core.error.invalid_filename",
             Text::CoreErrorInvalidPath => "core.error.invalid_path",
+            Text::CoreErrorContractNotList => "core.error.contract_not_list",
+            Text::CoreErrorContractNotMap => "core.error.contract_not_map",
+            Text::CoreErrorSourceHitNoId => "core.error.source_hit_no_id",
+            Text::CoreErrorSourceProjectNoId => "core.error.source_project_no_id",
+            Text::CoreErrorSourceVersionNoId => "core.error.source_version_no_id",
+            Text::CoreErrorSourceFileNoUrl => "core.error.source_file_no_url",
             Text::AppStarting => "app.starting",
             Text::AppDataRoot => "app.data_root",
             Text::AppUserActive => "app.user_active",
@@ -534,6 +547,7 @@ impl Text {
             Text::AppDriversLoaded => "app.drivers_loaded",
             Text::LogRepeated => "log.repeated",
             Text::CommonVanilla => "common.vanilla",
+            Text::CommonPlayer => "common.player",
             Text::HomeJavaDefault => "home.java_default",
             Text::ConsoleNoLog => "console.no_log",
             Text::ExploreNoSource => "explore.no_source",

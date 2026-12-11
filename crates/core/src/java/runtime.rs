@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::drivers::Driver;
-use crate::error::{FogueiraError, Result};
+use crate::error::Result;
 use crate::fogo::value::Value;
 
 #[derive(Debug, Clone)]
@@ -49,7 +49,10 @@ impl<'a> FogoRuntime<'a> {
         ctx.insert("major".to_string(), Value::Number(f64::from(major)));
         let value = self.driver.call("runtime_flags", Value::map(ctx))?;
         let Value::List(items) = value else {
-            return Err(FogueiraError::msg("runtime_flags deve retornar uma lista"));
+            return Err(crate::languages::err_default(
+                crate::languages::Text::CoreErrorContractNotList,
+                &[("function", "runtime_flags".to_string())],
+            ));
         };
         Ok(items
             .borrow()
@@ -95,8 +98,9 @@ fn opt_u64(value: &Value, key: &str) -> Option<u64> {
 
 fn parse_candidates(value: &Value) -> Result<Vec<RuntimeCandidate>> {
     let Value::List(items) = value else {
-        return Err(FogueiraError::msg(
-            "runtime_versions deve retornar uma lista",
+        return Err(crate::languages::err_default(
+            crate::languages::Text::CoreErrorContractNotList,
+            &[("function", "runtime_versions".to_string())],
         ));
     };
     let items = items.borrow().clone();

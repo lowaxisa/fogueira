@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::drivers::Driver;
-use crate::error::{FogueiraError, Result};
+use crate::error::Result;
 use crate::fogo::value::Value;
 use crate::minecraft::game::platform;
 use crate::sources::ContentKind;
@@ -127,8 +127,9 @@ impl<'a> FogoLoader<'a> {
         );
         let value = self.driver.call("loader_versions", Value::map(ctx))?;
         let Value::List(items) = &value else {
-            return Err(FogueiraError::msg(
-                "loader_versions deve retornar uma lista",
+            return Err(crate::languages::err_default(
+                crate::languages::Text::CoreErrorContractNotList,
+                &[("function", "loader_versions".to_string())],
             ));
         };
         let mut out = Vec::new();
@@ -254,7 +255,10 @@ fn value_to_json(value: &Value) -> serde_json::Value {
 
 fn parse_plan(value: &Value) -> Result<LoaderPlan> {
     if !matches!(value, Value::Map(_)) {
-        return Err(FogueiraError::msg("loader_plan deve retornar um mapa"));
+        return Err(crate::languages::err_default(
+            crate::languages::Text::CoreErrorContractNotMap,
+            &[("function", "loader_plan".to_string())],
+        ));
     }
 
     let mut libraries = Vec::new();

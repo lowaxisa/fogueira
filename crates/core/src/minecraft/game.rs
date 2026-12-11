@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::drivers::Driver;
-use crate::error::{FogueiraError, Result};
+use crate::error::Result;
 use crate::fogo::value::Value;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -114,7 +114,10 @@ impl<'a> FogoGame<'a> {
             .driver
             .call("game_versions", Value::map(HashMap::new()))?;
         let Value::List(items) = &value else {
-            return Err(FogueiraError::msg("game_versions deve retornar uma lista"));
+            return Err(crate::languages::err_default(
+                crate::languages::Text::CoreErrorContractNotList,
+                &[("function", "game_versions".to_string())],
+            ));
         };
         let mut out = Vec::new();
         for item in items.borrow().iter() {
@@ -204,7 +207,10 @@ fn string_list(value: &Value, key: &str) -> Vec<String> {
 
 fn parse_plan(value: &Value) -> Result<GamePlan> {
     if !matches!(value, Value::Map(_)) {
-        return Err(FogueiraError::msg("game_plan deve retornar um mapa"));
+        return Err(crate::languages::err_default(
+            crate::languages::Text::CoreErrorContractNotMap,
+            &[("function", "game_plan".to_string())],
+        ));
     }
     let mut libraries = Vec::new();
     if let Some(Value::List(items)) = get(value, "libraries") {
