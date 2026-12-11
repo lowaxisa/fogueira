@@ -71,6 +71,14 @@
     `java_major` no `generic_runner.f`, `content_paths` obrigatório e
     sem heurística `ERRO` no log — ver
     `docs/SESSIONS/2026-12-10-v2-polish-details.md`.
+- **2.0.0 experimental (2026-12-11):** tag `v2.0.0` no polimento final
+  (Explorar sob o mesmo overlay de mods não suportados do Conteúdo).
+  Inclui a modularização por responsabilidade única (teto de 600
+  linhas por arquivo de produção), o sistema de capacidades refeito
+  (builtins diretos de registro + namespaces por união do `meta()`),
+  os fixes de `FOGUEIRA_HOME`/`FOGUEIRA_NO_PORTABLE`/`meta.default` e
+  o split de docs `PLAN`→`ARCH`/`STATUS`. Release **experimental**:
+  Forge/NeoForge ainda sem validação ao vivo (ver Limitações).
 
 ## O que já funciona (tudo via drivers `.f`, núcleo genérico)
 
