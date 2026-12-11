@@ -52,3 +52,4 @@ A documentação do projeto vive em `docs/`:
 - [2026-12-11 — Auditoria v2: filtro module na GUI, guardas Fogo, i18n 417, split PLAN→ARCH/STATUS/índice, Card 6 backlog, Card 9 publicar depois](2026-12-11-v2-audit-fixes.md)
 - [2026-12-11 — Teto de 600 + responsabilidade única (RULES.md), modularização dos godfiles, variáveis FOGUEIRA_HOME/NO_PORTABLE/meta.default e docs críticos](2026-12-11-godfile-600-modularization.md)
 - [2026-12-11 — Registro vira builtin direto (`function_export`/`function_call` sem capacidade), namespaces por união de capacidades do meta](2026-12-11-register-builtin-namespaces.md)
+- [2026-12-11 — Explorar sob o mesmo overlay de mods não suportados do Conteúdo](2026-12-11-explore-mods-overlay.md)

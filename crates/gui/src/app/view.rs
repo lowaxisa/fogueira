@@ -54,10 +54,11 @@ pub(crate) fn view(state: &App) -> Element<'_, Message> {
     } else {
         None
     };
-    // Conteúdo pede loader que suporte mods (meta `mods` do driver
-    // efetivo da instância — vanilla declara false, loaders true).
+    // Conteúdo e Explorar pedem loader que suporte mods (meta `mods` do driver
+    // efetivo da instância — vanilla declara false, loaders true): sem suporte,
+    // as duas páginas ficam sob o mesmo overlay escuro.
     if overlay_text.is_none()
-        && state.page == Page::Content
+        && matches!(state.page, Page::Content | Page::Explore)
         && state
             .selected_instance()
             .is_some_and(|instance| !state.loader_supports_mods(&instance))

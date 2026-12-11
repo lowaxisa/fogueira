@@ -559,11 +559,13 @@ só conhece os tipos normalizados
 - **Explorar:** fonte e tipos vindos do registro (`meta()`), busca filtrada
   por MC+loader da instância **paginada** (`1/5`, anterior/próxima; zera em
   nova busca, ao sair da página ou ao trocar fonte/categoria); versões do
-  projeto → instalar em background (modpack cria instância nova).
+  projeto → instalar em background (modpack cria instância nova). Com loader
+  sem mods (meta `mods = false`, ex.: vanilla) fica sob o mesmo overlay
+  escuro do Conteúdo.
 - **Conteúdo instalado:** escanear → checagem automática de atualizações
   (botão **Atualizar só aparece se houver versão nova** mais nova que a
   instalada, pela declaração da fonte), ativar/desativar, excluir com
-  confirmação.
+  confirmação. Com loader sem mods, overlay escuro no lugar da página.
 - **Configurações (do usuário ativo):** idioma (seletor — aplica e persiste
   na hora, no arquivo do usuário), provedor de Java, **Forçar
   recriação dos drivers padrão** (sobrescreve os `.f` shipped em
