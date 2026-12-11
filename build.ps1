@@ -25,9 +25,16 @@
 .PARAMETER SkipIcon
   Nao regenera o icon.ico (usa o que ja estiver na pasta, se houver).
 
+.PARAMETER Release
+  Modo release: apaga dist/release-v<versao> se existir, detecta a versao
+  do [workspace.package] do Cargo.toml, compila Windows e Linux e, no fim,
+  cria o pacote com binarios, SHA256SUMS, LICENSES, LICENSE, OFL e notas
+  geradas da tag/commits.
+
 .EXAMPLE
   ./build.ps1
   ./build.ps1 -Target linux
+  ./build.ps1 -Release
 #>
 param(
     [Parameter(Mandatory = $false)]
@@ -35,7 +42,10 @@ param(
     [string]$Target = "all",
 
     [Parameter(Mandatory = $false)]
-    [switch]$SkipIcon
+    [switch]$SkipIcon,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$Release
 )
 
 $ErrorActionPreference = "Stop"
@@ -146,10 +156,18 @@ function Write-FireIcon {
     $bw.Write([UInt32]22)           # offset of PNG header (6 + 16)
     $bw.Write($png)
     $bw.Flush()
-    [System.IO.File]::WriteAllBytes($Path, $out.ToArray())
+    $bytes = $out.ToArray()
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $newHash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace("-", "")
+    $unchanged = (Test-Path -LiteralPath $Path) -and ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $newHash)
+    if (-not $unchanged) {
+        [System.IO.File]::WriteAllBytes($Path, $bytes)
+        Write-Host "Icone gerado: $Path ($($png.Length) bytes de PNG)"
+    } else {
+        Write-Host "Icone inalterado: $Path"
+    }
     $bw.Dispose()
     $out.Dispose()
-    Write-Host "Icone gerado: $Path ($($png.Length) bytes de PNG)"
 }
 
 # ----------------------------------------------------------------- zig ---
@@ -192,6 +210,86 @@ function Ensure-RustTarget {
     if (Get-Command rustup -ErrorAction SilentlyContinue) {
         Invoke-Native -FilePath "rustup" -ArgumentList @("target", "add", $TargetTriple) -Step "Instalando alvo $TargetTriple"
     }
+}
+
+# -------------------------------------------------------------- release ---
+function Get-WorkspaceVersion {
+    $cargoToml = Join-Path $Root "Cargo.toml"
+    $text = [System.IO.File]::ReadAllText($cargoToml)
+    $match = [regex]::Match(
+        $text,
+        '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"'
+    )
+    if (-not $match.Success) {
+        throw "versao do workspace nao encontrada em $cargoToml"
+    }
+    return $match.Groups[1].Value
+}
+
+function Write-ReleaseNotes {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Version
+    )
+    $tag = "v$Version"
+    $lines = @("# Fogueira $tag", "")
+
+    $tagMessage = @(& git -C $Root tag -l --format='%(contents)' $tag 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $tagMessage.Count -gt 0) {
+        $joined = ($tagMessage -join "`n").Trim()
+        if ($joined) {
+            $lines += $joined
+            $lines += ""
+        }
+    }
+
+    $previous = & git -C $Root describe --tags --abbrev=0 "$tag^" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $previous) {
+        $lines += "## Commits desde $previous"
+        $lines += ""
+        $lines += @(& git -C $Root log --oneline "$previous..$tag" 2>$null | ForEach-Object { "- $_" })
+        $lines += ""
+    }
+
+    $lines += @(
+        "## Artefatos",
+        "",
+        "- ``fogueira-windows-x86_64.exe`` (Windows 10/11 x64, portatil)",
+        "- ``fogueira-linux-x86_64`` (Linux x86_64, portatil)",
+        "",
+        "Verifique os downloads com ``SHA256SUMS.txt``. Estado, mudancas e",
+        "limitacoes conhecidas: ``docs/STATUS.md`` e ``docs/SESSIONS/`` no",
+        "repositorio."
+    )
+    [System.IO.File]::WriteAllLines($Path, $lines, (New-Object System.Text.UTF8Encoding $false))
+}
+
+function New-ReleasePackage {
+    param(
+        [Parameter(Mandatory = $true)][string]$ReleaseDir,
+        [Parameter(Mandatory = $true)][string]$Version,
+        [Parameter(Mandatory = $true)][string[]]$Artifacts
+    )
+    New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
+    foreach ($artifact in $Artifacts) {
+        Copy-Item -LiteralPath $artifact -Destination $ReleaseDir -Force
+    }
+    $sums = Join-Path $DistDir "SHA256SUMS.txt"
+    if (Test-Path -LiteralPath $sums) {
+        Copy-Item -LiteralPath $sums -Destination $ReleaseDir -Force
+    }
+    foreach ($name in @("LICENSES.md", "LICENSE")) {
+        $file = Join-Path $Root $name
+        if (Test-Path -LiteralPath $file) {
+            Copy-Item -LiteralPath $file -Destination $ReleaseDir -Force
+        }
+    }
+    $ofl = Join-Path $Root "crates\gui\assets\fonts\OFL.txt"
+    if (Test-Path -LiteralPath $ofl) {
+        Copy-Item -LiteralPath $ofl -Destination (Join-Path $ReleaseDir "OFL.txt") -Force
+    }
+    Write-ReleaseNotes -Path (Join-Path $ReleaseDir "RELEASE_NOTES.md") -Version $Version
+    Write-Host "Pacote: $ReleaseDir"
 }
 
 # ------------------------------------------------------------- licencas ---
@@ -257,12 +355,17 @@ function Update-Licenses {
         $lines += @('', 'Embedded fonts shipped in `crates/gui/assets/fonts/`:') + $fontLines
     }
     $path = Join-Path $Root "LICENSES.md"
-    [System.IO.File]::WriteAllText(
-        $path,
-        (($lines -join "`n") + "`n"),
-        (New-Object System.Text.UTF8Encoding $false)
-    )
-    Write-Host "    LICENSES.md: $($sorted.Count) entradas, $($fontLines.Count) fontes"
+    $text = (($lines -join "`n") + "`n")
+    $unchanged = (Test-Path -LiteralPath $path) -and ([System.IO.File]::ReadAllText($path) -eq $text)
+    if (-not $unchanged) {
+        [System.IO.File]::WriteAllText(
+            $path,
+            $text,
+            (New-Object System.Text.UTF8Encoding $false)
+        )
+    }
+    $state = if ($unchanged) { "inalterado" } else { "regenerado" }
+    Write-Host "    LICENSES.md $state`: $($sorted.Count) entradas, $($fontLines.Count) fontes"
 }
 
 # --------------------------------------------------------------- builds ---
@@ -296,6 +399,16 @@ function Build-Linux {
 Push-Location $Root
 try {
     New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
+
+    $Version = Get-WorkspaceVersion
+    $ReleaseDir = Join-Path $DistDir "release-v$Version"
+    if ($Release) {
+        $Target = "all"
+        if (Test-Path -LiteralPath $ReleaseDir) {
+            Remove-Item -LiteralPath $ReleaseDir -Recurse -Force
+            Write-Host "Pacote anterior apagado: $ReleaseDir"
+        }
+    }
 
     if (-not $SkipIcon) {
         Write-FireIcon $IconPath
@@ -345,6 +458,12 @@ try {
 
     if ($failures.Count -gt 0) {
         exit 1
+    }
+    if ($Release) {
+        if ($artifacts.Count -eq 0) {
+            throw "nenhum artefato gerado para o pacote de release"
+        }
+        New-ReleasePackage -ReleaseDir $ReleaseDir -Version $Version -Artifacts $artifacts
     }
 } finally {
     Pop-Location
